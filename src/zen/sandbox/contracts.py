@@ -122,6 +122,7 @@ class SandboxOutputCollector:
         self._stdout = bytearray()
         self._stderr = bytearray()
         self._exceeded = False
+        self._violated = False
         self._lock = Lock()
 
     @property
@@ -139,6 +140,12 @@ class SandboxOutputCollector:
         with self._lock:
             return self._exceeded
 
+    @property
+    def violated(self) -> bool:
+        """Whether any output contract violation has occurred."""
+        with self._lock:
+            return self._violated
+
     def write_stdout(self, chunk: bytes) -> None:
         self._write(self._stdout, chunk)
 
@@ -147,11 +154,14 @@ class SandboxOutputCollector:
 
     def _write(self, target: bytearray, chunk: bytes) -> None:
         if type(chunk) is not bytes:
+            with self._lock:
+                self._violated = True
             raise SandboxExecutionError("backend output chunks must be bytes")
 
         with self._lock:
             if len(target) + len(chunk) > self._limit:
                 self._exceeded = True
+                self._violated = True
                 raise SandboxExecutionError(
                     "backend exceeded the configured output limit while streaming"
                 )

@@ -208,9 +208,9 @@ class SandboxRuntime:
                 "backend execution failed"
             ) from exc
 
-        if output.exceeded:
+        if output.violated:
             raise SandboxExecutionError(
-                "backend exceeded the configured output limit"
+                "backend violated the streamed output contract"
             )
 
         if type(result) is not SandboxResult:

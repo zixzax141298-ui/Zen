@@ -714,9 +714,6 @@ class SandboxResultContractTests(unittest.TestCase):
                     SandboxResult(**values)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 class SandboxBoundaryConsistencyTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -793,3 +790,22 @@ class SandboxBoundaryConsistencyTests(unittest.TestCase):
             SandboxRuntime(
                 policy, SwallowingBackend()
             ).run(["echo"], cwd=self.root)
+
+    def test_backend_cannot_swallow_invalid_output_chunk(self):
+        class SwallowingBackend(FakeBackend):
+            def execute(self, request, policy, output):
+                try:
+                    output.write_stdout("not bytes")
+                except SandboxExecutionError:
+                    pass
+                return SandboxResult(0)
+
+        with self.assertRaises(SandboxExecutionError):
+            SandboxRuntime(
+                self.policy, SwallowingBackend()
+            ).run(["echo"], cwd=self.root)
+
+
+
+if __name__ == "__main__":
+    unittest.main()
