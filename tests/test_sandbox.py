@@ -723,6 +723,28 @@ class SandboxBoundaryConsistencyTests(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
+    def test_backend_probe_and_execute_are_each_called_once_in_order(self):
+        class CountingBackend(FakeBackend):
+            def __init__(self):
+                super().__init__()
+                self.calls = []
+
+            def probe(self, policy):
+                self.calls.append("probe")
+                return super().probe(policy)
+
+            def execute(self, request, policy, output):
+                self.calls.append("execute")
+                return super().execute(request, policy, output)
+
+        backend = CountingBackend()
+        result = SandboxRuntime(
+            self.policy, backend
+        ).run(["echo"], cwd=self.root)
+
+        self.assertEqual(backend.calls, ["probe", "execute"])
+        self.assertEqual(result.stdout, b"ok")
+
     def test_capability_report_subclass_is_rejected(self):
         class DerivedReport(CapabilityReport):
             pass
