@@ -1,4 +1,5 @@
 """Immutable policy for ZEAI sandbox workloads."""
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -23,14 +24,38 @@ class SandboxPolicy:
     network_enabled: bool = False
 
     def __post_init__(self) -> None:
-        root = Path(self.workspace_root).expanduser().resolve()
+        try:
+            root = Path(self.workspace_root).expanduser().resolve()
+        except (OSError, RuntimeError, TypeError, ValueError):
+            raise ValueError(
+                "workspace_root must be a valid, resolvable filesystem path"
+            ) from None
+
         object.__setattr__(self, "workspace_root", root)
 
-        if self.timeout_seconds <= 0:
-            raise ValueError("timeout_seconds must be greater than zero")
-        if self.max_memory_bytes <= 0 or self.max_cpu_seconds <= 0:
-            raise ValueError("resource limits must be greater than zero")
+        timeout = self.timeout_seconds
+        if type(timeout) not in (int, float):
+            raise ValueError(
+                "timeout_seconds must be a finite positive number"
+            )
+
+        try:
+            normalized_timeout = float(timeout)
+        except (OverflowError, ValueError):
+            raise ValueError(
+                "timeout_seconds must be a finite positive number"
+            ) from None
+
+        if not math.isfinite(normalized_timeout) or normalized_timeout <= 0:
+            raise ValueError(
+                "timeout_seconds must be a finite positive number"
+            )
+
+        object.__setattr__(self, "timeout_seconds", normalized_timeout)
+
         positive_limits = {
+            "max_memory_bytes": self.max_memory_bytes,
+            "max_cpu_seconds": self.max_cpu_seconds,
             "max_output_bytes": self.max_output_bytes,
             "max_stdin_bytes": self.max_stdin_bytes,
             "max_argv_count": self.max_argv_count,
@@ -40,20 +65,32 @@ class SandboxPolicy:
             "max_environment_value_bytes": self.max_environment_value_bytes,
             "max_environment_total_bytes": self.max_environment_total_bytes,
         }
+
         for name, value in positive_limits.items():
-            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            if type(value) is not int or value <= 0:
                 raise ValueError(f"{name} must be a positive integer")
+
+        if type(self.network_enabled) is not bool:
+            raise ValueError("network_enabled must be a boolean")
+
         if self.network_enabled:
             raise ValueError(
                 "network access is prohibited by the current sandbox contract"
             )
-        if any(not name.isidentifier() for name in self.allowed_environment):
-            raise ValueError("environment allowlist contains an invalid variable name")
+
+        if type(self.allowed_environment) is not frozenset:
+            raise ValueError("allowed_environment must be a frozenset")
+
+        for name in self.allowed_environment:
+            if type(name) is not str or not name.isidentifier():
+                raise ValueError(
+                    "environment allowlist contains an invalid variable name"
+                )
 
     def contains_path(self, path: Path) -> bool:
         """Return true only when the resolved path remains inside workspace_root."""
         try:
             Path(path).expanduser().resolve().relative_to(self.workspace_root)
             return True
-        except (OSError, ValueError):
+        except (OSError, RuntimeError, TypeError, ValueError):
             return False

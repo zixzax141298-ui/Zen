@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Mapping
 
 from .contracts import (
+    REQUIRED_CONTROLS,
+    CapabilityReport,
     SandboxBackend,
     SandboxExecutionError,
     SandboxOutputCollector,
@@ -37,7 +39,7 @@ def _safe_environment(
     total_bytes = 0
 
     for key, value in values.items():
-        if not isinstance(key, str) or not key or not key.isidentifier():
+        if type(key) is not str or not key or not key.isidentifier():
             raise ValueError("invalid environment variable name")
 
         normalized = key.upper()
@@ -51,7 +53,7 @@ def _safe_environment(
                 f"environment variable is not allowlisted: {key}"
             )
 
-        if not isinstance(value, str) or "\\x00" in value:
+        if type(value) is not str or "\x00" in value:
             raise ValueError(f"invalid environment value for: {key}")
 
         try:
@@ -115,7 +117,7 @@ class SandboxRuntime:
         total_argv_bytes = 0
 
         for arg in argv:
-            if not isinstance(arg, str) or not arg or "\\x00" in arg:
+            if type(arg) is not str or not arg or "\x00" in arg:
                 raise ValueError("argv must contain non-empty strings")
 
             try:
@@ -133,14 +135,19 @@ class SandboxRuntime:
             command_items.append(arg)
 
         command = tuple(command_items)
-        workdir = Path(cwd).expanduser().resolve()
+        try:
+            workdir = Path(cwd).expanduser().resolve()
+        except (OSError, RuntimeError, TypeError, ValueError):
+            raise ValueError(
+                "cwd must be a valid, resolvable filesystem path"
+            ) from None
 
         if not self.policy.contains_path(workdir) or not workdir.is_dir():
             raise ValueError(
                 "cwd must be an existing directory inside workspace_root"
             )
 
-        if not isinstance(stdin, bytes):
+        if type(stdin) is not bytes:
             raise ValueError("stdin must be bytes")
 
         if len(stdin) > self.policy.max_stdin_bytes:
@@ -152,8 +159,39 @@ class SandboxRuntime:
         )
         request = SandboxRequest(command, workdir, safe_env, stdin)
 
-        report = self.backend.probe(self.policy)
-        missing = report.missing_controls
+        try:
+            report = self.backend.probe(self.policy)
+        except Exception as exc:
+            raise SandboxUnavailableError(
+                "backend capability probe failed"
+            ) from exc
+
+        if type(report) is not CapabilityReport:
+            raise SandboxUnavailableError(
+                "backend returned an invalid capability report type"
+            )
+
+        controls = report.enforced_controls
+        if (
+            type(controls) is not frozenset
+            or any(
+                type(control) is not str or control not in REQUIRED_CONTROLS
+                for control in controls
+            )
+        ):
+            raise SandboxUnavailableError(
+                "backend returned invalid enforced controls"
+            )
+
+        if (
+            type(report.evidence) is not str
+            or not report.evidence.strip()
+        ):
+            raise SandboxUnavailableError(
+                "backend returned invalid capability evidence"
+            )
+
+        missing = REQUIRED_CONTROLS - controls
 
         if missing:
             names = ", ".join(sorted(missing))
@@ -161,22 +199,36 @@ class SandboxRuntime:
                 f"required isolation controls are unproven: {names}"
             )
 
-        if not report.evidence.strip():
-            raise SandboxUnavailableError(
-                "backend supplied no evidence for its isolation capability report"
-            )
 
         output = SandboxOutputCollector(self.policy.max_output_bytes)
-        result = self.backend.execute(request, self.policy, output)
+        try:
+            result = self.backend.execute(request, self.policy, output)
+        except Exception as exc:
+            raise SandboxExecutionError(
+                "backend execution failed"
+            ) from exc
 
-        if not isinstance(result, SandboxResult):
+        if output.exceeded:
+            raise SandboxExecutionError(
+                "backend exceeded the configured output limit"
+            )
+
+        if type(result) is not SandboxResult:
             raise SandboxExecutionError(
                 "backend returned an invalid result type"
             )
 
         if (
-            not isinstance(result.stdout, bytes)
-            or not isinstance(result.stderr, bytes)
+            type(result.exit_code) is not int
+            or type(result.timed_out) is not bool
+        ):
+            raise SandboxExecutionError(
+                "backend returned invalid execution result fields"
+            )
+
+        if (
+            type(result.stdout) is not bytes
+            or type(result.stderr) is not bytes
         ):
             raise SandboxExecutionError(
                 "backend output streams must be bytes"
