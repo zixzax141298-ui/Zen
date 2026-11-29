@@ -204,37 +204,12 @@ suite pass. No tests were executed for this report.
 This is an internal ZEN evaluation framework, not an industry
 certification.
 
-  -----------------------------------------------------------------------
-  Level                   Preliminary assessment  Evidence and limitation
-  ----------------------- ----------------------- -----------------------
-  L1 --- Functional       Substantial baseline    Core scope/name,
-                                                  declaration,
-                                                  initialization, call,
-                                                  and return-context
-                                                  rules exist; 18 focused
-                                                  tests are present.
-
-  L2 --- Robust           Partial / UNKNOWN       Structured diagnostics
-                                                  and conservative branch
-                                                  handling exist.
-                                                  Adversarial ASTs, deep
-                                                  nesting, and exception
-                                                  recovery were not
-                                                  executed.
-
-  L3 --- Optimized        UNKNOWN                 No benchmark,
-                                                  allocation, or memory
-                                                  profile was run.
-
-  L4 --- Verifiable       Partial                 Stable codes, source
-                                                  locations,
-                                                  deterministic sorting,
-                                                  and focused tests
-                                                  exist. Independent
-                                                  execution and property
-                                                  testing remain
-                                                  outstanding.
-  -----------------------------------------------------------------------
+| Level | Preliminary assessment | Evidence and limitation |
+|---|---|---|
+| **L1 — Functional** | Substantial baseline | Core scope/name, declaration, initialization, call, and return-context rules exist; 18 focused tests are present. |
+| **L2 — Robust** | Partial / UNKNOWN | Structured diagnostics and conservative branch handling exist. Adversarial ASTs, deep nesting, and exception recovery were not executed. |
+| **L3 — Optimized** | UNKNOWN | No benchmark, allocation, or memory profile was run. |
+| **L4 — Verifiable** | Partial | Stable codes, source locations, deterministic sorting, and focused tests exist. Independent execution and property testing remain outstanding. |
 
 ## 6. Potential risks and contract questions
 
