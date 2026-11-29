@@ -1,5 +1,6 @@
 """Typed contracts between the sandbox runtime and an OS isolation backend."""
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from pathlib import Path
 from typing import Mapping, Protocol
 
@@ -20,6 +21,42 @@ class SandboxRequest:
     environment: Mapping[str, str] = field(default_factory=dict)
     stdin: bytes = b""
 
+    def __post_init__(self) -> None:
+        if (
+            type(self.argv) is not tuple
+            or not self.argv
+            or any(
+                type(arg) is not str or not arg or "\x00" in arg
+                for arg in self.argv
+            )
+        ):
+            raise ValueError("argv must be a non-empty tuple of valid strings")
+
+        if not isinstance(self.cwd, Path):
+            raise ValueError("cwd must be a Path")
+
+        if not isinstance(self.environment, Mapping):
+            raise ValueError("environment must be a mapping")
+
+        snapshot = {}
+        for key, value in self.environment.items():
+            if (
+                type(key) is not str
+                or not key
+                or "\x00" in key
+                or type(value) is not str
+                or "\x00" in value
+            ):
+                raise ValueError("environment contains an invalid entry")
+            snapshot[key] = value
+
+        if type(self.stdin) is not bytes:
+            raise ValueError("stdin must be bytes")
+
+        object.__setattr__(
+            self, "environment", MappingProxyType(snapshot)
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class CapabilityReport:
@@ -27,6 +64,21 @@ class CapabilityReport:
 
     enforced_controls: frozenset[str]
     evidence: str = ""
+
+    def __post_init__(self) -> None:
+        controls = self.enforced_controls
+
+        if type(controls) is not frozenset:
+            raise ValueError("enforced_controls must be a frozenset")
+
+        if any(
+            type(control) is not str or control not in REQUIRED_CONTROLS
+            for control in controls
+        ):
+            raise ValueError("enforced_controls contains an unknown control")
+
+        if type(self.evidence) is not str or not self.evidence.strip():
+            raise ValueError("evidence must be a non-empty string")
 
     @property
     def missing_controls(self) -> frozenset[str]:
@@ -40,6 +92,19 @@ class SandboxResult:
     stderr: bytes = b""
     timed_out: bool = False
 
+    def __post_init__(self) -> None:
+        if type(self.exit_code) is not int:
+            raise ValueError("exit_code must be an integer")
+
+        if type(self.stdout) is not bytes:
+            raise ValueError("stdout must be bytes")
+
+        if type(self.stderr) is not bytes:
+            raise ValueError("stderr must be bytes")
+
+        if type(self.timed_out) is not bool:
+            raise ValueError("timed_out must be a boolean")
+
 
 class SandboxOutputCollector:
     """Thread-safe bounded collector for streamed backend output."""
@@ -48,8 +113,7 @@ class SandboxOutputCollector:
         from threading import Lock
 
         if (
-            isinstance(max_output_bytes, bool)
-            or not isinstance(max_output_bytes, int)
+            type(max_output_bytes) is not int
             or max_output_bytes <= 0
         ):
             raise ValueError("max_output_bytes must be a positive integer")
@@ -58,6 +122,7 @@ class SandboxOutputCollector:
         self._stdout = bytearray()
         self._stderr = bytearray()
         self._exceeded = False
+        self._violated = False
         self._lock = Lock()
 
     @property
@@ -75,6 +140,12 @@ class SandboxOutputCollector:
         with self._lock:
             return self._exceeded
 
+    @property
+    def violated(self) -> bool:
+        """Whether any output contract violation has occurred."""
+        with self._lock:
+            return self._violated
+
     def write_stdout(self, chunk: bytes) -> None:
         self._write(self._stdout, chunk)
 
@@ -82,12 +153,15 @@ class SandboxOutputCollector:
         self._write(self._stderr, chunk)
 
     def _write(self, target: bytearray, chunk: bytes) -> None:
-        if not isinstance(chunk, bytes):
+        if type(chunk) is not bytes:
+            with self._lock:
+                self._violated = True
             raise SandboxExecutionError("backend output chunks must be bytes")
 
         with self._lock:
             if len(target) + len(chunk) > self._limit:
                 self._exceeded = True
+                self._violated = True
                 raise SandboxExecutionError(
                     "backend exceeded the configured output limit while streaming"
                 )
