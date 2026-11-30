@@ -1,3 +1,4 @@
+import os
 import json
 import tempfile
 import unittest
@@ -96,6 +97,8 @@ class GVisorOCIBundleTests(unittest.TestCase):
             str(self.workspace.resolve()),
         )
         self.assertIn("noexec", bind_mounts[0]["options"])
+        self.assertIn("bind", bind_mounts[0]["options"])
+        self.assertNotIn("rbind", bind_mounts[0]["options"])
 
     def test_includes_isolated_namespace_configuration(self):
         config = self.build()
@@ -253,24 +256,271 @@ class GVisorOCIBundleTests(unittest.TestCase):
             )
 
 
+    def test_linkat_enoent_attempts_proc_fd_fallback(self):
+        import ctypes
+        import errno
+        from zen.sandbox import oci_bundle
+
+        fake_libc = mock.Mock()
+        fake_libc.linkat = mock.Mock(side_effect=[-1, 0])
+
+        with mock.patch("ctypes.CDLL", return_value=fake_libc):
+            with mock.patch(
+                "ctypes.get_errno",
+                return_value=errno.ENOENT,
+            ):
+                oci_bundle._link_fd_exclusive_at(
+                    23,
+                    "config.json",
+                    29,
+                )
+
+        self.assertEqual(fake_libc.linkat.call_count, 2)
+        self.assertEqual(
+            fake_libc.linkat.call_args_list[0].args,
+            (23, b"", 29, b"config.json", 0x1000),
+        )
+        self.assertEqual(
+            fake_libc.linkat.call_args_list[1].args,
+            (-100, b"/proc/self/fd/23", 29, b"config.json", 0x400),
+        )
+
     def test_writer_publishes_valid_json_with_trailing_newline(self):
         config = self.build()
 
-        result = write_oci_bundle(config, bundle_dir=self.bundle)
-        payload = result.read_bytes()
+        def simulated_descriptor_publish(source_fd, target_name, directory_fd):
+            # Test simulation only; not a kernel linkat test.
+            candidates = list(self.bundle.glob(".config.json.*.tmp"))
+            self.assertEqual(len(candidates), 1)
 
+            read_fd = os.open(candidates[0], os.O_RDONLY)
+            try:
+                source_stat = os.fstat(source_fd)
+                read_stat = os.fstat(read_fd)
+                self.assertEqual(
+                    (source_stat.st_dev, source_stat.st_ino),
+                    (read_stat.st_dev, read_stat.st_ino),
+                )
+
+                chunks = []
+                remaining = read_stat.st_size
+                while remaining:
+                    chunk = os.read(read_fd, remaining)
+                    if not chunk:
+                        raise AssertionError("unexpected EOF reading temp file")
+                    chunks.append(chunk)
+                    remaining -= len(chunk)
+                payload = b"".join(chunks)
+            finally:
+                os.close(read_fd)
+
+            output_fd = os.open(
+                target_name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                0o600,
+                dir_fd=directory_fd,
+            )
+            try:
+                offset = 0
+                while offset < len(payload):
+                    offset += os.write(output_fd, payload[offset:])
+                os.fsync(output_fd)
+            finally:
+                os.close(output_fd)
+
+        from zen.sandbox import oci_bundle
+        with mock.patch.object(
+            oci_bundle,
+            "_link_fd_exclusive_at",
+            side_effect=simulated_descriptor_publish,
+        ):
+            result = write_oci_bundle(
+                config, bundle_dir=self.bundle, workspace_dir=self.workspace
+            )
+
+        payload = result.read_bytes()
         self.assertEqual(result, self.bundle / "config.json")
         self.assertTrue(payload.endswith(b"\n"))
         self.assertFalse(payload.endswith(b"\\n"))
         self.assertEqual(json.loads(payload), config)
         self.assertEqual(result.stat().st_mode & 0o777, 0o600)
 
+    def test_writer_rejects_malformed_mount_and_namespace_types(self):
+        mutations = (
+            lambda config: config["mounts"][0]["options"].append({"bad": "type"}),
+            lambda config: config["linux"]["namespaces"][0].update({"type": []}),
+            lambda config: config["mounts"][1]["options"].append("unknown-option"),
+            lambda config: config["mounts"][0]["options"].append("nosuid"),
+        )
+
+        for mutate in mutations:
+            with self.subTest(mutate=mutate):
+                config = self.build()
+                mutate(config)
+                with self.assertRaises(OCIBundleError):
+                    write_oci_bundle(
+                        config,
+                        bundle_dir=self.bundle,
+                        workspace_dir=self.workspace,
+                    )
+                self.assertFalse((self.bundle / "config.json").exists())
+
+    def test_writer_rejects_workspace_substitution(self):
+        config = self.build()
+        other_workspace = self.base / "other-workspace"
+        other_workspace.mkdir()
+
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(
+                config,
+                bundle_dir=self.bundle,
+                workspace_dir=other_workspace,
+            )
+
+        self.assertFalse((self.bundle / "config.json").exists())
+
+    def test_writer_rejects_unknown_oci_fields(self):
+        mutations = (
+            lambda config: config.update({"hooks": {}}),
+            lambda config: config["process"].update({"apparmorProfile": "unexpected"}),
+            lambda config: config["process"]["user"].update({"username": "unexpected"}),
+            lambda config: config["linux"].update({"devices": []}),
+            lambda config: config["linux"]["resources"].update({"cpu": {}}),
+            lambda config: config["linux"]["resources"]["memory"].update({"swap": 0}),
+            lambda config: config["linux"]["namespaces"][0].update({"path": "/proc/1/ns/pid"}),
+            lambda config: config["process"]["rlimits"][0].update({"extra": True}),
+        )
+
+        for mutate in mutations:
+            with self.subTest(mutate=mutate):
+                config = self.build()
+                mutate(config)
+                with self.assertRaises(OCIBundleError):
+                    write_oci_bundle(
+                        config,
+                        bundle_dir=self.bundle,
+                        workspace_dir=self.workspace,
+                    )
+                self.assertFalse((self.bundle / "config.json").exists())
+
+    def test_writer_rejects_config_with_weakened_security_invariants(self):
+        mutations = (
+            lambda config: config["root"].update({"readonly": False}),
+            lambda config: config["process"]["user"].update({"uid": 0}),
+            lambda config: config["process"]["capabilities"]["effective"].append(
+                "CAP_SYS_ADMIN"
+            ),
+            lambda config: config["process"].update({"noNewPrivileges": False}),
+            lambda config: config["mounts"][2]["options"].append("rbind"),
+        )
+
+        for mutate in mutations:
+            with self.subTest(mutate=mutate):
+                config = self.build()
+                mutate(config)
+
+                with self.assertRaises(OCIBundleError):
+                    write_oci_bundle(config, bundle_dir=self.bundle, workspace_dir=self.workspace)
+
+                self.assertFalse((self.bundle / "config.json").exists())
+
+    def test_writer_publishes_open_inode_if_temp_path_is_replaced(self):
+        from zen.sandbox import oci_bundle
+
+        config = self.build()
+
+        def simulated_descriptor_publish(source_fd, target_name, directory_fd):
+            candidates = list(self.bundle.glob(".config.json.*.tmp"))
+            self.assertEqual(len(candidates), 1)
+
+            # Open the original inode before replacing its temporary pathname.
+            read_fd = os.open(candidates[0], os.O_RDONLY)
+            source_stat = os.fstat(source_fd)
+            read_stat = os.fstat(read_fd)
+            self.assertEqual(
+                (source_stat.st_dev, source_stat.st_ino),
+                (read_stat.st_dev, read_stat.st_ino),
+            )
+
+            candidates[0].unlink()
+            candidates[0].write_text('{"attacker": true}')
+
+            # Simulate publication from the retained descriptor.
+            # This does not verify kernel linkat support.
+            try:
+                chunks = []
+                remaining = read_stat.st_size
+                while remaining:
+                    chunk = os.read(read_fd, remaining)
+                    if not chunk:
+                        raise AssertionError("unexpected EOF reading original inode")
+                    chunks.append(chunk)
+                    remaining -= len(chunk)
+                payload = b"".join(chunks)
+            finally:
+                os.close(read_fd)
+
+            output_fd = os.open(
+                target_name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                0o600,
+                dir_fd=directory_fd,
+            )
+            try:
+                offset = 0
+                while offset < len(payload):
+                    offset += os.write(output_fd, payload[offset:])
+                os.fsync(output_fd)
+            finally:
+                os.close(output_fd)
+
+        with mock.patch.object(
+            oci_bundle,
+            "_link_fd_exclusive_at",
+            side_effect=simulated_descriptor_publish,
+        ):
+            result = write_oci_bundle(
+                config, bundle_dir=self.bundle, workspace_dir=self.workspace
+            )
+
+        self.assertEqual(json.loads(result.read_text()), config)
+
+    def test_rejects_environment_with_invalid_utf8_surrogate(self):
+        request = SandboxRequest(
+            argv=("/bin/true",),
+            cwd=self.workdir,
+            environment={"LANG": "\ud800"},
+        )
+
+        with self.assertRaises(OCIBundleError):
+            build_oci_config(
+                request,
+                self.policy,
+                bundle_dir=self.bundle,
+                rootfs_dir=self.rootfs,
+            )
+
+    def test_writer_fails_closed_when_descriptor_publication_is_unavailable(self):
+        import errno
+        from zen.sandbox import oci_bundle
+
+        with mock.patch.object(
+            oci_bundle,
+            "_link_fd_exclusive_at",
+            side_effect=OSError(errno.ENOTSUP, "descriptor publication unavailable"),
+        ):
+            with self.assertRaises(OCIBundleError):
+                write_oci_bundle(self.build(), bundle_dir=self.bundle, workspace_dir=self.workspace)
+
+        self.assertFalse((self.bundle / "config.json").exists())
+        self.assertEqual(list(self.bundle.glob(".config.json.*.tmp")), [])
+
     def test_writer_refuses_to_overwrite_existing_config(self):
         target = self.bundle / "config.json"
         target.write_text("original")
 
         with self.assertRaises(OCIBundleError):
-            write_oci_bundle(self.build(), bundle_dir=self.bundle)
+            write_oci_bundle(self.build(), bundle_dir=self.bundle, workspace_dir=self.workspace)
 
         self.assertEqual(target.read_text(), "original")
 
@@ -281,7 +531,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
         self.rootfs.symlink_to(outside, target_is_directory=True)
 
         with self.assertRaises(OCIBundleError):
-            write_oci_bundle(self.build(), bundle_dir=self.bundle)
+            write_oci_bundle(self.build(), bundle_dir=self.bundle, workspace_dir=self.workspace)
 
         self.assertFalse((self.bundle / "config.json").exists())
 
@@ -290,7 +540,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
         alias.symlink_to(self.bundle, target_is_directory=True)
 
         with self.assertRaises(OCIBundleError):
-            write_oci_bundle(self.build(), bundle_dir=alias)
+            write_oci_bundle(self.build(), bundle_dir=alias, workspace_dir=self.workspace)
 
         self.assertFalse((self.bundle / "config.json").exists())
 
@@ -299,7 +549,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
         config["invalid"] = float("nan")
 
         with self.assertRaises(OCIBundleError):
-            write_oci_bundle(config, bundle_dir=self.bundle)
+            write_oci_bundle(config, bundle_dir=self.bundle, workspace_dir=self.workspace)
 
         self.assertFalse((self.bundle / "config.json").exists())
 
@@ -320,7 +570,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
             side_effect=partial_then_fail,
         ):
             with self.assertRaises(OCIBundleError):
-                write_oci_bundle(config, bundle_dir=self.bundle)
+                write_oci_bundle(config, bundle_dir=self.bundle, workspace_dir=self.workspace)
 
         self.assertFalse((self.bundle / "config.json").exists())
         self.assertEqual(

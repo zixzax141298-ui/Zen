@@ -129,11 +129,19 @@ def build_oci_config(
             )
         if "=" in key:
             raise OCIBundleError("environment variable name contains '='")
-        if len(value.encode("utf-8")) > policy.max_environment_value_bytes:
+        try:
+            key_bytes = key.encode("utf-8")
+            value_bytes = value.encode("utf-8")
+        except UnicodeEncodeError:
+            raise OCIBundleError(
+                "environment entries must contain valid UTF-8 strings"
+            ) from None
+
+        if len(value_bytes) > policy.max_environment_value_bytes:
             raise OCIBundleError(
                 f"environment value exceeds its limit: {key}"
             )
-        environment_size += len(key.encode("utf-8")) + len(value.encode("utf-8"))
+        environment_size += len(key_bytes) + len(value_bytes)
 
     if environment_size > policy.max_environment_total_bytes:
         raise OCIBundleError("environment exceeds the configured byte limit")
@@ -175,7 +183,7 @@ def build_oci_config(
             "type": "bind",
             "source": str(workspace),
             "options": [
-                "rbind",
+                "bind",
                 "rw",
                 "nosuid",
                 "nodev",
@@ -231,124 +239,77 @@ def build_oci_config(
 
 
 
-def _link_exclusive_at(
-    source_name: str,
+
+def _link_fd_exclusive_at(
+    source_fd: int,
     target_name: str,
     directory_fd: int,
-) -> bool:
-    """Publish exclusively; return True when the source was moved."""
+) -> None:
+    """Publish the inode held by source_fd without pathname substitution.
 
+    AT_EMPTY_PATH is attempted first. If unavailable or denied, /proc/self/fd
+    is used with AT_SYMLINK_FOLLOW. Both paths refer to the already-open inode.
+    If neither primitive works, publication fails closed. There is deliberately
+    no pathname-based publication or rename fallback.
+    """
     import ctypes
     import errno
+
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        linkat = libc.linkat
+    except (AttributeError, OSError):
+        raise OSError(
+            errno.ENOTSUP,
+            "descriptor-based atomic publication is unavailable",
+        ) from None
+
+    linkat.argtypes = (
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+    )
+    linkat.restype = ctypes.c_int
+
+    target = os.fsencode(target_name)
+
+    # Linux AT_EMPTY_PATH.
+    result = linkat(source_fd, b"", directory_fd, target, 0x1000)
+    if result == 0:
+        return
+
+    error_number = ctypes.get_errno()
+
+    if error_number == errno.EEXIST:
+        raise FileExistsError(error_number, os.strerror(error_number), target_name)
 
     fallback_errnos = {
         errno.EACCES,
         errno.EPERM,
+        errno.ENOENT,
+        errno.EINVAL,
+        errno.ENOSYS,
         errno.ENOTSUP,
         getattr(errno, "EOPNOTSUPP", errno.ENOTSUP),
-        getattr(errno, "ENOSYS", errno.ENOTSUP),
     }
 
-    link_function = getattr(os, "link", None)
+    if error_number not in fallback_errnos:
+        raise OSError(error_number, os.strerror(error_number), target_name)
 
-    if link_function is not None:
-        try:
-            link_function(
-                source_name,
-                target_name,
-                src_dir_fd=directory_fd,
-                dst_dir_fd=directory_fd,
-                follow_symlinks=False,
-            )
-            return False
-        except FileExistsError:
-            raise
-        except OSError as exc:
-            if exc.errno not in fallback_errnos:
-                raise
-
-    else:
-        libc = ctypes.CDLL(None, use_errno=True)
-
-        try:
-            linkat = libc.linkat
-        except AttributeError:
-            linkat = None
-
-        if linkat is not None:
-            linkat.argtypes = (
-                ctypes.c_int,
-                ctypes.c_char_p,
-                ctypes.c_int,
-                ctypes.c_char_p,
-                ctypes.c_int,
-            )
-            linkat.restype = ctypes.c_int
-
-            result = linkat(
-                directory_fd,
-                os.fsencode(source_name),
-                directory_fd,
-                os.fsencode(target_name),
-                0,
-            )
-
-            if result == 0:
-                return False
-
-            error_number = ctypes.get_errno()
-            if error_number == errno.EEXIST:
-                raise FileExistsError(
-                    error_number,
-                    os.strerror(error_number),
-                    target_name,
-                )
-            if error_number not in fallback_errnos:
-                raise OSError(
-                    error_number,
-                    os.strerror(error_number),
-                    target_name,
-                )
-
-    # Hard-link publication is unavailable or denied.
-    # RENAME_NOREPLACE provides atomic publication without overwriting.
-    libc = ctypes.CDLL(None, use_errno=True)
-
-    try:
-        renameat2 = libc.renameat2
-    except AttributeError:
-        raise OSError(
-            errno.ENOTSUP,
-            "atomic no-replace rename is unavailable",
-        ) from None
-
-    renameat2.argtypes = (
-        ctypes.c_int,
-        ctypes.c_char_p,
-        ctypes.c_int,
-        ctypes.c_char_p,
-        ctypes.c_uint,
-    )
-    renameat2.restype = ctypes.c_int
-
-    result = renameat2(
-        directory_fd,
-        os.fsencode(source_name),
-        directory_fd,
-        os.fsencode(target_name),
-        1,  # RENAME_NOREPLACE
-    )
+    # AT_FDCWD and AT_SYMLINK_FOLLOW.
+    # The procfs descriptor link identifies the same open inode.
+    proc_fd_path = os.fsencode(f"/proc/self/fd/{source_fd}")
+    result = linkat(-100, proc_fd_path, directory_fd, target, 0x400)
 
     if result == 0:
-        return True
+        return
 
     error_number = ctypes.get_errno()
+
     if error_number == errno.EEXIST:
-        raise FileExistsError(
-            error_number,
-            os.strerror(error_number),
-            target_name,
-        )
+        raise FileExistsError(error_number, os.strerror(error_number), target_name)
 
     raise OSError(
         error_number,
@@ -356,7 +317,255 @@ def _link_exclusive_at(
         target_name,
     )
 
-def write_oci_bundle(config: dict, *, bundle_dir: Path) -> Path:
+
+def _validate_oci_config(
+    config: dict,
+    *,
+    workspace_dir: Path,
+) -> None:
+    """Reject OCI configurations outside the builder's security contract."""
+
+    if type(config) is not dict:
+        raise OCIBundleError("OCI config must be a dictionary")
+
+    def require_exact_keys(value, expected, label):
+        if type(value) is not dict or set(value) != set(expected):
+            raise OCIBundleError(
+                f"OCI {label} contains missing or unsupported fields"
+            )
+
+    require_exact_keys(
+        config,
+        {"ociVersion", "process", "root", "hostname", "mounts", "linux"},
+        "top-level object",
+    )
+
+    if not isinstance(workspace_dir, Path):
+        raise OCIBundleError("workspace_dir must be a Path")
+
+    try:
+        expected_workspace = workspace_dir.expanduser().resolve(strict=True)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        raise OCIBundleError("authorized workspace must resolve safely") from None
+
+    if not expected_workspace.is_dir():
+        raise OCIBundleError("authorized workspace must be a directory")
+
+    if config.get("ociVersion") != "1.0.2":
+        raise OCIBundleError("unsupported OCI configuration version")
+
+    if config.get("root") != {"path": "rootfs", "readonly": True}:
+        raise OCIBundleError("OCI root filesystem must be read-only rootfs")
+    if config.get("hostname") != "zen-sandbox":
+        raise OCIBundleError("OCI hostname violates the sandbox contract")
+
+    process = config.get("process")
+    linux = config.get("linux")
+    if type(process) is not dict or type(linux) is not dict:
+        raise OCIBundleError("OCI process and linux sections are required")
+
+    require_exact_keys(
+        process,
+        {
+            "terminal", "user", "args", "env", "cwd",
+            "noNewPrivileges", "capabilities", "rlimits",
+        },
+        "process object",
+    )
+    require_exact_keys(linux, {"namespaces", "resources"}, "linux object")
+
+    if process.get("terminal") is not False:
+        raise OCIBundleError("OCI terminal mode must be disabled")
+    if process.get("noNewPrivileges") is not True:
+        raise OCIBundleError("noNewPrivileges must be enabled")
+
+    user = process.get("user")
+    if type(user) is not dict:
+        raise OCIBundleError("OCI process user is required")
+    require_exact_keys(
+        user, {"uid", "gid", "additionalGids"}, "process user"
+    )
+
+    for identity in ("uid", "gid"):
+        value = user.get(identity)
+        if type(value) is not int or not 1 <= value <= 0xFFFFFFFF:
+            raise OCIBundleError("OCI process identity must be non-root uint32")
+
+    if user.get("additionalGids") != []:
+        raise OCIBundleError("additional process groups are prohibited")
+
+    capabilities = process.get("capabilities")
+    expected_capabilities = {
+        "bounding", "effective", "inheritable", "permitted", "ambient"
+    }
+    if (
+        type(capabilities) is not dict
+        or set(capabilities) != expected_capabilities
+        or any(
+            type(values) is not list or values
+            for values in capabilities.values()
+        )
+    ):
+        raise OCIBundleError("OCI capabilities must all be empty")
+
+    args = process.get("args")
+    if (
+        type(args) is not list
+        or not args
+        or any(
+            type(arg) is not str or not arg or "\x00" in arg
+            for arg in args
+        )
+    ):
+        raise OCIBundleError("OCI process arguments are invalid")
+
+    environment = process.get("env")
+    if type(environment) is not list:
+        raise OCIBundleError("OCI process environment is invalid")
+
+    environment_names = set()
+    for item in environment:
+        if type(item) is not str or "\x00" in item or "=" not in item:
+            raise OCIBundleError("OCI process environment is invalid")
+        key, _, _value = item.partition("=")
+        if not key or key in environment_names:
+            raise OCIBundleError("OCI environment names must be unique and nonempty")
+        environment_names.add(key)
+
+    cwd = process.get("cwd")
+    if type(cwd) is not str:
+        raise OCIBundleError("OCI working directory is invalid")
+    cwd_path = PurePosixPath(cwd)
+    if (
+        not cwd_path.is_absolute()
+        or len(cwd_path.parts) < 2
+        or cwd_path.parts[1] != "workspace"
+        or ".." in cwd_path.parts
+    ):
+        raise OCIBundleError("OCI working directory must be inside /workspace")
+
+    namespaces = linux.get("namespaces")
+    expected_namespaces = {"pid", "ipc", "uts", "mount", "network"}
+    if (
+        type(namespaces) is not list
+        or any(type(item) is not dict for item in namespaces)
+    ):
+        raise OCIBundleError("OCI namespaces are invalid")
+
+    for namespace in namespaces:
+        require_exact_keys(namespace, {"type"}, "namespace")
+
+    namespace_types = [item.get("type") for item in namespaces]
+    if (
+        any(type(value) is not str for value in namespace_types)
+        or len(namespace_types) != len(expected_namespaces)
+        or set(namespace_types) != expected_namespaces
+    ):
+        raise OCIBundleError("required OCI namespaces are missing or duplicated")
+
+    mounts = config.get("mounts")
+    if type(mounts) is not list or any(type(item) is not dict for item in mounts):
+        raise OCIBundleError("OCI mounts are invalid")
+
+    by_destination = {}
+    for mount in mounts:
+        if set(mount) != {"destination", "type", "source", "options"}:
+            raise OCIBundleError("OCI mount contains unsupported fields")
+        destination = mount.get("destination")
+        if type(destination) is not str or destination in by_destination:
+            raise OCIBundleError("OCI mount destinations must be unique")
+        by_destination[destination] = mount
+
+    if set(by_destination) != {"/proc", "/tmp", "/workspace"}:
+        raise OCIBundleError("OCI mount set does not match the sandbox contract")
+
+    def exact_options(mount, expected):
+        options = mount.get("options")
+        return (
+            type(options) is list
+            and all(type(option) is str for option in options)
+            and len(options) == len(set(options))
+            and set(options) == expected
+        )
+
+    proc_mount = by_destination["/proc"]
+    if (
+        proc_mount.get("type") != "proc"
+        or proc_mount.get("source") != "proc"
+        or not exact_options(proc_mount, {"nosuid", "noexec", "nodev"})
+    ):
+        raise OCIBundleError("OCI proc mount violates the sandbox contract")
+
+    resources = linux.get("resources")
+    if type(resources) is not dict:
+        raise OCIBundleError("OCI resources section is invalid")
+    require_exact_keys(resources, {"memory"}, "resources")
+
+    memory = resources.get("memory")
+    if type(memory) is not dict:
+        raise OCIBundleError("OCI memory resource section is invalid")
+    require_exact_keys(memory, {"limit"}, "memory resource")
+    memory_limit = memory.get("limit")
+    if type(memory_limit) is not int or memory_limit <= 0:
+        raise OCIBundleError("OCI memory limit must be a positive integer")
+
+    tmp_mount = by_destination["/tmp"]
+    tmp_options = tmp_mount.get("options")
+    expected_tmp_options = {
+        "nosuid", "nodev", "noexec", "mode=1777", f"size={memory_limit}"
+    }
+    if (
+        tmp_mount.get("type") != "tmpfs"
+        or tmp_mount.get("source") != "tmpfs"
+        or not exact_options(tmp_mount, expected_tmp_options)
+    ):
+        raise OCIBundleError("OCI tmpfs mount violates the sandbox contract")
+
+    workspace_mount = by_destination["/workspace"]
+    if (
+        workspace_mount.get("type") != "bind"
+        or not exact_options(
+            workspace_mount,
+            {"bind", "rw", "nosuid", "nodev", "noexec"},
+        )
+    ):
+        raise OCIBundleError("OCI workspace bind options violate the contract")
+
+    workspace_source = workspace_mount.get("source")
+    if type(workspace_source) is not str:
+        raise OCIBundleError("OCI workspace source is invalid")
+
+    try:
+        actual_workspace = Path(workspace_source).resolve(strict=True)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        raise OCIBundleError("OCI workspace source cannot be resolved") from None
+
+    if actual_workspace != expected_workspace or not actual_workspace.is_dir():
+        raise OCIBundleError("OCI workspace source is not the authorized workspace")
+
+    rlimits = process.get("rlimits")
+    if type(rlimits) is not list or len(rlimits) != 1:
+        raise OCIBundleError("OCI CPU rlimit configuration is invalid")
+
+    cpu_limit = rlimits[0]
+    if type(cpu_limit) is not dict:
+        raise OCIBundleError("OCI CPU rlimit must be an object")
+    require_exact_keys(
+        cpu_limit, {"type", "soft", "hard"}, "CPU rlimit"
+    )
+    if (
+        cpu_limit.get("type") != "RLIMIT_CPU"
+        or type(cpu_limit.get("soft")) is not int
+        or type(cpu_limit.get("hard")) is not int
+        or cpu_limit["soft"] <= 0
+        or cpu_limit["hard"] < cpu_limit["soft"]
+    ):
+        raise OCIBundleError("OCI CPU rlimit must be positive and bounded")
+
+
+def write_oci_bundle(
+    config: dict, *, bundle_dir: Path, workspace_dir: Path
+) -> Path:
     """Safely publish config.json without replacing an existing file.
 
     A temporary file is created relative to the opened bundle directory,
@@ -376,9 +585,7 @@ def write_oci_bundle(config: dict, *, bundle_dir: Path) -> Path:
     if bundle_dir.is_symlink():
         raise OCIBundleError("bundle directory must not be a symlink")
 
-    root_config = config.get("root")
-    if type(root_config) is not dict or root_config.get("path") != "rootfs":
-        raise OCIBundleError("OCI config root path must be 'rootfs'")
+    _validate_oci_config(config, workspace_dir=workspace_dir)
 
     try:
         payload = (
@@ -478,19 +685,22 @@ def write_oci_bundle(config: dict, *, bundle_dir: Path) -> Path:
                 written += count
 
             os.fsync(temporary_fd)
-            os.close(temporary_fd)
-            temporary_fd = None
 
-            # link() is atomic and fails if config.json already exists.
-            source_moved = _link_exclusive_at(
-                temporary_name,
+            # Publish the inode held by the open descriptor, not a pathname.
+            _link_fd_exclusive_at(
+                temporary_fd,
                 "config.json",
                 directory_fd,
             )
             published = True
 
-            if not source_moved:
+            os.close(temporary_fd)
+            temporary_fd = None
+
+            try:
                 os.unlink(temporary_name, dir_fd=directory_fd)
+            except FileNotFoundError:
+                pass
 
             temporary_name = None
             os.fsync(directory_fd)
