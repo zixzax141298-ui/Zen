@@ -2,6 +2,7 @@ import os
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from unittest import mock
 from pathlib import Path
 
@@ -334,7 +335,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
             "_link_fd_exclusive_at",
             side_effect=simulated_descriptor_publish,
         ):
-            result = write_oci_bundle(
+            result = write_oci_bundle(self.policy,
                 config, bundle_dir=self.bundle, workspace_dir=self.workspace
             )
 
@@ -358,7 +359,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
                 config = self.build()
                 mutate(config)
                 with self.assertRaises(OCIBundleError):
-                    write_oci_bundle(
+                    write_oci_bundle(self.policy,
                         config,
                         bundle_dir=self.bundle,
                         workspace_dir=self.workspace,
@@ -371,7 +372,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
         other_workspace.mkdir()
 
         with self.assertRaises(OCIBundleError):
-            write_oci_bundle(
+            write_oci_bundle(self.policy,
                 config,
                 bundle_dir=self.bundle,
                 workspace_dir=other_workspace,
@@ -386,7 +387,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
         config = self.build()
 
         with self.assertRaises(OCIBundleError):
-            write_oci_bundle(
+            write_oci_bundle(self.policy,
                 config,
                 bundle_dir=nested_bundle,
                 workspace_dir=self.workspace,
@@ -402,7 +403,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
         config["mounts"][2]["source"] = str(inner_workspace.resolve())
 
         with self.assertRaises(OCIBundleError):
-            write_oci_bundle(
+            write_oci_bundle(self.policy,
                 config,
                 bundle_dir=self.bundle,
                 workspace_dir=inner_workspace,
@@ -427,12 +428,147 @@ class GVisorOCIBundleTests(unittest.TestCase):
                 config = self.build()
                 mutate(config)
                 with self.assertRaises(OCIBundleError):
-                    write_oci_bundle(
+                    write_oci_bundle(self.policy,
                         config,
                         bundle_dir=self.bundle,
                         workspace_dir=self.workspace,
                     )
                 self.assertFalse((self.bundle / "config.json").exists())
+
+    def test_writer_rejects_memory_limit_above_policy(self):
+        config = self.build()
+        increased = self.policy.max_memory_bytes * 2
+        config["linux"]["resources"]["memory"]["limit"] = increased
+        config["mounts"][1]["options"] = [
+            option for option in config["mounts"][1]["options"]
+            if not option.startswith("size=")
+        ] + [f"size={increased}"]
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(self.policy, config, bundle_dir=self.bundle, workspace_dir=self.workspace)
+        self.assertFalse((self.bundle / "config.json").exists())
+
+    def test_writer_rejects_cpu_limit_above_policy(self):
+        config = self.build()
+        increased = self.policy.max_cpu_seconds + 1
+        config["process"]["rlimits"][0]["soft"] = increased
+        config["process"]["rlimits"][0]["hard"] = increased
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(self.policy, config, bundle_dir=self.bundle, workspace_dir=self.workspace)
+        self.assertFalse((self.bundle / "config.json").exists())
+
+    def test_writer_rejects_arguments_above_policy(self):
+        config = self.build()
+        config["process"]["args"] = ["/" + ("a" * self.policy.max_argv_item_bytes)]
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(self.policy, config, bundle_dir=self.bundle, workspace_dir=self.workspace)
+        self.assertFalse((self.bundle / "config.json").exists())
+
+    def test_writer_rejects_environment_outside_policy_allowlist(self):
+        config = self.build()
+        config["process"]["env"].append("PATH=/bin")
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(self.policy, config, bundle_dir=self.bundle, workspace_dir=self.workspace)
+        self.assertFalse((self.bundle / "config.json").exists())
+
+    def test_writer_rejects_environment_value_above_policy(self):
+        config = self.build()
+        config["process"]["env"] = [
+            "LANG=" + ("x" * (self.policy.max_environment_value_bytes + 1)),
+            "TERM=dumb",
+        ]
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(self.policy, config, bundle_dir=self.bundle, workspace_dir=self.workspace)
+        self.assertFalse((self.bundle / "config.json").exists())
+
+    def test_writer_rejects_argv_count_under_stricter_policy(self):
+        config = self.build()
+        strict_policy = replace(
+            self.policy,
+            max_argv_count=len(config["process"]["args"]) - 1,
+        )
+
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(
+                strict_policy,
+                config,
+                bundle_dir=self.bundle,
+                workspace_dir=self.workspace,
+            )
+
+        self.assertFalse((self.bundle / "config.json").exists())
+
+    def test_writer_rejects_argv_total_bytes_under_stricter_policy(self):
+        config = self.build()
+        total_bytes = sum(
+            len(arg.encode("utf-8"))
+            for arg in config["process"]["args"]
+        )
+        strict_policy = replace(
+            self.policy,
+            max_argv_total_bytes=total_bytes - 1,
+        )
+
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(
+                strict_policy,
+                config,
+                bundle_dir=self.bundle,
+                workspace_dir=self.workspace,
+            )
+
+        self.assertFalse((self.bundle / "config.json").exists())
+
+    def test_writer_rejects_environment_count_under_stricter_policy(self):
+        config = self.build()
+        strict_policy = replace(
+            self.policy,
+            max_environment_count=len(config["process"]["env"]) - 1,
+        )
+
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(
+                strict_policy,
+                config,
+                bundle_dir=self.bundle,
+                workspace_dir=self.workspace,
+            )
+
+        self.assertFalse((self.bundle / "config.json").exists())
+
+    def test_writer_rejects_environment_total_bytes_under_stricter_policy(self):
+        config = self.build()
+        total_bytes = sum(
+            len(key.encode("utf-8")) + len(value.encode("utf-8"))
+            for item in config["process"]["env"]
+            for key, value in [item.partition("=")[::2]]
+        )
+        strict_policy = replace(
+            self.policy,
+            max_environment_total_bytes=total_bytes - 1,
+        )
+
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(
+                strict_policy,
+                config,
+                bundle_dir=self.bundle,
+                workspace_dir=self.workspace,
+            )
+
+        self.assertFalse((self.bundle / "config.json").exists())
+
+    def test_writer_rejects_invalid_policy_type(self):
+        config = self.build()
+
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(
+                object(),
+                config,
+                bundle_dir=self.bundle,
+                workspace_dir=self.workspace,
+            )
+
+        self.assertFalse((self.bundle / "config.json").exists())
 
     def test_writer_rejects_config_with_weakened_security_invariants(self):
         mutations = (
@@ -451,7 +587,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
                 mutate(config)
 
                 with self.assertRaises(OCIBundleError):
-                    write_oci_bundle(config, bundle_dir=self.bundle, workspace_dir=self.workspace)
+                    write_oci_bundle(self.policy, config, bundle_dir=self.bundle, workspace_dir=self.workspace)
 
                 self.assertFalse((self.bundle / "config.json").exists())
 
@@ -510,7 +646,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
             "_link_fd_exclusive_at",
             side_effect=simulated_descriptor_publish,
         ):
-            result = write_oci_bundle(
+            result = write_oci_bundle(self.policy,
                 config, bundle_dir=self.bundle, workspace_dir=self.workspace
             )
 
@@ -541,7 +677,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
             side_effect=OSError(errno.ENOTSUP, "descriptor publication unavailable"),
         ):
             with self.assertRaises(OCIBundleError):
-                write_oci_bundle(self.build(), bundle_dir=self.bundle, workspace_dir=self.workspace)
+                write_oci_bundle(self.policy, self.build(), bundle_dir=self.bundle, workspace_dir=self.workspace)
 
         self.assertFalse((self.bundle / "config.json").exists())
         self.assertEqual(list(self.bundle.glob(".config.json.*.tmp")), [])
@@ -551,7 +687,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
         target.write_text("original")
 
         with self.assertRaises(OCIBundleError):
-            write_oci_bundle(self.build(), bundle_dir=self.bundle, workspace_dir=self.workspace)
+            write_oci_bundle(self.policy, self.build(), bundle_dir=self.bundle, workspace_dir=self.workspace)
 
         self.assertEqual(target.read_text(), "original")
 
@@ -562,7 +698,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
         self.rootfs.symlink_to(outside, target_is_directory=True)
 
         with self.assertRaises(OCIBundleError):
-            write_oci_bundle(self.build(), bundle_dir=self.bundle, workspace_dir=self.workspace)
+            write_oci_bundle(self.policy, self.build(), bundle_dir=self.bundle, workspace_dir=self.workspace)
 
         self.assertFalse((self.bundle / "config.json").exists())
 
@@ -571,7 +707,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
         alias.symlink_to(self.bundle, target_is_directory=True)
 
         with self.assertRaises(OCIBundleError):
-            write_oci_bundle(self.build(), bundle_dir=alias, workspace_dir=self.workspace)
+            write_oci_bundle(self.policy, self.build(), bundle_dir=alias, workspace_dir=self.workspace)
 
         self.assertFalse((self.bundle / "config.json").exists())
 
@@ -580,7 +716,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
         config["invalid"] = float("nan")
 
         with self.assertRaises(OCIBundleError):
-            write_oci_bundle(config, bundle_dir=self.bundle, workspace_dir=self.workspace)
+            write_oci_bundle(self.policy, config, bundle_dir=self.bundle, workspace_dir=self.workspace)
 
         self.assertFalse((self.bundle / "config.json").exists())
 
@@ -601,7 +737,7 @@ class GVisorOCIBundleTests(unittest.TestCase):
             side_effect=partial_then_fail,
         ):
             with self.assertRaises(OCIBundleError):
-                write_oci_bundle(config, bundle_dir=self.bundle, workspace_dir=self.workspace)
+                write_oci_bundle(self.policy, config, bundle_dir=self.bundle, workspace_dir=self.workspace)
 
         self.assertFalse((self.bundle / "config.json").exists())
         self.assertEqual(

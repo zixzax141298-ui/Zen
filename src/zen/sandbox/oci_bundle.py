@@ -321,12 +321,15 @@ def _link_fd_exclusive_at(
 def _validate_oci_config(
     config: dict,
     *,
+    policy: SandboxPolicy,
     workspace_dir: Path,
 ) -> None:
     """Reject OCI configurations outside the builder's security contract."""
 
     if type(config) is not dict:
         raise OCIBundleError("OCI config must be a dictionary")
+    if type(policy) is not SandboxPolicy:
+        raise OCIBundleError("policy must be a SandboxPolicy")
 
     def require_exact_keys(value, expected, label):
         if type(value) is not dict or set(value) != set(expected):
@@ -350,6 +353,8 @@ def _validate_oci_config(
 
     if not expected_workspace.is_dir():
         raise OCIBundleError("authorized workspace must be a directory")
+    if expected_workspace != policy.workspace_root:
+        raise OCIBundleError("policy workspace does not match authorized workspace")
 
     if config.get("ociVersion") != "1.0.2":
         raise OCIBundleError("unsupported OCI configuration version")
@@ -418,19 +423,46 @@ def _validate_oci_config(
         )
     ):
         raise OCIBundleError("OCI process arguments are invalid")
+    try:
+        argument_sizes = [len(arg.encode("utf-8")) for arg in args]
+    except UnicodeEncodeError:
+        raise OCIBundleError("OCI arguments must contain valid UTF-8") from None
+    if len(args) > policy.max_argv_count:
+        raise OCIBundleError("OCI arguments exceed the policy count limit")
+    if any(size > policy.max_argv_item_bytes for size in argument_sizes):
+        raise OCIBundleError("OCI argument exceeds the policy item size limit")
+    if sum(argument_sizes) > policy.max_argv_total_bytes:
+        raise OCIBundleError("OCI arguments exceed the policy total size limit")
 
     environment = process.get("env")
     if type(environment) is not list:
         raise OCIBundleError("OCI process environment is invalid")
 
+    if len(environment) > policy.max_environment_count:
+        raise OCIBundleError("OCI environment exceeds the policy entry limit")
+
     environment_names = set()
+    environment_total_bytes = 0
     for item in environment:
         if type(item) is not str or "\x00" in item or "=" not in item:
             raise OCIBundleError("OCI process environment is invalid")
-        key, _, _value = item.partition("=")
+        key, _, value = item.partition("=")
         if not key or key in environment_names:
             raise OCIBundleError("OCI environment names must be unique and nonempty")
+        if key not in policy.allowed_environment:
+            raise OCIBundleError(f"OCI environment variable is not allowed: {key}")
+        try:
+            key_size = len(key.encode("utf-8"))
+            value_size = len(value.encode("utf-8"))
+        except UnicodeEncodeError:
+            raise OCIBundleError("OCI environment must contain valid UTF-8") from None
+        if value_size > policy.max_environment_value_bytes:
+            raise OCIBundleError("OCI environment value exceeds the policy limit")
+        environment_total_bytes += key_size + value_size
         environment_names.add(key)
+
+    if environment_total_bytes > policy.max_environment_total_bytes:
+        raise OCIBundleError("OCI environment exceeds the policy byte limit")
 
     cwd = process.get("cwd")
     if type(cwd) is not str:
@@ -508,6 +540,8 @@ def _validate_oci_config(
     memory_limit = memory.get("limit")
     if type(memory_limit) is not int or memory_limit <= 0:
         raise OCIBundleError("OCI memory limit must be a positive integer")
+    if memory_limit != policy.max_memory_bytes:
+        raise OCIBundleError("OCI memory limit does not match SandboxPolicy")
 
     tmp_mount = by_destination["/tmp"]
     tmp_options = tmp_mount.get("options")
@@ -557,14 +591,18 @@ def _validate_oci_config(
         cpu_limit.get("type") != "RLIMIT_CPU"
         or type(cpu_limit.get("soft")) is not int
         or type(cpu_limit.get("hard")) is not int
-        or cpu_limit["soft"] <= 0
-        or cpu_limit["hard"] < cpu_limit["soft"]
+        or cpu_limit["soft"] != policy.max_cpu_seconds
+        or cpu_limit["hard"] != policy.max_cpu_seconds
     ):
-        raise OCIBundleError("OCI CPU rlimit must be positive and bounded")
+        raise OCIBundleError("OCI CPU rlimit does not match SandboxPolicy")
 
 
 def write_oci_bundle(
-    config: dict, *, bundle_dir: Path, workspace_dir: Path
+    policy: SandboxPolicy,
+    config: dict,
+    *,
+    bundle_dir: Path,
+    workspace_dir: Path,
 ) -> Path:
     """Safely publish config.json without replacing an existing file.
 
@@ -586,7 +624,11 @@ def write_oci_bundle(
     if expanded_bundle_dir.is_symlink():
         raise OCIBundleError("bundle directory must not be a symlink")
 
-    _validate_oci_config(config, workspace_dir=workspace_dir)
+    _validate_oci_config(
+        config,
+        policy=policy,
+        workspace_dir=workspace_dir,
+    )
 
     try:
         bundle = expanded_bundle_dir.resolve(strict=True)
