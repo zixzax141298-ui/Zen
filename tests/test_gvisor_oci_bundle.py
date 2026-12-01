@@ -293,6 +293,110 @@ class GVisorOCIBundleTests(unittest.TestCase):
             (-100, b"/proc/self/fd/23", 29, b"config.json", 0x400),
         )
 
+    def test_writer_publishes_valid_json_using_real_descriptor_link(self):
+        import errno
+
+        from zen.sandbox.oci_bundle import _link_fd_exclusive_at
+
+        probe_source = ".zen-linkat-probe"
+        probe_target = ".zen-linkat-probe-published"
+        directory_fd = os.open(
+            self.bundle,
+            os.O_RDONLY
+            | os.O_DIRECTORY
+            | getattr(os, "O_CLOEXEC", 0),
+        )
+        source_fd = None
+
+        try:
+            source_fd = os.open(
+                probe_source,
+                os.O_WRONLY
+                | os.O_CREAT
+                | os.O_EXCL
+                | os.O_NOFOLLOW,
+                0o600,
+                dir_fd=directory_fd,
+            )
+            os.write(source_fd, b"probe")
+            os.fsync(source_fd)
+
+            try:
+                _link_fd_exclusive_at(
+                    source_fd,
+                    probe_target,
+                    directory_fd,
+                )
+            except OSError as exc:
+                unsupported = {
+                    errno.EACCES,
+                    errno.EPERM,
+                    errno.ENOENT,
+                    errno.EINVAL,
+                    errno.ENOSYS,
+                    errno.ENOTSUP,
+                    getattr(errno, "EOPNOTSUPP", errno.ENOTSUP),
+                }
+                if exc.errno in unsupported:
+                    self.skipTest(
+                        "descriptor publication unavailable on this "
+                        f"filesystem: errno={exc.errno} ({exc.strerror})"
+                    )
+                raise
+        finally:
+            if source_fd is not None:
+                os.close(source_fd)
+
+            for name in (probe_source, probe_target):
+                try:
+                    os.unlink(name, dir_fd=directory_fd)
+                except FileNotFoundError:
+                    pass
+
+            os.close(directory_fd)
+
+        config = self.build()
+        result = write_oci_bundle(
+            self.policy,
+            config,
+            bundle_dir=self.bundle,
+            workspace_dir=self.workspace,
+        )
+
+        payload = result.read_bytes()
+
+        self.assertEqual(result, self.bundle / "config.json")
+        self.assertTrue(payload.endswith(b"\n"))
+        self.assertEqual(json.loads(payload), config)
+        self.assertEqual(result.stat().st_mode & 0o777, 0o600)
+        self.assertFalse(result.is_symlink())
+        self.assertEqual(
+            list(self.bundle.glob(".config.json.*.tmp")),
+            [],
+        )
+
+    def test_writer_refuses_symlink_config_target_without_modifying_referent(self):
+        target = self.base / "protected-config.json"
+        target.write_text("protected")
+
+        config_link = self.bundle / "config.json"
+        config_link.symlink_to(target)
+
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(
+                self.policy,
+                self.build(),
+                bundle_dir=self.bundle,
+                workspace_dir=self.workspace,
+            )
+
+        self.assertTrue(config_link.is_symlink())
+        self.assertEqual(target.read_text(), "protected")
+        self.assertEqual(
+            list(self.bundle.glob(".config.json.*.tmp")),
+            [],
+        )
+
     def test_writer_publishes_valid_json_with_trailing_newline(self):
         config = self.build()
 
