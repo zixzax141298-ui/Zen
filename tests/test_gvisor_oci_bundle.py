@@ -9,6 +9,13 @@ from pathlib import Path
 from zen.sandbox.contracts import SandboxRequest
 from zen.sandbox.oci_bundle import (
     OCIBundleError,
+    MAX_OCI_CONFIG_BYTES,
+    MAX_OCI_CONFIG_DEPTH,
+    MAX_OCI_CONFIG_ITEMS,
+    MAX_OCI_CONFIG_NODES,
+    MAX_OCI_CONFIG_STRING_CHARS,
+    _encode_bounded_oci_json,
+    _snapshot_oci_json,
     build_oci_config,
     write_oci_bundle,
 )
@@ -409,6 +416,57 @@ class GVisorOCIBundleTests(unittest.TestCase):
             config["process"]["args"],
             ["/attacker-controlled"],
         )
+
+    def test_writer_rejects_snapshot_exceeding_node_limit(self):
+        # Every collection stays within its individual item limit.
+        # The complete tree exceeds the global node budget.
+        value = [
+            [None] * MAX_OCI_CONFIG_ITEMS
+            for _ in range(8)
+        ]
+
+        with self.assertRaises(OCIBundleError):
+            _snapshot_oci_json(value)
+
+    def test_writer_rejects_serialized_json_exceeding_byte_limit(self):
+        value = "\x00" * 90000
+
+        # Raw UTF-8 content is below 1 MiB.
+        self.assertLess(
+            2 * len(value.encode("utf-8")),
+            MAX_OCI_CONFIG_BYTES,
+        )
+
+        # JSON escaping expands NUL characters to six bytes each.
+        with self.assertRaises(OCIBundleError):
+            _encode_bounded_oci_json([value, value])
+
+    def test_writer_rejects_oversized_snapshot_collection(self):
+        value = ["x"] * (MAX_OCI_CONFIG_ITEMS + 1)
+
+        with self.assertRaises(OCIBundleError):
+            _snapshot_oci_json(value)
+
+    def test_writer_rejects_oversized_snapshot_string(self):
+        value = "x" * (MAX_OCI_CONFIG_STRING_CHARS + 1)
+
+        with self.assertRaises(OCIBundleError):
+            _snapshot_oci_json(value)
+
+    def test_writer_rejects_circular_snapshot(self):
+        value = []
+        value.append(value)
+
+        with self.assertRaises(OCIBundleError):
+            _snapshot_oci_json(value)
+
+    def test_writer_rejects_excessive_snapshot_depth(self):
+        value = None
+        for _ in range(MAX_OCI_CONFIG_DEPTH + 1):
+            value = [value]
+
+        with self.assertRaises(OCIBundleError):
+            _snapshot_oci_json(value)
 
     def test_writer_rejects_malformed_mount_and_namespace_types(self):
         mutations = (
