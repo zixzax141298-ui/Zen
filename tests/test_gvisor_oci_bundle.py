@@ -441,6 +441,26 @@ class GVisorOCIBundleTests(unittest.TestCase):
         with self.assertRaises(OCIBundleError):
             _encode_bounded_oci_json([value, value])
 
+    def test_writer_rejects_resource_limit_before_publication(self):
+        config = self.build()
+        config["process"]["args"] = [
+            "/program"
+        ] * (MAX_OCI_CONFIG_ITEMS + 1)
+
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(
+                self.policy,
+                config,
+                bundle_dir=self.bundle,
+                workspace_dir=self.workspace,
+            )
+
+        self.assertFalse((self.bundle / "config.json").exists())
+        self.assertEqual(
+            list(self.bundle.glob(".config.json.*.tmp")),
+            [],
+        )
+
     def test_writer_rejects_oversized_snapshot_collection(self):
         value = ["x"] * (MAX_OCI_CONFIG_ITEMS + 1)
 
