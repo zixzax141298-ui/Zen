@@ -346,6 +346,70 @@ class GVisorOCIBundleTests(unittest.TestCase):
         self.assertEqual(json.loads(payload), config)
         self.assertEqual(result.stat().st_mode & 0o777, 0o600)
 
+    def test_writer_validates_and_publishes_same_json_snapshot(self):
+        from zen.sandbox import oci_bundle
+
+        config = self.build()
+        expected = json.loads(json.dumps(config, sort_keys=True))
+        validated_snapshot = {}
+        real_validate = oci_bundle._validate_oci_config
+
+        def validate_then_mutate_original(snapshot, *, policy, workspace_dir):
+            self.assertIsNot(snapshot, config)
+            real_validate(
+                snapshot,
+                policy=policy,
+                workspace_dir=workspace_dir,
+            )
+            validated_snapshot["value"] = json.loads(
+                json.dumps(snapshot, sort_keys=True)
+            )
+            # Simulate caller-side mutation after validation. The writer must
+            # still publish the already validated snapshot bytes.
+            config["process"]["args"] = ["/attacker-controlled"]
+
+        def simulated_descriptor_publish(source_fd, target_name, directory_fd):
+            # Test simulation only; not a kernel linkat test.
+            candidates = list(self.bundle.glob(".config.json.*.tmp"))
+            self.assertEqual(len(candidates), 1)
+            payload = candidates[0].read_bytes()
+            output_fd = os.open(
+                target_name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                0o600,
+                dir_fd=directory_fd,
+            )
+            try:
+                offset = 0
+                while offset < len(payload):
+                    offset += os.write(output_fd, payload[offset:])
+                os.fsync(output_fd)
+            finally:
+                os.close(output_fd)
+
+        with mock.patch.object(
+            oci_bundle,
+            "_validate_oci_config",
+            side_effect=validate_then_mutate_original,
+        ), mock.patch.object(
+            oci_bundle,
+            "_link_fd_exclusive_at",
+            side_effect=simulated_descriptor_publish,
+        ):
+            result = write_oci_bundle(
+                self.policy,
+                config,
+                bundle_dir=self.bundle,
+                workspace_dir=self.workspace,
+            )
+
+        self.assertEqual(validated_snapshot["value"], expected)
+        self.assertEqual(json.loads(result.read_bytes()), expected)
+        self.assertEqual(
+            config["process"]["args"],
+            ["/attacker-controlled"],
+        )
+
     def test_writer_rejects_malformed_mount_and_namespace_types(self):
         mutations = (
             lambda config: config["mounts"][0]["options"].append({"bad": "type"}),

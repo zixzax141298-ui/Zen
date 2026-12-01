@@ -624,12 +624,6 @@ def write_oci_bundle(
     if expanded_bundle_dir.is_symlink():
         raise OCIBundleError("bundle directory must not be a symlink")
 
-    _validate_oci_config(
-        config,
-        policy=policy,
-        workspace_dir=workspace_dir,
-    )
-
     try:
         bundle = expanded_bundle_dir.resolve(strict=True)
         workspace = workspace_dir.expanduser().resolve(strict=True)
@@ -660,8 +654,17 @@ def write_oci_bundle(
             ).encode("utf-8")
             + b"\n"
         )
+        # Validate the JSON snapshot, not the caller-owned mutable object.
+        # The exact bytes validated here are the bytes written below.
+        snapshot = json.loads(payload)
     except (TypeError, ValueError, UnicodeError):
         raise OCIBundleError("OCI config is not valid JSON data") from None
+
+    _validate_oci_config(
+        snapshot,
+        policy=policy,
+        workspace_dir=workspace_dir,
+    )
 
     required_flags = ("O_DIRECTORY", "O_NOFOLLOW")
     if any(not hasattr(os, name) for name in required_flags):
