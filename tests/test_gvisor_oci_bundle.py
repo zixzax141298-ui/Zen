@@ -9,6 +9,13 @@ from pathlib import Path
 from zen.sandbox.contracts import SandboxRequest
 from zen.sandbox.oci_bundle import (
     OCIBundleError,
+    MAX_OCI_CONFIG_BYTES,
+    MAX_OCI_CONFIG_DEPTH,
+    MAX_OCI_CONFIG_ITEMS,
+    MAX_OCI_CONFIG_NODES,
+    MAX_OCI_CONFIG_STRING_CHARS,
+    _encode_bounded_oci_json,
+    _snapshot_oci_json,
     build_oci_config,
     write_oci_bundle,
 )
@@ -345,6 +352,141 @@ class GVisorOCIBundleTests(unittest.TestCase):
         self.assertFalse(payload.endswith(b"\\n"))
         self.assertEqual(json.loads(payload), config)
         self.assertEqual(result.stat().st_mode & 0o777, 0o600)
+
+    def test_writer_validates_and_publishes_same_json_snapshot(self):
+        from zen.sandbox import oci_bundle
+
+        config = self.build()
+        expected = json.loads(json.dumps(config, sort_keys=True))
+        validated_snapshot = {}
+        real_validate = oci_bundle._validate_oci_config
+
+        def validate_then_mutate_original(snapshot, *, policy, workspace_dir):
+            self.assertIsNot(snapshot, config)
+            real_validate(
+                snapshot,
+                policy=policy,
+                workspace_dir=workspace_dir,
+            )
+            validated_snapshot["value"] = json.loads(
+                json.dumps(snapshot, sort_keys=True)
+            )
+            # Simulate caller-side mutation after validation. The writer must
+            # still publish the already validated snapshot bytes.
+            config["process"]["args"] = ["/attacker-controlled"]
+
+        def simulated_descriptor_publish(source_fd, target_name, directory_fd):
+            # Test simulation only; not a kernel linkat test.
+            candidates = list(self.bundle.glob(".config.json.*.tmp"))
+            self.assertEqual(len(candidates), 1)
+            payload = candidates[0].read_bytes()
+            output_fd = os.open(
+                target_name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                0o600,
+                dir_fd=directory_fd,
+            )
+            try:
+                offset = 0
+                while offset < len(payload):
+                    offset += os.write(output_fd, payload[offset:])
+                os.fsync(output_fd)
+            finally:
+                os.close(output_fd)
+
+        with mock.patch.object(
+            oci_bundle,
+            "_validate_oci_config",
+            side_effect=validate_then_mutate_original,
+        ), mock.patch.object(
+            oci_bundle,
+            "_link_fd_exclusive_at",
+            side_effect=simulated_descriptor_publish,
+        ):
+            result = write_oci_bundle(
+                self.policy,
+                config,
+                bundle_dir=self.bundle,
+                workspace_dir=self.workspace,
+            )
+
+        self.assertEqual(validated_snapshot["value"], expected)
+        self.assertEqual(json.loads(result.read_bytes()), expected)
+        self.assertEqual(
+            config["process"]["args"],
+            ["/attacker-controlled"],
+        )
+
+    def test_writer_rejects_snapshot_exceeding_node_limit(self):
+        # Every collection stays within its individual item limit.
+        # The complete tree exceeds the global node budget.
+        value = [
+            [None] * MAX_OCI_CONFIG_ITEMS
+            for _ in range(8)
+        ]
+
+        with self.assertRaises(OCIBundleError):
+            _snapshot_oci_json(value)
+
+    def test_writer_rejects_serialized_json_exceeding_byte_limit(self):
+        value = "\x00" * 90000
+
+        # Raw UTF-8 content is below 1 MiB.
+        self.assertLess(
+            2 * len(value.encode("utf-8")),
+            MAX_OCI_CONFIG_BYTES,
+        )
+
+        # JSON escaping expands NUL characters to six bytes each.
+        with self.assertRaises(OCIBundleError):
+            _encode_bounded_oci_json([value, value])
+
+    def test_writer_rejects_resource_limit_before_publication(self):
+        config = self.build()
+        config["process"]["args"] = [
+            "/program"
+        ] * (MAX_OCI_CONFIG_ITEMS + 1)
+
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(
+                self.policy,
+                config,
+                bundle_dir=self.bundle,
+                workspace_dir=self.workspace,
+            )
+
+        self.assertFalse((self.bundle / "config.json").exists())
+        self.assertEqual(
+            list(self.bundle.glob(".config.json.*.tmp")),
+            [],
+        )
+
+    def test_writer_rejects_oversized_snapshot_collection(self):
+        value = ["x"] * (MAX_OCI_CONFIG_ITEMS + 1)
+
+        with self.assertRaises(OCIBundleError):
+            _snapshot_oci_json(value)
+
+    def test_writer_rejects_oversized_snapshot_string(self):
+        value = "x" * (MAX_OCI_CONFIG_STRING_CHARS + 1)
+
+        with self.assertRaises(OCIBundleError):
+            _snapshot_oci_json(value)
+
+    def test_writer_rejects_circular_snapshot(self):
+        value = []
+        value.append(value)
+
+        with self.assertRaises(OCIBundleError):
+            _snapshot_oci_json(value)
+
+    def test_writer_rejects_excessive_snapshot_depth(self):
+        value = None
+        for _ in range(MAX_OCI_CONFIG_DEPTH + 1):
+            value = [value]
+
+        with self.assertRaises(OCIBundleError):
+            _snapshot_oci_json(value)
 
     def test_writer_rejects_malformed_mount_and_namespace_types(self):
         mutations = (

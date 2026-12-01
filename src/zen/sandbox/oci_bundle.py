@@ -7,6 +7,7 @@ responsibility.
 """
 
 import json
+import math
 import os
 from pathlib import Path, PurePosixPath
 
@@ -238,6 +239,139 @@ def build_oci_config(
 
 
 
+
+
+
+MAX_OCI_CONFIG_BYTES = 1024 * 1024
+MAX_OCI_CONFIG_DEPTH = 16
+MAX_OCI_CONFIG_NODES = 2048
+MAX_OCI_CONFIG_ITEMS = 256
+MAX_OCI_CONFIG_STRING_CHARS = MAX_OCI_CONFIG_BYTES // 6
+
+
+def _snapshot_oci_json(value):
+    """Copy JSON data with bounded traversal and no caller-owned references."""
+    budget = {"nodes": 0, "string_bytes": 0}
+    active = set()
+
+    def count_node():
+        budget["nodes"] += 1
+        if budget["nodes"] > MAX_OCI_CONFIG_NODES:
+            raise OCIBundleError("OCI config exceeds the node limit")
+
+    def copy_string(item):
+        if len(item) > MAX_OCI_CONFIG_STRING_CHARS:
+            raise OCIBundleError("OCI config string exceeds the size limit")
+        try:
+            encoded = item.encode("utf-8")
+        except UnicodeEncodeError:
+            raise OCIBundleError(
+                "OCI config strings must contain valid UTF-8"
+            ) from None
+
+        budget["string_bytes"] += len(encoded)
+        if budget["string_bytes"] > MAX_OCI_CONFIG_BYTES:
+            raise OCIBundleError(
+                "OCI config strings exceed the total byte limit"
+            )
+        return item
+
+    def copy_value(item, depth):
+        count_node()
+
+        if depth > MAX_OCI_CONFIG_DEPTH:
+            raise OCIBundleError("OCI config exceeds the nesting limit")
+
+        if item is None or type(item) is bool:
+            return item
+
+        if type(item) is str:
+            return copy_string(item)
+
+        if type(item) is int:
+            if item.bit_length() > 64:
+                raise OCIBundleError("OCI config integer exceeds the size limit")
+            return item
+
+        if type(item) is float:
+            if not math.isfinite(item):
+                raise OCIBundleError("OCI config contains a non-finite number")
+            return item
+
+        if type(item) not in (dict, list):
+            raise OCIBundleError("OCI config contains a non-JSON value")
+
+        identity = id(item)
+        if identity in active:
+            raise OCIBundleError("OCI config contains a circular reference")
+
+        if len(item) > MAX_OCI_CONFIG_ITEMS:
+            raise OCIBundleError(
+                "OCI config collection exceeds the item limit"
+            )
+
+        active.add(identity)
+        try:
+            if type(item) is list:
+                result = []
+                for index, child in enumerate(item):
+                    if index >= MAX_OCI_CONFIG_ITEMS:
+                        raise OCIBundleError(
+                            "OCI config collection exceeds the item limit"
+                        )
+                    result.append(copy_value(child, depth + 1))
+                return result
+
+            result = {}
+            for index, pair in enumerate(item.items()):
+                if index >= MAX_OCI_CONFIG_ITEMS:
+                    raise OCIBundleError(
+                        "OCI config collection exceeds the item limit"
+                    )
+
+                key, child = pair
+                count_node()
+                if type(key) is not str:
+                    raise OCIBundleError(
+                        "OCI config object keys must be strings"
+                    )
+
+                copied_key = copy_string(key)
+                result[copied_key] = copy_value(child, depth + 1)
+
+            return result
+        finally:
+            active.remove(identity)
+
+    try:
+        return copy_value(value, 0)
+    except RuntimeError:
+        # Includes dictionary-size changes during traversal.
+        raise OCIBundleError(
+            "OCI config changed during bounded snapshot traversal"
+        ) from None
+
+
+def _encode_bounded_oci_json(snapshot):
+    """Encode JSON incrementally and enforce a hard output-size limit."""
+    encoder = json.JSONEncoder(
+        ensure_ascii=False,
+        sort_keys=True,
+        indent=2,
+        allow_nan=False,
+    )
+    payload = bytearray()
+
+    for chunk in encoder.iterencode(snapshot):
+        encoded = chunk.encode("utf-8")
+        if len(payload) + len(encoded) + 1 > MAX_OCI_CONFIG_BYTES:
+            raise OCIBundleError(
+                "serialized OCI config exceeds the byte limit"
+            )
+        payload.extend(encoded)
+
+    payload.append(0x0A)
+    return bytes(payload)
 
 
 def _link_fd_exclusive_at(
@@ -624,12 +758,6 @@ def write_oci_bundle(
     if expanded_bundle_dir.is_symlink():
         raise OCIBundleError("bundle directory must not be a symlink")
 
-    _validate_oci_config(
-        config,
-        policy=policy,
-        workspace_dir=workspace_dir,
-    )
-
     try:
         bundle = expanded_bundle_dir.resolve(strict=True)
         workspace = workspace_dir.expanduser().resolve(strict=True)
@@ -649,19 +777,37 @@ def write_oci_bundle(
             "bundle directory and workspace must not overlap"
         )
 
+    # Copy caller-owned data using bounded traversal before serialization.
+    snapshot = _snapshot_oci_json(config)
+
+    # Validate the independent snapshot before encoding it.
+    _validate_oci_config(
+        snapshot,
+        policy=policy,
+        workspace_dir=workspace_dir,
+    )
+
     try:
-        payload = (
-            json.dumps(
-                config,
-                ensure_ascii=False,
-                sort_keys=True,
-                indent=2,
-                allow_nan=False,
-            ).encode("utf-8")
-            + b"\n"
-        )
-    except (TypeError, ValueError, UnicodeError):
-        raise OCIBundleError("OCI config is not valid JSON data") from None
+        payload = _encode_bounded_oci_json(snapshot)
+        parsed_snapshot = json.loads(payload)
+    except (
+        TypeError,
+        ValueError,
+        UnicodeError,
+        RecursionError,
+        OverflowError,
+    ):
+        raise OCIBundleError(
+            "OCI config is not valid bounded JSON data"
+        ) from None
+
+    # Validate the parsed representation too. These are the exact bytes
+    # that will be written and published below.
+    _validate_oci_config(
+        parsed_snapshot,
+        policy=policy,
+        workspace_dir=workspace_dir,
+    )
 
     required_flags = ("O_DIRECTORY", "O_NOFOLLOW")
     if any(not hasattr(os, name) for name in required_flags):
