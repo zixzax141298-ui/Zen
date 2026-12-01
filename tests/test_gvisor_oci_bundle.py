@@ -379,6 +379,37 @@ class GVisorOCIBundleTests(unittest.TestCase):
 
         self.assertFalse((self.bundle / "config.json").exists())
 
+    def test_writer_rejects_bundle_inside_workspace(self):
+        nested_bundle = self.workspace / "nested-bundle"
+        (nested_bundle / "rootfs").mkdir(parents=True)
+
+        config = self.build()
+
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(
+                config,
+                bundle_dir=nested_bundle,
+                workspace_dir=self.workspace,
+            )
+
+        self.assertFalse((nested_bundle / "config.json").exists())
+
+    def test_writer_rejects_workspace_inside_bundle(self):
+        inner_workspace = self.bundle / "workspace"
+        (inner_workspace / "project").mkdir(parents=True)
+
+        config = self.build()
+        config["mounts"][2]["source"] = str(inner_workspace.resolve())
+
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(
+                config,
+                bundle_dir=self.bundle,
+                workspace_dir=inner_workspace,
+            )
+
+        self.assertFalse((self.bundle / "config.json").exists())
+
     def test_writer_rejects_unknown_oci_fields(self):
         mutations = (
             lambda config: config.update({"hooks": {}}),

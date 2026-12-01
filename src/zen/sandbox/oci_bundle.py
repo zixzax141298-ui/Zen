@@ -582,10 +582,30 @@ def write_oci_bundle(
         raise OCIBundleError("OCI config must be a dictionary")
     if not isinstance(bundle_dir, Path):
         raise OCIBundleError("bundle_dir must be a Path")
-    if bundle_dir.is_symlink():
+    expanded_bundle_dir = bundle_dir.expanduser()
+    if expanded_bundle_dir.is_symlink():
         raise OCIBundleError("bundle directory must not be a symlink")
 
     _validate_oci_config(config, workspace_dir=workspace_dir)
+
+    try:
+        bundle = expanded_bundle_dir.resolve(strict=True)
+        workspace = workspace_dir.expanduser().resolve(strict=True)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        raise OCIBundleError(
+            "bundle and workspace paths must resolve safely"
+        ) from None
+
+    if not bundle.is_dir():
+        raise OCIBundleError("bundle directory must already exist")
+
+    if not workspace.is_dir():
+        raise OCIBundleError("workspace must be an existing directory")
+
+    if _overlaps(bundle, workspace):
+        raise OCIBundleError(
+            "bundle directory and workspace must not overlap"
+        )
 
     try:
         payload = (
@@ -620,7 +640,6 @@ def write_oci_bundle(
     )
 
     try:
-        bundle = bundle_dir.expanduser().resolve(strict=True)
         directory_fd = os.open(bundle, directory_flags)
     except (OSError, RuntimeError, TypeError, ValueError):
         raise OCIBundleError("could not safely open bundle directory") from None
