@@ -350,6 +350,228 @@ class GVisorBackendTests(unittest.TestCase):
                 self.assertIn("test-1.0", report.evidence)
 
 
+    def _make_execute_cleanup_failure_fixture(self, run_side_effect=None):
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+        backend = GVisorBackend()
+        backend._resolve_runtime = mock.Mock(return_value=runtime)
+
+        cleanup_report = mock.Mock()
+        cleanup_report.security_relevant_failure = True
+        cleanup_report.delete_attempted = True
+        cleanup_report.delete_succeeded = False
+        cleanup_report.delete_error = "delete denied"
+        cleanup_report.state_dir_error = ""
+        cleanup_report.to_evidence_lines.return_value = [
+            "OBSERVED cleanup_delete_succeeded=False"
+        ]
+
+        cleanup_calls = []
+
+        def cleanup(runtime_arg, container_id, state_dir, *,
+                    container_was_registered):
+            cleanup_calls.append(container_id)
+            state_dir.cleanup()
+            return cleanup_report
+
+        backend._cleanup = mock.Mock(side_effect=cleanup)
+
+        if run_side_effect is None:
+            backend._run = mock.Mock(
+                return_value=subprocess.CompletedProcess(
+                    args=["runsc", "run"],
+                    returncode=0,
+                    stdout=b"",
+                    stderr=b"",
+                )
+            )
+        else:
+            backend._run = mock.Mock(side_effect=run_side_effect)
+
+        request = SandboxRequest(
+            argv=("echo", "cleanup-test"),
+            cwd=self.root,
+            environment={},
+            stdin=b"",
+        )
+        output = SandboxOutputCollector(self.policy.max_output_bytes)
+
+        def invoke():
+            with mock.patch(
+                "zen.sandbox.gvisor_backend._prepare_minimal_rootfs",
+                return_value=[],
+            ), mock.patch(
+                "zen.sandbox.gvisor_backend.build_oci_config",
+                return_value={},
+            ), mock.patch(
+                "zen.sandbox.gvisor_backend.write_oci_bundle",
+            ):
+                return backend.execute(request, self.policy, output)
+
+        return backend, invoke, cleanup_report, cleanup_calls
+
+    def test_execute_success_is_cancelled_when_cleanup_fails(self):
+        backend, invoke, report, cleanup_calls = (
+            self._make_execute_cleanup_failure_fixture()
+        )
+
+        with self.assertRaises(SandboxExecutionError) as ctx:
+            invoke()
+
+        self.assertIn("fail-closed cleanup failure", str(ctx.exception))
+        self.assertIn("container deletion failed", str(ctx.exception))
+        self.assertEqual(len(cleanup_calls), 1)
+        backend._cleanup.assert_called_once()
+        self.assertTrue(
+            any(
+                line.startswith("FAIL cleanup_security_relevant_failure=")
+                for line in backend.last_evidence_lines
+            )
+        )
+
+    def test_execute_cleanup_failure_preserves_execution_exception_context(self):
+        backend, invoke, report, cleanup_calls = (
+            self._make_execute_cleanup_failure_fixture(
+                run_side_effect=SandboxUnavailableError("runner failed")
+            )
+        )
+
+        with self.assertRaises(SandboxExecutionError) as ctx:
+            invoke()
+
+        self.assertIn("fail-closed cleanup failure", str(ctx.exception))
+        original = ctx.exception.__context__
+        self.assertIsInstance(original, SandboxExecutionError)
+        self.assertIn("runsc run failed", str(original))
+        self.assertIsInstance(original.__cause__, SandboxUnavailableError)
+        self.assertEqual(len(cleanup_calls), 1)
+        backend._cleanup.assert_called_once()
+
+
+    def test_cleanup_success_records_container_and_state_cleanup(self):
+        calls = []
+
+        def runner(argv, **kwargs):
+            calls.append(argv)
+            return subprocess.CompletedProcess(
+                args=argv, returncode=0, stdout=b"", stderr=b""
+            )
+
+        backend = GVisorBackend(command_runner=runner)
+        state_dir = mock.Mock()
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        report = backend._cleanup(
+            runtime,
+            "zen-cleanup-success",
+            state_dir,
+            container_was_registered=True,
+        )
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][1:3], ["delete", "--force"])
+        self.assertTrue(report.delete_attempted)
+        self.assertTrue(report.delete_succeeded)
+        self.assertTrue(report.state_dir_removed)
+        self.assertFalse(report.security_relevant_failure)
+        state_dir.cleanup.assert_called_once()
+
+    def test_cleanup_delete_failure_is_security_relevant(self):
+        def runner(argv, **kwargs):
+            return subprocess.CompletedProcess(
+                args=argv, returncode=1, stdout=b"", stderr=b"delete denied"
+            )
+
+        backend = GVisorBackend(command_runner=runner)
+        state_dir = mock.Mock()
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        report = backend._cleanup(
+            runtime,
+            "zen-cleanup-delete-fail",
+            state_dir,
+            container_was_registered=True,
+        )
+
+        self.assertTrue(report.delete_attempted)
+        self.assertFalse(report.delete_succeeded)
+        self.assertIn("delete denied", report.delete_error)
+        self.assertTrue(report.state_dir_removed)
+        self.assertTrue(report.security_relevant_failure)
+
+    def test_cleanup_state_directory_failure_is_security_relevant(self):
+        def runner(argv, **kwargs):
+            return subprocess.CompletedProcess(
+                args=argv, returncode=0, stdout=b"", stderr=b""
+            )
+
+        backend = GVisorBackend(command_runner=runner)
+        state_dir = mock.Mock()
+        state_dir.cleanup.side_effect = OSError("directory busy")
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        report = backend._cleanup(
+            runtime,
+            "zen-cleanup-state-fail",
+            state_dir,
+            container_was_registered=True,
+        )
+
+        self.assertTrue(report.delete_succeeded)
+        self.assertFalse(report.state_dir_removed)
+        self.assertIn("directory busy", report.state_dir_error)
+        self.assertTrue(report.security_relevant_failure)
+
+    def test_cleanup_does_not_delete_before_run_invocation(self):
+        calls = []
+
+        def runner(argv, **kwargs):
+            calls.append(argv)
+            raise AssertionError("delete must not be invoked")
+
+        backend = GVisorBackend(command_runner=runner)
+        state_dir = mock.Mock()
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        report = backend._cleanup(
+            runtime,
+            "zen-cleanup-not-started",
+            state_dir,
+            container_was_registered=False,
+        )
+
+        self.assertEqual(calls, [])
+        self.assertFalse(report.delete_attempted)
+        self.assertFalse(report.delete_succeeded)
+        self.assertTrue(report.state_dir_removed)
+        self.assertFalse(report.security_relevant_failure)
+        state_dir.cleanup.assert_called_once()
+
+
 @unittest.skip(
     "real runsc integration tests require a validated host and runsc binary; "
     "not executed in this environment (enforcement remains NOT_TESTED)"

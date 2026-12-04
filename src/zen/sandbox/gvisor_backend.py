@@ -99,8 +99,12 @@ class CleanupReport:
 
     @property
     def security_relevant_failure(self) -> bool:
-        """True when container may still exist after failed delete."""
-        return self.delete_attempted and not self.delete_succeeded
+        """True when container or temporary state may remain."""
+        container_cleanup_failed = (
+            self.delete_attempted and not self.delete_succeeded
+        )
+        state_cleanup_failed = bool(self.state_dir_error)
+        return container_cleanup_failed or state_cleanup_failed
 
 
 class RunscDiscoveryError(SandboxUnavailableError):
@@ -532,7 +536,10 @@ class GVisorBackend:
         report = CleanupReport(container_id=container_id)
         env = {"PATH": "/usr/bin:/bin", "HOME": "/tmp"}
 
-        if container_was_registered or container_id:
+        # A delete is necessary only after runsc run was attempted.
+        # The invocation may have partially created a container even if
+        # runsc run subsequently failed.
+        if container_was_registered:
             report.delete_attempted = True
             try:
                 result = self._run(
@@ -706,7 +713,35 @@ class GVisorBackend:
                 container_was_registered=container_registered,
             )
             evidence.extend(cleanup.to_evidence_lines())
-            self.last_evidence_lines = list(evidence)
 
             if cleanup.security_relevant_failure:
-                pass
+                failures = []
+
+                if cleanup.delete_attempted and not cleanup.delete_succeeded:
+                    failures.append(
+                        "container deletion failed: "
+                        + (cleanup.delete_error or "unknown error")
+                    )
+
+                if cleanup.state_dir_error:
+                    failures.append(
+                        "state directory cleanup failed: "
+                        + cleanup.state_dir_error
+                    )
+
+                evidence.append(
+                    "FAIL cleanup_security_relevant_failure="
+                    + "; ".join(failures)
+                )
+
+                self.last_evidence_lines = list(evidence)
+
+                # Raising here cancels a pending successful return.
+                # If execution already raised, Python retains that
+                # original exception as the new exception's context.
+                raise SandboxExecutionError(
+                    "fail-closed cleanup failure: "
+                    + "; ".join(failures)
+                )
+
+            self.last_evidence_lines = list(evidence)
