@@ -1,8 +1,11 @@
-
 name: ZEN gVisor Host Validation
 
 on:
   workflow_dispatch:
+
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -14,50 +17,43 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - name: Checkout PR 70
-        uses: actions/checkout@v4
-        with:
-          ref: feat/gvisor-runsc-executable-backend
+      - name: Checkout selected commit
+        uses: actions/checkout@v7
 
       - name: Record host information
         run: |
           set -euo pipefail
           mkdir -p artifacts
           {
+            echo "===== UTC TIME ====="
             date -u
+            echo "===== COMMIT ====="
+            git rev-parse HEAD
+            echo "===== HOST ====="
             uname -a
             cat /etc/os-release
-            echo "Architecture:"
+            echo "===== ARCHITECTURE ====="
             dpkg --print-architecture
           } | tee artifacts/host.txt
 
       - name: Install official gVisor runtime
         run: |
           set -euo pipefail
-
           sudo apt-get update
-          sudo apt-get install -y \
-            ca-certificates curl gnupg
-
+          sudo apt-get install -y ca-certificates curl gnupg
           sudo install -d -m 0755 /usr/share/keyrings
-
           curl -fsSL https://gvisor.dev/archive.key \
             | sudo gpg --dearmor --yes \
               -o /usr/share/keyrings/gvisor-archive-keyring.gpg
-
           echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" \
-            | sudo tee /etc/apt/sources.list.d/gvisor.list \
-              > /dev/null
-
+            | sudo tee /etc/apt/sources.list.d/gvisor.list > /dev/null
           sudo apt-get update
           sudo apt-get install -y runsc
-
           runsc --version | tee -a artifacts/host.txt
 
       - name: Configure Docker runtime
         run: |
           set -euo pipefail
-
           docker version
           sudo runsc install
           sudo systemctl restart docker
@@ -66,45 +62,43 @@ jobs:
       - name: Verify real gVisor execution
         run: |
           set -euo pipefail
-
           guest_kernel="$(
-            sudo docker run \
-              --runtime=runsc \
-              --rm \
-              ubuntu:24.04 \
-              uname -r
+            sudo docker run --runtime=runsc --rm ubuntu:24.04 uname -r
           )"
-
           echo "Guest kernel: $guest_kernel"
           echo "$guest_kernel" | tee -a artifacts/host.txt
-
           if ! grep -qi gvisor <<< "$guest_kernel"; then
             echo "FAIL: container did not report a gVisor kernel"
             exit 1
           fi
-
           echo "RUNSC HOST SMOKE TEST: PASS"
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
       - name: Install ZEN test dependencies
         run: |
+          set -euo pipefail
           python -m pip install --upgrade pip
           python -m pip install -e .
           python -m pip install pytest
 
       - name: Compile ZEN
-        run: python -m compileall -q src tests
+        run: |
+          set -euo pipefail
+          python -m compileall -q src tests
 
       - name: Run regression tests
-        run: python -m pytest -q -ra
+        run: |
+          set -euo pipefail
+          python -m pytest -q -ra \
+            2>&1 | tee artifacts/pytest.txt
 
       - name: Upload host validation evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: zen-gvisor-host-evidence
           path: artifacts/
