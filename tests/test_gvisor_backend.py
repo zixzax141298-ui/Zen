@@ -1,6 +1,19 @@
+"""Unit tests for gVisor host probe and runsc backend foundation.
+
+These tests exercise orchestration, discovery, fail-closed behavior, and
+lifecycle error paths. They do NOT prove that gVisor isolation controls
+are enforced on any host. Integration tests that require a real runsc
+are skipped when the runtime is absent.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from zen.sandbox import (
     GVisorBackend,
@@ -10,6 +23,16 @@ from zen.sandbox import (
     SandboxPolicy,
     SandboxRuntime,
     SandboxUnavailableError,
+)
+from zen.sandbox.contracts import (
+    SandboxOutputCollector,
+    SandboxRequest,
+)
+from zen.sandbox.gvisor_backend import (
+    RunscDiscoveryError,
+    RunscRuntimeInfo,
+    discover_runsc,
+    _make_container_id,
 )
 
 
@@ -98,8 +121,10 @@ class GVisorHostProbeTests(unittest.TestCase):
     def test_evidence_rejects_duplicate_observation_keys(self):
         with self.assertRaises(ValueError):
             HostCapabilityEvidence(
-                observations=(("architecture", "x86_64"),
-                              ("architecture", "aarch64")),
+                observations=(
+                    ("architecture", "x86_64"),
+                    ("architecture", "aarch64"),
+                ),
                 unknown=(),
             )
 
@@ -137,6 +162,62 @@ class GVisorHostProbeTests(unittest.TestCase):
             )
 
 
+class RunscDiscoveryTests(unittest.TestCase):
+    def test_missing_runsc_raises(self):
+        with self.assertRaises(RunscDiscoveryError):
+            discover_runsc(executable_lookup=lambda name: None)
+
+    def test_non_executable_raises(self):
+        with tempfile.NamedTemporaryFile() as tmp:
+            path = tmp.name
+            with self.assertRaises(RunscDiscoveryError):
+                discover_runsc(executable_lookup=lambda name: path)
+
+    def test_version_parse_success(self):
+        with tempfile.NamedTemporaryFile() as tmp:
+            path = tmp.name
+            os.chmod(path, 0o755)
+
+            def fake_runner(argv, **kwargs):
+                self.assertEqual(argv[0], path)
+                self.assertEqual(argv[1], "--version")
+                return subprocess.CompletedProcess(
+                    args=argv,
+                    returncode=0,
+                    stdout=b"runsc version release-20241201.0\n",
+                    stderr=b"",
+                )
+
+            info = discover_runsc(
+                executable_lookup=lambda name: path,
+                version_runner=fake_runner,
+            )
+            self.assertEqual(info.path, str(Path(path).resolve()))
+            self.assertIn("release-20241201.0", info.version)
+            self.assertIsInstance(info, RunscRuntimeInfo)
+
+    def test_version_command_timeout_raises(self):
+        with tempfile.NamedTemporaryFile() as tmp:
+            path = tmp.name
+            os.chmod(path, 0o755)
+
+            def timeout_runner(argv, **kwargs):
+                raise SandboxUnavailableError("command timed out")
+
+            with self.assertRaises(RunscDiscoveryError):
+                discover_runsc(
+                    executable_lookup=lambda name: path,
+                    version_runner=timeout_runner,
+                )
+
+    def test_container_id_unique_and_bounded(self):
+        ids = {_make_container_id() for _ in range(50)}
+        self.assertEqual(len(ids), 50)
+        for cid in ids:
+            self.assertTrue(cid.startswith("zen-"))
+            self.assertLessEqual(len(cid), 64)
+
+
 class GVisorBackendTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -147,7 +228,9 @@ class GVisorBackendTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_probe_never_claims_enforced_controls(self):
-        backend = GVisorBackend()
+        backend = GVisorBackend(
+            executable_lookup=lambda name: None,
+        )
         report = backend.probe(self.policy)
 
         self.assertEqual(report.enforced_controls, frozenset())
@@ -162,17 +245,23 @@ class GVisorBackendTests(unittest.TestCase):
             }),
         )
         self.assertIn("read-only observations", report.evidence)
+        self.assertIn("enforced_controls is empty", report.evidence)
 
     def test_probe_rejects_invalid_policy_type(self):
-        backend = GVisorBackend()
+        backend = GVisorBackend(executable_lookup=lambda name: None)
 
         with self.assertRaises(SandboxUnavailableError):
             backend.probe(object())
 
+    def test_probe_records_discovery_failure(self):
+        backend = GVisorBackend(executable_lookup=lambda name: None)
+        report = backend.probe(self.policy)
+        self.assertIn("runsc_discovery=failed", report.evidence)
+
     def test_runtime_fails_closed_before_execution(self):
         class ExecutionSpyBackend(GVisorBackend):
             def __init__(self):
-                super().__init__()
+                super().__init__(executable_lookup=lambda name: None)
                 self.execute_called = False
 
             def execute(self, request, policy, output):
@@ -187,13 +276,94 @@ class GVisorBackendTests(unittest.TestCase):
 
         self.assertFalse(backend.execute_called)
 
-    def test_direct_execute_refuses_host_fallback(self):
-        backend = GVisorBackend()
+    def test_direct_execute_refuses_when_runsc_missing(self):
+        backend = GVisorBackend(executable_lookup=lambda name: None)
+        output = SandboxOutputCollector(self.policy.max_output_bytes)
+        request = SandboxRequest(
+            argv=("echo", "hello"),
+            cwd=self.root,
+            environment={},
+            stdin=b"",
+        )
 
-        with self.assertRaisesRegex(
-            SandboxExecutionError, "refusing host fallback"
-        ):
-            backend.execute(None, self.policy, None)
+        with self.assertRaises(SandboxUnavailableError) as ctx:
+            backend.execute(request, self.policy, output)
+
+        self.assertIn("runsc unavailable", str(ctx.exception).lower())
+
+    def test_execute_rejects_invalid_request_type(self):
+        backend = GVisorBackend(executable_lookup=lambda name: None)
+        output = SandboxOutputCollector(1024)
+
+        with self.assertRaises(SandboxExecutionError):
+            backend.execute(None, self.policy, output)
+
+    def test_execute_rejects_invalid_output_type(self):
+        backend = GVisorBackend(executable_lookup=lambda name: None)
+        request = SandboxRequest(
+            argv=("true",),
+            cwd=self.root,
+            environment={},
+            stdin=b"",
+        )
+
+        with self.assertRaises(SandboxExecutionError):
+            backend.execute(request, self.policy, object())
+
+    def test_no_host_fallback_on_discovery_failure(self):
+        """Even if we monkey-patch, execute must not run the argv on host."""
+        backend = GVisorBackend(executable_lookup=lambda name: None)
+        output = SandboxOutputCollector(self.policy.max_output_bytes)
+        request = SandboxRequest(
+            argv=("echo", "host-fallback-forbidden"),
+            cwd=self.root,
+            environment={},
+            stdin=b"",
+        )
+
+        with self.assertRaises(SandboxUnavailableError):
+            backend.execute(request, self.policy, output)
+
+        self.assertEqual(output.stdout, b"")
+        self.assertEqual(output.stderr, b"")
+
+    def test_probe_with_mocked_successful_discovery(self):
+        with tempfile.NamedTemporaryFile() as tmp:
+            path = tmp.name
+            os.chmod(path, 0o755)
+
+            with mock.patch(
+                "zen.sandbox.gvisor_backend.discover_runsc",
+                return_value=RunscRuntimeInfo(
+                    path=path,
+                    version="test-1.0",
+                    platform="systrap",
+                    raw_version_output="runsc version test-1.0",
+                ),
+            ):
+                backend = GVisorBackend(
+                    executable_lookup=lambda name: path,
+                )
+                report = backend.probe(self.policy)
+                self.assertEqual(report.enforced_controls, frozenset())
+                self.assertIn("runsc_discovery=success", report.evidence)
+                self.assertIn("test-1.0", report.evidence)
+
+
+@unittest.skip(
+    "real runsc integration tests require a validated host and runsc binary; "
+    "not executed in this environment (enforcement remains NOT_TESTED)"
+)
+class GVisorRunscIntegrationTests(unittest.TestCase):
+    """Conditional integration tests.
+
+    These tests are intentionally skipped unless a real, independently
+    validated runsc environment is present. They must never be treated as
+    proof of the five isolation controls.
+    """
+
+    def test_real_runsc_lifecycle_placeholder(self):
+        self.fail("integration tests are not enabled on this host")
 
 
 if __name__ == "__main__":
