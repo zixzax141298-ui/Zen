@@ -6,10 +6,9 @@ import shutil
 
 import pytest
 
-from zen.compiler import (
-    CompileError,
+from zen.compiler import CompileError, compile_source
+from zen.compiler_llvm import (
     LLVMCompileResult,
-    compile_source,
     compile_source_to_llvm_ir,
     find_clang,
 )
