@@ -9,16 +9,18 @@ from .compiler import (
     BinaryCompileResult,
     CompileError,
     CompileResult,
-    LLVMCompileResult,
     compile_file,
     compile_file_to_binary,
-    compile_file_to_llvm_ir,
     compile_source,
     compile_source_to_binary,
-    compile_source_to_llvm_ir,
     find_c_compiler,
-    find_clang,
     run_compiled_binary,
+)
+from .compiler_llvm import (
+    LLVMCompileResult,
+    compile_file_to_llvm_ir,
+    compile_source_to_llvm_ir,
+    find_clang,
 )
 from .lexer import Lexer, LexerError, Token, TokenType
 from .parser import ParseError, parse
