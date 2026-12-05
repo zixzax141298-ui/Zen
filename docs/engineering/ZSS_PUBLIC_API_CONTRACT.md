@@ -38,6 +38,10 @@ Calling `interpret` on a program that was never analyzed may raise runtime error
 
 Raw Python `RecursionError` must not escape `parse()` for inputs within declared resource policy; it is converted to `ParseError`.
 
+Numeric evaluation must not return a non-finite float and must not leak Python `OverflowError`. Those faults are `ZenRuntimeError` with message `Float result must be finite`. Division by zero and integer-size errors keep their own messages.
+
 ## 4. Maturity
 
 v0.1 engineering prototype. Not production-ready.
+Containing non-finite numeric results does not change this maturity level.
+The tree-walk interpreter is not an OS sandbox.

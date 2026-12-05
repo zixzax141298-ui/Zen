@@ -488,7 +488,7 @@ Source → Lexer → Parser → AST → Semantic Analysis
 
 - Token definitions
 - Keywords and identifiers
-- Integer and float literals
+- Integer and float literals, including rejection of non-finite float literals
 - String literals and escapes
 - Operators and punctuation
 - C-style comments
@@ -496,23 +496,24 @@ Source → Lexer → Parser → AST → Semantic Analysis
 - Strict lexical errors with locations
 - Immutable AST node model and source spans
 - AST structural validation
+- Recursive-descent parser for the formal v0.1 grammar and expression precedence
+- Parser enforcement of `MAX_PARSER_DEPTH` and `MAX_AST_NODES`
+- Semantic analysis on the public `execute()` path
+- Tree-walk interpreter for variables, constants, functions, closures, and control flow
+- Runtime rejection of non-finite float results and raw numeric `OverflowError`
 
-### Specified but not yet implemented
+### Not in v0.1
 
-- Formal v0.1 grammar and expression precedence
-- AST resource-limit enforcement by a parser (limits and context scaffolding exist; no parser enforcement is implemented)
-- Parser
-
-### Planned
-
-- Semantic analysis
-- Interpreter
-- Runtime and variables
-- Execution of `.zen` programs
-- Functions and control-flow execution
 - Arrays and objects
 - Module system
 - Standard library
+- Exponent notation, numeric separators, and leading-dot floats
+
+### Production boundary
+
+v0.1 is still an engineering prototype. A working lexer, parser, semantic
+analyzer, and interpreter is not a production-readiness claim. The tree-walk
+interpreter is not an OS sandbox.
 
 A syntax rule being specified does not mean it is already executable.
 A planned feature must not be advertised as implemented. Square-bracket
