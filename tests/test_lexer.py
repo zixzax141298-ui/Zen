@@ -234,7 +234,7 @@ class LexerTests(unittest.TestCase):
         self.assertEqual((token.line, token.column), (1, 2))
 
     def test_unicode_codepoint_counts_as_one_column(self):
-        tokens = Lexer('"ðŸ˜€" x').tokenize()
+        tokens = Lexer('"😀" x').tokenize()
         identifier = next(t for t in tokens if t.type == TokenType.IDENTIFIER)
         self.assertEqual((identifier.line, identifier.column), (1, 5))
 
@@ -504,7 +504,7 @@ class ResourceSafetyTests(unittest.TestCase):
 
     def test_source_size_counts_unicode_code_points(self):
         with patch.object(lexer_module, "MAX_SOURCE_CHARS", 1):
-            lexer = Lexer("Ã©")
+            lexer = Lexer("é")
             with self.assertRaises(LexerError) as context:
                 lexer.tokenize()
         self.assertIn("Unexpected character", context.exception.message)
