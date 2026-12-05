@@ -432,11 +432,14 @@ class Lexer:
         text = self.source[self.start:self.current]
 
         # Numeric suffixes are not supported in Zen v0.1.
+        # The error points at the offending suffix character.
         next_char = self._peek()
         if next_char.isascii() and (next_char.isalpha() or next_char == "_"):
-            raise self._error_at_start(
+            raise LexerError(
                 "Numeric literal cannot be immediately followed "
-                "by an identifier"
+                "by an identifier",
+                self.line,
+                self.column,
             )
 
         if is_float:
