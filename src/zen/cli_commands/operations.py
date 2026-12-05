@@ -13,6 +13,7 @@ class CLIOperations:
     dump_tokens: Callable[..., int]
     fingerprint_file: Callable[..., int]
     format_source: Callable[..., int]
+    compile_file: Callable[..., int]
     print_docs: Callable[..., int]
     run_repl: Callable[..., int]
     print_environment: Callable[..., int]
