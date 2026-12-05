@@ -8,6 +8,8 @@ This module does not perform semantic analysis.
 
 from __future__ import annotations
 
+from typing import NoReturn
+
 from zen.ast.nodes import (
     AssignExpr,
     BinaryExpr,
@@ -58,13 +60,13 @@ def parse(
     try:
         return parser.parse_program()
     except RecursionError:
-        # Nested expressions can exhaust the Python call stack before
-        # MAX_PARSER_DEPTH enters complete (each grouping walks the full
-        # expression precedence chain). Surface a controlled ParseError.
+        # Safety net: MAX_PARSER_DEPTH should normally trip first.
+        tok = parser._peek()
         raise ParseError(
-            f"Maximum parser nesting depth of {MAX_PARSER_DEPTH} exceeded",
-            1,
-            1,
+            "Maximum nesting depth exceeded "
+            f"(parser limit: {MAX_PARSER_DEPTH})",
+            tok.line,
+            tok.column,
             None,
             source_id=source_id,
         ) from None
@@ -86,11 +88,15 @@ class _Parser:
         self.current = 0
         self.ctx = ParseContext.initial(source_id=source_id)
 
+    # ---- program and statements ----------------------------------------
+
     def parse_program(self) -> Program:
         statements: list[Statement] = []
         self._skip_separators()
 
         while not self._is_at_end():
+            if self._check(TokenType.RIGHT_BRACE):
+                self._error_at_current("Unexpected '}'")
             statements.append(self._statement())
             if self._is_at_end():
                 break
@@ -216,7 +222,12 @@ class _Parser:
             self._advance()
         if self._match(TokenType.ELSE):
             if self._check(TokenType.IF):
-                else_branch = self._if_statement()
+                # Count 'else if' chains toward nesting depth.
+                previous = self._push_depth(self._token_span(self._peek()))
+                try:
+                    else_branch = self._if_statement()
+                finally:
+                    self._pop_depth(previous)
             else:
                 else_branch = self._block()
         else:
@@ -280,6 +291,8 @@ class _Parser:
             source_id=self.source_id,
         )
 
+    # ---- depth tracking ------------------------------------------------
+
     def _push_depth(self, span: SourceSpan) -> ParseContext:
         """Enter nested depth; return previous context for restore."""
         previous = self.ctx
@@ -325,6 +338,8 @@ class _Parser:
             source_id=self.source_id,
         )
 
+    # ---- expressions ---------------------------------------------------
+
     def _expression(self) -> Expression:
         return self._assignment()
 
@@ -354,7 +369,11 @@ class _Parser:
                 value=value,
                 source_id=self.source_id,
             )
-        return self._logical_or()
+
+        expr = self._logical_or()
+        if self._check(TokenType.ASSIGN):
+            self._error_at_current("Invalid assignment target")
+        return expr
 
     def _logical_or(self) -> Expression:
         expr = self._logical_and()
@@ -430,30 +449,35 @@ class _Parser:
 
     def _call(self) -> Expression:
         expr = self._primary()
-        while True:
-            if self._match(TokenType.LEFT_PAREN):
-                expr = self._finish_call(expr)
-            else:
-                break
+        while self._match(TokenType.LEFT_PAREN):
+            expr = self._finish_call(expr)
         return expr
 
     def _finish_call(self, callee: Expression) -> CallExpr:
         args: list[Expression] = []
-        self._skip_newlines_only()
-        if not self._check(TokenType.RIGHT_PAREN):
-            while True:
-                self._skip_newlines_only()
-                args.append(self._expression())
-                self._skip_newlines_only()
-                if not self._match(TokenType.COMMA):
-                    break
-                self._skip_newlines_only()
-                if self._check(TokenType.RIGHT_PAREN):
-                    self._error_at_current(
-                        "Trailing comma in argument list is not allowed"
-                    )
-        self._skip_newlines_only()
-        end = self._consume(TokenType.RIGHT_PAREN, "Expected ')' after arguments")
+        previous = self._push_depth(callee.span)
+        try:
+            self._skip_newlines_only()
+            if not self._check(TokenType.RIGHT_PAREN):
+                while True:
+                    self._skip_newlines_only()
+                    args.append(self._expression())
+                    self._skip_newlines_only()
+                    if not self._match(TokenType.COMMA):
+                        break
+                    self._skip_newlines_only()
+                    if self._check(TokenType.RIGHT_PAREN):
+                        self._error_at_current(
+                            "Trailing comma in argument list is not allowed"
+                        )
+            self._skip_newlines_only()
+            end = self._consume(
+                TokenType.RIGHT_PAREN,
+                "Expected ')' after arguments",
+            )
+        finally:
+            self._pop_depth(previous)
+
         span = self._span_merge(callee.span, self._token_span(end))
         self.ctx = self.ctx.track_node(span)
         return CallExpr(
@@ -542,6 +566,8 @@ class _Parser:
             source_id=self.source_id,
         )
 
+    # ---- token helpers -------------------------------------------------
+
     def _skip_separators(self) -> None:
         while self._match(TokenType.NEWLINE, TokenType.SEMICOLON):
             pass
@@ -589,7 +615,7 @@ class _Parser:
             return self._advance()
         self._error_at_current(message)
 
-    def _error_at_current(self, message: str) -> None:
+    def _error_at_current(self, message: str) -> NoReturn:
         tok = self._peek()
         span = self._token_span(tok)
         raise ParseError(
@@ -599,6 +625,8 @@ class _Parser:
             span,
             source_id=self.source_id,
         )
+
+    # ---- spans ---------------------------------------------------------
 
     def _token_span(self, token: Token) -> SourceSpan:
         if token.type is TokenType.EOF:
