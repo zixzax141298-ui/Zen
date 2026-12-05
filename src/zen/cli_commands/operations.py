@@ -1,7 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
+
+
+def _unsupported_compile(*_args, **_kwargs) -> int:
+    """Placeholder when compile_file was not injected (should not run in production CLI)."""
+    raise RuntimeError("compile_file operation was not configured")
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,3 +26,4 @@ class CLIOperations:
     generate_completion: Callable[..., int]
     install_completion: Callable[..., int]
     uninstall_completion: Callable[..., int]
+    compile_file: Callable[..., int] = field(default=_unsupported_compile)

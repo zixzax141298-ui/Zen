@@ -1,6 +1,15 @@
 from zen.cli_core import CommandRegistry
 
-from . import completion, docs, environment, format, inspect, repl, run
+from . import (
+    compile_cmd,
+    completion,
+    docs,
+    environment,
+    format,
+    inspect,
+    repl,
+    run,
+)
 from .operations import CLIOperations
 
 
@@ -12,6 +21,7 @@ def register_commands(
     run.register(registry, operations)
     inspect.register(registry, operations)
     format.register(registry, operations)
+    compile_cmd.register(registry, operations)
     docs.register(registry, operations)
     environment.register(registry, operations)
     repl.register(registry, operations)
