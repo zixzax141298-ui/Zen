@@ -4,6 +4,15 @@ All notable project changes are recorded here.
 This file distinguishes implemented functionality from specified syntax
 and planned work.
 
+## [Unreleased] — numeric fault containment
+
+### Fixed
+- Arithmetic that would produce a non-finite float, including oversized integer division and integer-to-float conversion, now raises `ZenRuntimeError` (`Float result must be finite`). Raw `OverflowError` does not escape. Division by zero and integer-size errors keep their existing messages.
+
+### Documentation
+- `docs/03-language-specification.md` §9 now matches the implemented parser, semantic analyzer, and interpreter. v0.1 remains an engineering prototype. This entry is not a production-readiness claim.
+- `docs/engineering/ZSS_PUBLIC_API_CONTRACT.md` records the numeric fault rule. Maturity stays “not production-ready.”
+
 ## [Unreleased] — docs status sync
 
 ### Documentation

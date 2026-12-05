@@ -320,3 +320,46 @@ def test_integer_size_limit_does_not_affect_float_arithmetic(monkeypatch):
 
     monkeypatch.setattr(interpreter_module, "MAX_INTEGER_BITS", 8)
     assert _run("1.5 * 2.0") == 3.0
+
+
+def test_exact_division_stays_finite():
+    assert _run("4 / 2") == 2.0
+    assert _run("10 * 1.0") == 10.0
+
+
+def test_oversized_integer_division_does_not_leak_overflow():
+    literal = "1" + ("0" * 400)
+    with pytest.raises(RuntimeError, match="Float result must be finite") as caught:
+        _run(f"{literal} / 1")
+    assert type(caught.value).__name__ == "ZenRuntimeError"
+    assert not isinstance(caught.value, OverflowError)
+
+
+def test_oversized_integer_times_float_does_not_leak_overflow():
+    literal = "1" + ("0" * 309)
+    with pytest.raises(RuntimeError, match="Float result must be finite") as caught:
+        _run(f"{literal} * 1.0")
+    assert type(caught.value).__name__ == "ZenRuntimeError"
+
+
+def test_float_growth_rejects_non_finite_result():
+    source = (
+        "let x = 1.0\n"
+        "let i = 0\n"
+        "while (i < 400) {\n"
+        "  x = x * 10.0\n"
+        "  i = i + 1\n"
+        "}\n"
+        "x"
+    )
+    with pytest.raises(RuntimeError, match="Float result must be finite"):
+        _run(source)
+
+
+def test_execute_rejects_non_finite_division():
+    from zen import execute
+
+    literal = "1" + ("0" * 400)
+    with pytest.raises(RuntimeError, match="Float result must be finite") as caught:
+        execute(f"{literal} / 1")
+    assert type(caught.value).__name__ == "ZenRuntimeError"

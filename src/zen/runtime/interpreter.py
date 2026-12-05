@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -107,7 +108,53 @@ def _check_integer_size(
 ) -> Any:
     if type(value) is int and value.bit_length() > MAX_INTEGER_BITS:
         _raise_integer_size_error(line)
+    if type(value) is float and not math.isfinite(value):
+        raise ZenRuntimeError("Float result must be finite", line)
     return value
+
+
+def _checked_arithmetic(
+    op: str,
+    left: Any,
+    right: Any,
+    line: int | None = None,
+) -> Any:
+    """Apply a numeric operator without leaking OverflowError or a non-finite float.
+
+    Integer-size failures and division/modulo by zero keep their existing
+    messages. A result that is not a finite float becomes ZenRuntimeError.
+    """
+    try:
+        if op == "*":
+            if (
+                type(left) is int
+                and type(right) is int
+                and left != 0
+                and right != 0
+                and left.bit_length() + right.bit_length() - 1
+                > MAX_INTEGER_BITS
+            ):
+                _raise_integer_size_error(line)
+            result = left * right
+        elif op == "/":
+            if right == 0:
+                raise ZenRuntimeError("Division by zero")
+            result = left / right
+        elif op == "%":
+            if right == 0:
+                raise ZenRuntimeError("Modulo by zero")
+            result = left % right
+        elif op == "+":
+            result = left + right
+        elif op == "-":
+            result = left - right
+        else:
+            raise ZenRuntimeError(f"Unknown binary operator '{op}'")
+    except OverflowError:
+        raise ZenRuntimeError("Float result must be finite", line) from None
+    if type(result) is float and not math.isfinite(result):
+        raise ZenRuntimeError("Float result must be finite", line)
+    return _check_integer_size(result, line)
 
 
 def _is_primitive(value: Any) -> bool:
@@ -286,8 +333,11 @@ class Interpreter:
             right = self._evaluate(expr.right)
             if op == "+":
                 if _is_number(left) and _is_number(right):
-                    return _check_integer_size(
-                        left + right, span.start_line if span else None
+                    return _checked_arithmetic(
+                        "+",
+                        left,
+                        right,
+                        span.start_line if span else None,
                     )
                 raise ZenRuntimeError(
                     "Operands of '+' must be numbers"
@@ -297,34 +347,11 @@ class Interpreter:
                     raise ZenRuntimeError(
                         f"Operands of '{op}' must be numbers"
                     )
-                if op == "-":
-                    return _check_integer_size(
-                        left - right, span.start_line if span else None
-                    )
-                if op == "*":
-                    if (
-                        type(left) is int
-                        and type(right) is int
-                        and left != 0
-                        and right != 0
-                        and left.bit_length() + right.bit_length() - 1
-                        > MAX_INTEGER_BITS
-                    ):
-                        _raise_integer_size_error(
-                            span.start_line if span else None
-                        )
-                    return _check_integer_size(
-                        left * right,
-                        span.start_line if span else None,
-                    )
-                if op == "/":
-                    if right == 0:
-                        raise ZenRuntimeError("Division by zero")
-                    return left / right
-                if right == 0:
-                    raise ZenRuntimeError("Modulo by zero")
-                return _check_integer_size(
-                    left % right, span.start_line if span else None
+                return _checked_arithmetic(
+                    op,
+                    left,
+                    right,
+                    span.start_line if span else None,
                 )
             if op in ("<", "<=", ">", ">="):
                 if not _is_number(left) or not _is_number(right):
