@@ -1,7 +1,7 @@
-"""High-level compile pipeline for Zen (NC-0 / NC-1).
+"""High-level compile pipeline for Zen (NC-0 / NC-1 / NC-2).
 
-Pipeline: source → parse → AST validate → semantic analyze → IR lower → C emit
-          → (NC-1) host C toolchain → standalone binary.
+Pipeline: source → parse → AST validate → semantic analyze → IR lower
+          → optimize (NC-2) → C emit → (NC-1) host C toolchain → standalone binary.
 
 The produced binary does not embed or call the Python interpreter at runtime.
 """
@@ -17,6 +17,7 @@ from typing import Sequence
 from zen.ast.validation import validate_ast
 from zen.codegen import CodegenError, generate_c
 from zen.ir import LowerError, lower_program
+from zen.ir.optimize import OptimizeStats, optimize_module
 from zen.parser import ParseError, parse
 from zen.semantic import SemanticAnalyzer, SemanticError
 
@@ -36,6 +37,7 @@ class CompileResult:
     c_source: str
     ir_function_count: int
     ir_body_stmt_count: int
+    optimize_stats: OptimizeStats | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +95,8 @@ def compile_source(source: str) -> CompileResult:
     except LowerError as exc:
         raise CompileError(str(exc), phase="ir") from exc
 
+    module, opt_stats = optimize_module(module)
+
     try:
         c_source = generate_c(module)
     except CodegenError as exc:
@@ -102,6 +106,7 @@ def compile_source(source: str) -> CompileResult:
         c_source=c_source,
         ir_function_count=len(module.functions),
         ir_body_stmt_count=len(module.body),
+        optimize_stats=opt_stats,
     )
 
 
