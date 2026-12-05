@@ -138,8 +138,6 @@ class LexerTests(unittest.TestCase):
         self.assertEqual(token.line, 2)
         self.assertEqual(token.column, 3)
 
-
-
     def test_integer_1024_digits_accepted(self):
         source = "9" * 1024
         token = Lexer(source).tokenize()[0]
@@ -205,8 +203,6 @@ class LexerTests(unittest.TestCase):
         with self.assertRaises(LexerError):
             Lexer("abc\x00def").tokenize()
 
-
-
     def test_lf_newline_position_and_lexeme(self):
         tokens = Lexer("a\nb").tokenize()
         self.assertEqual(tokens[1].lexeme, "\n")
@@ -238,7 +234,7 @@ class LexerTests(unittest.TestCase):
         self.assertEqual((token.line, token.column), (1, 2))
 
     def test_unicode_codepoint_counts_as_one_column(self):
-        tokens = Lexer('"😀" x').tokenize()
+        tokens = Lexer('"ðŸ˜€" x').tokenize()
         identifier = next(t for t in tokens if t.type == TokenType.IDENTIFIER)
         self.assertEqual((identifier.line, identifier.column), (1, 5))
 
@@ -281,7 +277,6 @@ class LexerTests(unittest.TestCase):
     def test_eof_location_without_newline(self):
         eof = Lexer("abc").tokenize()[-1]
         self.assertEqual((eof.line, eof.column), (1, 4))
-
 
     def test_single_character_operator_error_locations(self):
         cases = [
@@ -509,7 +504,7 @@ class ResourceSafetyTests(unittest.TestCase):
 
     def test_source_size_counts_unicode_code_points(self):
         with patch.object(lexer_module, "MAX_SOURCE_CHARS", 1):
-            lexer = Lexer("é")
+            lexer = Lexer("Ã©")
             with self.assertRaises(LexerError) as context:
                 lexer.tokenize()
         self.assertIn("Unexpected character", context.exception.message)
