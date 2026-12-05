@@ -5,7 +5,17 @@ from __future__ import annotations
 from typing import Any
 
 from .ast.validation import validate_ast
-from .compiler import CompileError, CompileResult, compile_file, compile_source
+from .compiler import (
+    BinaryCompileResult,
+    CompileError,
+    CompileResult,
+    compile_file,
+    compile_file_to_binary,
+    compile_source,
+    compile_source_to_binary,
+    find_c_compiler,
+    run_compiled_binary,
+)
 from .lexer import Lexer, LexerError, Token, TokenType
 from .parser import ParseError, parse
 from .runtime import Interpreter, RuntimeError, ZenRuntimeError, interpret
@@ -35,6 +45,7 @@ def execute(source: str) -> Any:
 
 
 __all__ = [
+    "BinaryCompileResult",
     "CompileError",
     "CompileResult",
     "Interpreter",
@@ -50,7 +61,11 @@ __all__ = [
     "ZenRuntimeError",
     "analyze",
     "compile_file",
+    "compile_file_to_binary",
     "compile_source",
+    "compile_source_to_binary",
+    "find_c_compiler",
+    "run_compiled_binary",
     "execute",
     "interpret",
     "parse",

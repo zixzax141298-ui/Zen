@@ -1,8 +1,34 @@
 # Changelog
 
+## [Unreleased] — NC-1 self-contained binary backend
+
+### Added
+- `compile_source_to_binary` / `compile_file_to_binary` / `find_c_compiler` / `run_compiled_binary` in `zen.compiler`.
+- CLI `zen compile --cc` and `--run` build and execute a standalone host binary via the NC-1 API.
+- Regression tests: `tests/test_nc1_binary.py`.
+- Design note: `docs/engineering/NC-1_SELF_CONTAINED_BACKEND.md`.
+
+### Clarification
+- NC-1 binaries do not require the Python interpreter at runtime. They still require a host C toolchain at **build** time. This is not a production native compiler claim.
+
 All notable project changes are recorded here.
 This file distinguishes implemented functionality from specified syntax
 and planned work.
+
+## [Unreleased] — NC-0 C backend compiler pipeline
+
+### Added
+- Intermediate representation (`src/zen/ir`) and AST→IR lowering for the NC-0 subset.
+- C backend (`src/zen/codegen`) emitting a self-contained C translation unit with an embedded prototype runtime.
+- Public compile API (`zen.compiler.compile_source` / `compile_file`) and CLI command `zen compile` (`--cc`, `--run`).
+- Equivalence tests (`tests/test_c_backend.py`) comparing interpreter results with compiled binaries when a system C compiler is available.
+- Comparative micro-benchmark harness (`benchmarks/`).
+- Design note: `docs/engineering/NC-0_C_BACKEND_FOUNDATION.md`.
+
+### Limitations
+- NC-0 is **not** a production native compiler. Integer values in the C backend are limited to signed 64-bit range.
+- Nested functions, indirect calls, and full interpreter integer magnitude are out of scope.
+- Benchmark numbers are host-specific development measurements, not product claims.
 
 ## [Unreleased] — numeric fault containment
 
@@ -12,40 +38,3 @@ and planned work.
 ### Documentation
 - `docs/03-language-specification.md` §9 now matches the implemented parser, semantic analyzer, and interpreter. v0.1 remains an engineering prototype. This entry is not a production-readiness claim.
 - `docs/engineering/ZSS_PUBLIC_API_CONTRACT.md` records the numeric fault rule. Maturity stays “not production-ready.”
-
-## [Unreleased] — docs status sync
-
-### Documentation
-- `docs/03-language-specification.md`: status metadata corrected; parser is implemented. Grammar, semantics, examples, and resource limits unchanged.
-- `docs/02-installation.md`: implementation status, public API pointer, and test command corrected.
-- `docs/architecture/boundaries.md`: parser status corrected.
-- OQ-01..OQ-09 decisions and implementation references are recorded in `docs/engineering/ZSS_OQ_VERIFICATION_EVIDENCE.md`; this entry does not restate them.
-
-## [Unreleased] — post-PR #40
-
-### Documentation
-- ZSS-03 / ZSS-04 / ZSS-05 status headers: document approval vs implementation vs verification.
-- Added `docs/engineering/ZSS_OQ_VERIFICATION_EVIDENCE.md` (OQ-01..OQ-09 evidence matrix).
-
-## [Unreleased] — post-PR #39 residuals
-
-### Fixed
-- Semantic diagnostics now propagate `source_id` from the `Program` AST.
-- Stronger diagnostic field assertions (related_span, source_id).
-- Runtime function equality rejected under OQ-07 primitive-only equality (regression tests).
-
-### Documentation
-- Added `docs/engineering/ZSS_PUBLIC_API_CONTRACT.md` (`execute` vs low-level APIs).
-
-## [0.1.0] — ZSS pipeline (through PR #39)
-
-### Added
-- Recursive-descent parser with resource limits and depth protection.
-- Semantic analyzer (OQ-01..OQ-09) with symbol-identity definite assignment.
-- Tree-walk interpreter (OQ-07: short-circuit, strict Boolean, no string+, primitive equality).
-- Public `execute()` fail-closed pipeline.
-- Grammar/semantic/runtime regression suite (pytest, Python 3.10–3.14).
-
-### Changed
-- CI runs compileall + pytest only (Ruff/Bandit removed per Owner directive).
-- README reflects implemented components (not “parser planned”).
