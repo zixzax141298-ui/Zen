@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from .ast.validation import validate_ast
+from .compiler import CompileError, CompileResult, compile_file, compile_source
 from .lexer import Lexer, LexerError, Token, TokenType
 from .parser import ParseError, parse
 from .runtime import Interpreter, RuntimeError, ZenRuntimeError, interpret
@@ -34,6 +35,8 @@ def execute(source: str) -> Any:
 
 
 __all__ = [
+    "CompileError",
+    "CompileResult",
     "Interpreter",
     "Lexer",
     "LexerError",
@@ -46,6 +49,8 @@ __all__ = [
     "TokenType",
     "ZenRuntimeError",
     "analyze",
+    "compile_file",
+    "compile_source",
     "execute",
     "interpret",
     "parse",
