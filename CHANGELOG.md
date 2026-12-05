@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased] — NC-3.0 hybrid LLVM IR emission
+
+### Added
+- Change Plan: `docs/engineering/NC-3_LLVM_BACKEND_CHANGE_PLAN.md`.
+- `compile_source_to_llvm_ir` / `compile_file_to_llvm_ir` / `find_clang` / `LLVMCompileResult` in `zen.compiler_llvm` (Zen → C → `clang -emit-llvm`).
+- Tests: `tests/test_llvm_backend.py`.
+- Design note: `docs/engineering/NC-3_0_LLVM_IR_HYBRID.md`.
+
+### Clarification
+- NC-3.0 is a **hybrid** path, not hand-written LLVM codegen and not a production native compiler or SSA/optimizer product claim.
+
+## [Unreleased] — NC-2 IR optimizations and benchmark suite
+
+### Added
+- IR optimization passes in `src/zen/ir/optimize.py` (constant folding, short-circuit fold, branch fold, dead pure expr-stmt removal).
+- Pipeline: lower → optimize → C emit; `CompileResult.optimize_stats` reports rewrite counts.
+- Formal micro-benchmark harness `benchmarks/run_compare.py` with fixed suite and host/compiler metadata.
+- Tests: `tests/test_ir_optimize.py`.
+- Design note: `docs/engineering/NC-2_IR_OPTIMIZATIONS.md`.
+
+### Clarification
+- NC-2 optimizers are conservative and subset-scoped. They do not claim production optimizer quality or LLVM parity.
+
 ## [Unreleased] — NC-1 self-contained binary backend
 
 ### Added
