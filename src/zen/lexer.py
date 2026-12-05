@@ -68,9 +68,7 @@ class Token:
 
         if self.literal is not None:
             if type(self.literal) not in (int, float, str):
-                raise TypeError(
-                    "literal must be int, float, str, or None"
-                )
+                raise TypeError("literal must be int, float, str, or None")
 
             if type(self.literal) is float and not math.isfinite(self.literal):
                 raise ValueError("literal float must be finite")
@@ -84,12 +82,14 @@ class Token:
 
 class LexerError(Exception):
     def __init__(self, message, line, column):
+        # Keep all three args so copy/pickle work.
+        super().__init__(message, line, column)
         self.message = message
         self.line = line
         self.column = column
-        super().__init__(
-            f"{message} at line {line}, column {column}"
-        )
+
+    def __str__(self):
+        return f"{self.message} at line {self.line}, column {self.column}"
 
 
 KEYWORDS = {
@@ -135,12 +135,26 @@ DOUBLE = {
     "||": TokenType.OR,
 }
 
+ESCAPES = {
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "\\": "\\",
+    '"': '"',
+    "'": "'",
+}
+
 # Resource limits are measured in Python Unicode code points unless noted.
 MAX_SOURCE_CHARS = 2_097_152
 MAX_IDENTIFIER_CHARS = 256
 MAX_STRING_CHARS = 1_048_576
 MAX_COMMENT_CHARS = 1_048_576
 MAX_TOKENS = 262_144
+MAX_NUMBER_DIGITS = 1024
+
+# End-of-input sentinel. The empty string cannot collide with a real character.
+_EOF = ""
+_BOM = "\ufeff"
 
 
 class Lexer:
@@ -150,13 +164,11 @@ class Lexer:
 
         if len(source) > MAX_SOURCE_CHARS:
             raise LexerError(
-                f"Source exceeds {MAX_SOURCE_CHARS} characters",
-                1,
-                1,
+                f"Source exceeds {MAX_SOURCE_CHARS} characters", 1, 1
             )
 
         self.source = source
-        self.tokens = []
+        self._tokens = []
         self._finished = False
         self._error = None
         self.current = 0
@@ -166,17 +178,19 @@ class Lexer:
         self.start_line = 1
         self.start_column = 1
 
+    # ---- helpers -------------------------------------------------------
+
     def _at_end(self):
         return self.current >= len(self.source)
 
     def _peek(self):
         if self._at_end():
-            return "\0"
+            return _EOF
         return self.source[self.current]
 
     def _peek_next(self):
         if self.current + 1 >= len(self.source):
-            return "\0"
+            return _EOF
         return self.source[self.current + 1]
 
     def _advance(self):
@@ -201,24 +215,16 @@ class Lexer:
         self.column += 1
         return char
 
-    def _match(self, expected):
-        if self._at_end() or self._peek() != expected:
-            return False
-
-        self._advance()
-        return True
+    def _error_at_start(self, message):
+        return LexerError(message, self.start_line, self.start_column)
 
     def _add(self, token_type, literal=None):
-        if len(self.tokens) >= MAX_TOKENS:
-            raise LexerError(
-                f"Token count exceeds {MAX_TOKENS}",
-                self.start_line,
-                self.start_column,
-            )
+        if len(self._tokens) >= MAX_TOKENS:
+            raise self._error_at_start(f"Token count exceeds {MAX_TOKENS}")
 
         lexeme = self.source[self.start:self.current]
 
-        self.tokens.append(
+        self._tokens.append(
             Token(
                 token_type,
                 lexeme,
@@ -228,13 +234,15 @@ class Lexer:
             )
         )
 
+    # ---- public API ----------------------------------------------------
+
     def tokenize(self):
         if self._error is not None:
             message, line, column = self._error
             raise LexerError(message, line, column)
 
         if self._finished:
-            return self.tokens.copy()
+            return self._tokens.copy()
 
         try:
             while not self._at_end():
@@ -245,18 +253,26 @@ class Lexer:
         except LexerError as error:
             # A failed scan must never be resumed as a truncated token stream.
             self._error = (error.message, error.line, error.column)
+            self._tokens = []
             raise
 
-        self.tokens.append(
+        self._tokens.append(
             Token(TokenType.EOF, "", None, self.line, self.column)
         )
         self._finished = True
-        return self.tokens.copy()
+        return self._tokens.copy()
+
+    # ---- scanning ------------------------------------------------------
 
     def _scan_token(self):
         char = self._advance()
 
         if char in " \t":
+            return
+
+        # A BOM is ignored only at the very start; columns still begin at 1.
+        if char == _BOM and self.start == 0:
+            self.column = 1
             return
 
         if char == "\n":
@@ -268,12 +284,13 @@ class Lexer:
             self._advance()  # Consume the second comment delimiter.
             comment_start = self.current
 
-            while self._peek() not in ("\r", "\n", "\0"):
+            while True:
+                nxt = self._peek()
+                if nxt == _EOF or nxt in "\r\n":
+                    break
                 if self.current - comment_start >= MAX_COMMENT_CHARS:
-                    raise LexerError(
-                        f"Comment exceeds {MAX_COMMENT_CHARS} characters",
-                        self.start_line,
-                        self.start_column,
+                    raise self._error_at_start(
+                        f"Comment exceeds {MAX_COMMENT_CHARS} characters"
                     )
                 self._advance()
             return
@@ -313,18 +330,11 @@ class Lexer:
             return
 
         if char in "&|":
-            raise LexerError(
-                f"Unexpected character {char!r}; "
-                f"use {char * 2!r}",
-                self.start_line,
-                self.start_column,
+            raise self._error_at_start(
+                f"Unexpected character {char!r}; use {char * 2!r}"
             )
 
-        raise LexerError(
-            f"Unexpected character {char!r}",
-            self.start_line,
-            self.start_column,
-        )
+        raise self._error_at_start(f"Unexpected character {char!r}")
 
     def _block_comment(self):
         comment_line = self.start_line
@@ -360,22 +370,11 @@ class Lexer:
                 self._advance()
 
         raise LexerError(
-            "Unterminated block comment",
-            comment_line,
-            comment_column,
+            "Unterminated block comment", comment_line, comment_column
         )
 
     def _string(self, quote):
         chars = []
-
-        escapes = {
-            "n": "\n",
-            "r": "\r",
-            "t": "\t",
-            "\\": "\\",
-            '"': '"',
-            "'": "'",
-        }
 
         while not self._at_end():
             char_line = self.line
@@ -387,11 +386,7 @@ class Lexer:
                 return
 
             if char == "\n":
-                raise LexerError(
-                    "Unterminated string",
-                    self.start_line,
-                    self.start_column,
-                )
+                raise self._error_at_start("Unterminated string")
 
             if char == "\\":
                 if self._at_end():
@@ -399,34 +394,23 @@ class Lexer:
 
                 escaped = self._advance()
 
-                if escaped not in escapes:
+                if escaped not in ESCAPES:
                     raise LexerError(
-                        f"Unknown escape sequence: \\{escaped}",
+                        "Unknown escape sequence: " + repr("\\" + escaped),
                         char_line,
                         char_column,
                     )
-
-                if len(chars) >= MAX_STRING_CHARS:
-                    raise LexerError(
-                        f"String literal exceeds {MAX_STRING_CHARS} decoded characters",
-                        self.start_line,
-                        self.start_column,
-                    )
-                chars.append(escapes[escaped])
+                decoded = ESCAPES[escaped]
             else:
-                if len(chars) >= MAX_STRING_CHARS:
-                    raise LexerError(
-                        f"String literal exceeds {MAX_STRING_CHARS} decoded characters",
-                        self.start_line,
-                        self.start_column,
-                    )
-                chars.append(char)
+                decoded = char
 
-        raise LexerError(
-            "Unterminated string",
-            self.start_line,
-            self.start_column,
-        )
+            if len(chars) >= MAX_STRING_CHARS:
+                raise self._error_at_start(
+                    f"String literal exceeds {MAX_STRING_CHARS} decoded characters"
+                )
+            chars.append(decoded)
+
+        raise self._error_at_start("Unterminated string")
 
     def _number(self):
         while self._peek().isascii() and self._peek().isdigit():
@@ -449,42 +433,30 @@ class Lexer:
 
         # Numeric suffixes are not supported in Zen v0.1.
         next_char = self._peek()
-        if next_char.isascii() and (
-            next_char.isalpha() or next_char == "_"
-        ):
-            raise LexerError(
+        if next_char.isascii() and (next_char.isalpha() or next_char == "_"):
+            raise self._error_at_start(
                 "Numeric literal cannot be immediately followed "
-                "by an identifier",
-                self.line,
-                self.column,
+                "by an identifier"
             )
 
         if is_float:
             digit_count = len(text) - 1
 
-            if digit_count > 1024:
-                raise LexerError(
-                    "Float literal exceeds 1024 digits",
-                    self.start_line,
-                    self.start_column,
+            if digit_count > MAX_NUMBER_DIGITS:
+                raise self._error_at_start(
+                    f"Float literal exceeds {MAX_NUMBER_DIGITS} digits"
                 )
 
             value = float(text)
 
             if not math.isfinite(value):
-                raise LexerError(
-                    "Float literal must be finite",
-                    self.start_line,
-                    self.start_column,
-                )
+                raise self._error_at_start("Float literal must be finite")
 
             self._add(TokenType.FLOAT, value)
         else:
-            if len(text) > 1024:
-                raise LexerError(
-                    "Integer literal exceeds 1024 digits",
-                    self.start_line,
-                    self.start_column,
+            if len(text) > MAX_NUMBER_DIGITS:
+                raise self._error_at_start(
+                    f"Integer literal exceeds {MAX_NUMBER_DIGITS} digits"
                 )
 
             self._add(TokenType.INTEGER, int(text))
@@ -495,10 +467,8 @@ class Lexer:
 
             if char.isascii() and (char.isalnum() or char == "_"):
                 if self.current - self.start >= MAX_IDENTIFIER_CHARS:
-                    raise LexerError(
-                        f"Identifier exceeds {MAX_IDENTIFIER_CHARS} characters",
-                        self.start_line,
-                        self.start_column,
+                    raise self._error_at_start(
+                        f"Identifier exceeds {MAX_IDENTIFIER_CHARS} characters"
                     )
                 self._advance()
             else:
@@ -507,6 +477,6 @@ class Lexer:
         text = self.source[self.start:self.current]
         token_type = KEYWORDS.get(text, TokenType.IDENTIFIER)
 
-        literal = None if token_type != TokenType.IDENTIFIER else text
+        literal = text if token_type == TokenType.IDENTIFIER else None
 
         self._add(token_type, literal)
