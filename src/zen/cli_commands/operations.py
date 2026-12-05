@@ -5,7 +5,7 @@ from typing import Callable
 
 
 def _unsupported_compile(*_args, **_kwargs) -> int:
-    """Placeholder when compile_file was not injected (should not run in production CLI)."""
+    """Placeholder when compile_file was not injected."""
     raise RuntimeError("compile_file operation was not configured")
 
 
