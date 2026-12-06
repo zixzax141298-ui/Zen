@@ -1,11 +1,14 @@
 use std::fmt;
 use std::path::Path;
 
+use inkwell::basic_block::BasicBlock;
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
 use inkwell::module::Module;
-use inkwell::types::{BasicType, BasicTypeEnum};
-use inkwell::values::{BasicValue, BasicValueEnum, InstructionValue, PointerValue};
+use inkwell::types::{BasicType, BasicTypeEnum, FunctionType};
+use inkwell::values::{
+    BasicValue, BasicValueEnum, FunctionValue, InstructionValue, IntValue, PointerValue,
+};
 
 /// A typed memory slot.
 ///
@@ -101,11 +104,77 @@ impl fmt::Display for SlotError {
 
 impl std::error::Error for SlotError {}
 
+/// Errors produced by LLVM function and instruction construction.
+#[derive(Debug)]
+pub enum BackendError {
+    ParameterOutOfRange { index: u32, count: u32 },
+    TypeMismatch { expected: String, actual: String },
+    ReturnTypeMismatch { expected: String, actual: String },
+    ForeignFunction,
+    ContextMismatch,
+    VoidReturnValue,
+    MissingReturnValue,
+    NoInsertionBlock,
+    FunctionMismatch,
+    Builder(BuilderError),
+}
+
+impl fmt::Display for BackendError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ParameterOutOfRange { index, count } => {
+                write!(
+                    formatter,
+                    "parameter index {index} is out of range for {count} parameters"
+                )
+            }
+            Self::TypeMismatch { expected, actual } => {
+                write!(
+                    formatter,
+                    "type mismatch: expected {expected}, got {actual}"
+                )
+            }
+            Self::ReturnTypeMismatch { expected, actual } => {
+                write!(
+                    formatter,
+                    "return type mismatch: expected {expected}, got {actual}"
+                )
+            }
+            Self::ForeignFunction => {
+                write!(formatter, "function does not belong to this backend module")
+            }
+            Self::ContextMismatch => write!(
+                formatter,
+                "LLVM value or type belongs to a different context"
+            ),
+            Self::VoidReturnValue => {
+                write!(formatter, "cannot return a value from a void function")
+            }
+            Self::MissingReturnValue => {
+                write!(formatter, "non-void function requires a return value")
+            }
+            Self::NoInsertionBlock => {
+                write!(formatter, "builder has no active insertion block")
+            }
+            Self::FunctionMismatch => {
+                write!(
+                    formatter,
+                    "active insertion block belongs to a different function"
+                )
+            }
+            Self::Builder(error) => write!(formatter, "LLVM builder error: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for BackendError {}
+
 /// Minimal LLVM backend owner.
 ///
 /// The Context is borrowed from the caller. The Module and Builder
 /// are owned by this backend and share the Context lifetime.
 pub struct LlvmBackend<'ctx> {
+    context: &'ctx Context,
     module: Module<'ctx>,
     builder: Builder<'ctx>,
 }
@@ -114,6 +183,7 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// Create a module and builder using an existing LLVM Context.
     pub fn new(context: &'ctx Context, module_name: &str) -> Self {
         Self {
+            context,
             module: context.create_module(module_name),
             builder: context.create_builder(),
         }
@@ -127,6 +197,205 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// Access the LLVM instruction builder.
     pub fn builder(&self) -> &Builder<'ctx> {
         &self.builder
+    }
+
+    /// Create a function in this backend's module.
+    pub fn create_function(
+        &self,
+        name: &str,
+        function_type: FunctionType<'ctx>,
+    ) -> Result<FunctionValue<'ctx>, BackendError> {
+        if function_type.get_context() != *self.context {
+            return Err(BackendError::ContextMismatch);
+        }
+
+        Ok(self.module.add_function(name, function_type, None))
+    }
+
+    /// Append a basic block to a function.
+    pub fn append_block(
+        &self,
+        function: FunctionValue<'ctx>,
+        name: &str,
+    ) -> Result<BasicBlock<'ctx>, BackendError> {
+        self.ensure_owned_function(function)?;
+        Ok(self.context.append_basic_block(function, name))
+    }
+
+    /// Position the builder at the end of a basic block.
+    pub fn position_at_end(&self, block: BasicBlock<'ctx>) {
+        self.builder.position_at_end(block);
+    }
+
+    /// Retrieve an integer function parameter by zero-based index.
+    pub fn parameter(
+        &self,
+        function: FunctionValue<'ctx>,
+        index: u32,
+    ) -> Result<IntValue<'ctx>, BackendError> {
+        self.ensure_owned_function(function)?;
+        let count = function.count_params();
+
+        if index >= count {
+            return Err(BackendError::ParameterOutOfRange { index, count });
+        }
+
+        let value = function
+            .get_nth_param(index)
+            .ok_or(BackendError::ParameterOutOfRange { index, count })?;
+
+        match value {
+            BasicValueEnum::IntValue(integer) => Ok(integer),
+            other => Err(BackendError::TypeMismatch {
+                expected: "integer".to_owned(),
+                actual: other.get_type().to_string(),
+            }),
+        }
+    }
+
+    /// Build a typed integer addition.
+    pub fn add(
+        &self,
+        lhs: IntValue<'ctx>,
+        rhs: IntValue<'ctx>,
+        name: &str,
+    ) -> Result<IntValue<'ctx>, BackendError> {
+        self.ensure_integer_context(lhs)?;
+        self.ensure_integer_context(rhs)?;
+        if lhs.get_type() != rhs.get_type() {
+            return Err(BackendError::TypeMismatch {
+                expected: lhs.get_type().to_string(),
+                actual: rhs.get_type().to_string(),
+            });
+        }
+
+        self.builder
+            .build_int_add(lhs, rhs, name)
+            .map_err(BackendError::Builder)
+    }
+
+    /// Build a typed integer subtraction.
+    pub fn sub(
+        &self,
+        lhs: IntValue<'ctx>,
+        rhs: IntValue<'ctx>,
+        name: &str,
+    ) -> Result<IntValue<'ctx>, BackendError> {
+        self.ensure_integer_context(lhs)?;
+        self.ensure_integer_context(rhs)?;
+        if lhs.get_type() != rhs.get_type() {
+            return Err(BackendError::TypeMismatch {
+                expected: lhs.get_type().to_string(),
+                actual: rhs.get_type().to_string(),
+            });
+        }
+
+        self.builder
+            .build_int_sub(lhs, rhs, name)
+            .map_err(BackendError::Builder)
+    }
+
+    /// Build a typed integer multiplication.
+    pub fn mul(
+        &self,
+        lhs: IntValue<'ctx>,
+        rhs: IntValue<'ctx>,
+        name: &str,
+    ) -> Result<IntValue<'ctx>, BackendError> {
+        self.ensure_integer_context(lhs)?;
+        self.ensure_integer_context(rhs)?;
+        if lhs.get_type() != rhs.get_type() {
+            return Err(BackendError::TypeMismatch {
+                expected: lhs.get_type().to_string(),
+                actual: rhs.get_type().to_string(),
+            });
+        }
+
+        self.builder
+            .build_int_mul(lhs, rhs, name)
+            .map_err(BackendError::Builder)
+    }
+
+    fn ensure_owned_function(&self, function: FunctionValue<'ctx>) -> Result<(), BackendError> {
+        if self
+            .module
+            .get_functions()
+            .any(|candidate| candidate == function)
+        {
+            Ok(())
+        } else {
+            Err(BackendError::ForeignFunction)
+        }
+    }
+
+    fn ensure_integer_context(&self, value: IntValue<'ctx>) -> Result<(), BackendError> {
+        if value.get_type().get_context() == *self.context {
+            Ok(())
+        } else {
+            Err(BackendError::ContextMismatch)
+        }
+    }
+
+    /// Ensure the builder is positioned inside the requested function.
+    fn ensure_current_function(&self, function: FunctionValue<'ctx>) -> Result<(), BackendError> {
+        self.ensure_owned_function(function)?;
+        let block = self
+            .builder
+            .get_insert_block()
+            .ok_or(BackendError::NoInsertionBlock)?;
+
+        let parent = block.get_parent().ok_or(BackendError::NoInsertionBlock)?;
+
+        if parent != function {
+            return Err(BackendError::FunctionMismatch);
+        }
+
+        Ok(())
+    }
+
+    /// Build a return instruction after validating the function return type.
+    pub fn return_value<V>(
+        &self,
+        function: FunctionValue<'ctx>,
+        value: V,
+    ) -> Result<(), BackendError>
+    where
+        V: BasicValue<'ctx>,
+    {
+        self.ensure_current_function(function)?;
+
+        let actual_type = value.as_basic_value_enum().get_type();
+        let expected_type = function.get_type().get_return_type();
+
+        let Some(expected_type) = expected_type else {
+            return Err(BackendError::VoidReturnValue);
+        };
+
+        if expected_type != actual_type {
+            return Err(BackendError::ReturnTypeMismatch {
+                expected: expected_type.to_string(),
+                actual: actual_type.to_string(),
+            });
+        }
+
+        self.builder
+            .build_return(Some(&value))
+            .map(|_| ())
+            .map_err(BackendError::Builder)
+    }
+
+    /// Build a void return instruction after validating the function type.
+    pub fn return_void(&self, function: FunctionValue<'ctx>) -> Result<(), BackendError> {
+        self.ensure_current_function(function)?;
+
+        if function.get_type().get_return_type().is_some() {
+            return Err(BackendError::MissingReturnValue);
+        }
+
+        self.builder
+            .build_return(None)
+            .map(|_| ())
+            .map_err(BackendError::Builder)
     }
 
     /// Verify the generated LLVM module.
