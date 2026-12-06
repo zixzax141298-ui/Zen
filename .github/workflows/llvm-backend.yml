@@ -1,0 +1,64 @@
+name: LLVM Backend Rust CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  llvm-backend:
+    name: LLVM 21 / Rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install LLVM 21.1.4
+        uses: yasuo-ozu/llvm-full@v1
+        with:
+          version: "21.1.4"
+          fallback: false
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Record toolchain versions
+        run: |
+          rustc --version
+          cargo --version
+          llvm-config --version
+          llvm-config --prefix
+
+      - name: Verify LLVM major version
+        run: |
+          llvm-config --version | grep -E '^21\.'
+
+      - name: Check Rust formatting
+        run: |
+          cargo fmt \
+            --manifest-path native/llvm-backend/Cargo.toml \
+            -- --check
+
+      - name: Build LLVM backend
+        run: |
+          cargo build \
+            --manifest-path native/llvm-backend/Cargo.toml \
+            --verbose
+
+      - name: Test LLVM backend
+        run: |
+          cargo test \
+            --manifest-path native/llvm-backend/Cargo.toml \
+            --verbose
