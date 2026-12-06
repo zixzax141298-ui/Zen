@@ -1,6 +1,7 @@
 use std::fmt;
 use std::path::Path;
 
+use inkwell::IntPredicate;
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
@@ -116,6 +117,9 @@ pub enum BackendError {
     MissingReturnValue,
     NoInsertionBlock,
     FunctionMismatch,
+    InvalidBranchCondition { actual_width: u32 },
+    ForeignBasicBlock,
+    BasicBlockFunctionMismatch,
     Builder(BuilderError),
 }
 
@@ -161,6 +165,18 @@ impl fmt::Display for BackendError {
                     formatter,
                     "active insertion block belongs to a different function"
                 )
+            }
+            Self::InvalidBranchCondition { actual_width } => {
+                write!(
+                    formatter,
+                    "conditional branch requires i1, got i{actual_width}"
+                )
+            }
+            Self::ForeignBasicBlock => {
+                write!(formatter, "basic block has no owning function")
+            }
+            Self::BasicBlockFunctionMismatch => {
+                write!(formatter, "branch target belongs to a different function")
             }
             Self::Builder(error) => write!(formatter, "LLVM builder error: {error}"),
         }
@@ -212,7 +228,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         Ok(self.module.add_function(name, function_type, None))
     }
 
-    /// Append a basic block to a function.
+    /// Append a basic block to a function owned by this backend.
     pub fn append_block(
         &self,
         function: FunctionValue<'ctx>,
@@ -234,6 +250,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         index: u32,
     ) -> Result<IntValue<'ctx>, BackendError> {
         self.ensure_owned_function(function)?;
+
         let count = function.count_params();
 
         if index >= count {
@@ -262,6 +279,7 @@ impl<'ctx> LlvmBackend<'ctx> {
     ) -> Result<IntValue<'ctx>, BackendError> {
         self.ensure_integer_context(lhs)?;
         self.ensure_integer_context(rhs)?;
+
         if lhs.get_type() != rhs.get_type() {
             return Err(BackendError::TypeMismatch {
                 expected: lhs.get_type().to_string(),
@@ -283,6 +301,7 @@ impl<'ctx> LlvmBackend<'ctx> {
     ) -> Result<IntValue<'ctx>, BackendError> {
         self.ensure_integer_context(lhs)?;
         self.ensure_integer_context(rhs)?;
+
         if lhs.get_type() != rhs.get_type() {
             return Err(BackendError::TypeMismatch {
                 expected: lhs.get_type().to_string(),
@@ -304,6 +323,7 @@ impl<'ctx> LlvmBackend<'ctx> {
     ) -> Result<IntValue<'ctx>, BackendError> {
         self.ensure_integer_context(lhs)?;
         self.ensure_integer_context(rhs)?;
+
         if lhs.get_type() != rhs.get_type() {
             return Err(BackendError::TypeMismatch {
                 expected: lhs.get_type().to_string(),
@@ -313,6 +333,70 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         self.builder
             .build_int_mul(lhs, rhs, name)
+            .map_err(BackendError::Builder)
+    }
+
+    /// Compare two integers using an LLVM integer predicate.
+    pub fn compare_int(
+        &self,
+        lhs: IntValue<'ctx>,
+        rhs: IntValue<'ctx>,
+        predicate: IntPredicate,
+        name: &str,
+    ) -> Result<IntValue<'ctx>, BackendError> {
+        self.ensure_integer_context(lhs)?;
+        self.ensure_integer_context(rhs)?;
+
+        if lhs.get_type() != rhs.get_type() {
+            return Err(BackendError::TypeMismatch {
+                expected: lhs.get_type().to_string(),
+                actual: rhs.get_type().to_string(),
+            });
+        }
+
+        self.builder
+            .build_int_compare(predicate, lhs, rhs, name)
+            .map_err(BackendError::Builder)
+    }
+
+    /// Build an unconditional branch to a block in the current function.
+    pub fn branch(
+        &self,
+        function: FunctionValue<'ctx>,
+        destination: BasicBlock<'ctx>,
+    ) -> Result<InstructionValue<'ctx>, BackendError> {
+        self.ensure_current_function(function)?;
+        self.ensure_block_belongs_to_function(destination, function)?;
+
+        self.builder
+            .build_unconditional_branch(destination)
+            .map_err(BackendError::Builder)
+    }
+
+    /// Build a conditional branch to two blocks in the current function.
+    ///
+    /// LLVM requires conditional branch conditions to be exactly i1.
+    pub fn conditional_branch(
+        &self,
+        function: FunctionValue<'ctx>,
+        condition: IntValue<'ctx>,
+        then_block: BasicBlock<'ctx>,
+        else_block: BasicBlock<'ctx>,
+    ) -> Result<InstructionValue<'ctx>, BackendError> {
+        self.ensure_current_function(function)?;
+        self.ensure_integer_context(condition)?;
+
+        let actual_width = condition.get_type().get_bit_width();
+
+        if actual_width != 1 {
+            return Err(BackendError::InvalidBranchCondition { actual_width });
+        }
+
+        self.ensure_block_belongs_to_function(then_block, function)?;
+        self.ensure_block_belongs_to_function(else_block, function)?;
+
+        self.builder
+            .build_conditional_branch(condition, then_block, else_block)
             .map_err(BackendError::Builder)
     }
 
@@ -336,9 +420,26 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
     }
 
+    fn ensure_block_belongs_to_function(
+        &self,
+        block: BasicBlock<'ctx>,
+        function: FunctionValue<'ctx>,
+    ) -> Result<(), BackendError> {
+        let parent = block.get_parent().ok_or(BackendError::ForeignBasicBlock)?;
+
+        self.ensure_owned_function(parent)?;
+
+        if parent != function {
+            return Err(BackendError::BasicBlockFunctionMismatch);
+        }
+
+        Ok(())
+    }
+
     /// Ensure the builder is positioned inside the requested function.
     fn ensure_current_function(&self, function: FunctionValue<'ctx>) -> Result<(), BackendError> {
         self.ensure_owned_function(function)?;
+
         let block = self
             .builder
             .get_insert_block()
