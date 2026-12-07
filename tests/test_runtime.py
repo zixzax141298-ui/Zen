@@ -405,3 +405,62 @@ def test_execute_rejects_non_finite_division():
     with pytest.raises(RuntimeError, match="Float result must be finite") as caught:
         execute(f"{literal} / 1")
     assert type(caught.value).__name__ == "ZenRuntimeError"
+
+
+# Function semantics regression coverage: closures and lexical scope.
+
+def test_closure_captures_and_mutates_outer_variable():
+    src = """
+fn make_counter() {
+    let count = 0
+    fn increment() {
+        count = count + 1
+        return count
+    }
+    return increment
+}
+
+let counter = make_counter()
+counter()
+counter()
+counter()
+"""
+    assert _run(src) == 3
+
+
+def test_function_uses_lexical_scope_not_caller_scope():
+    src = """
+let value = 10
+
+fn read_value() {
+    return value
+}
+
+fn caller() {
+    let value = 20
+    return read_value()
+}
+
+caller()
+"""
+    assert _run(src) == 10
+
+
+def test_nested_closure_captures_outer_variable():
+    src = """
+fn outer() {
+    let captured = 30
+
+    fn middle() {
+        fn inner() {
+            return captured
+        }
+        return inner
+    }
+
+    return middle()()
+}
+
+outer()
+"""
+    assert _run(src) == 30

@@ -137,3 +137,38 @@ def test_duplicate_related_span_populated():
     assert dups[0].related_span is not None
     assert dups[0].symbol == "a"
     assert dups[0].severity.value == "error" or dups[0].severity.name == "ERROR"
+
+# Declaration-order and recursion contract regression tests.
+
+def test_variable_forward_reference_is_rejected():
+    assert ZSS_S001_UNDEFINED in codes("""
+let result = value
+let value = 10
+""")
+
+
+def test_function_call_before_declaration_is_rejected():
+    assert ZSS_S001_UNDEFINED in codes("""
+later()
+fn later() { return 1 }
+""")
+
+
+def test_function_body_cannot_reference_later_function():
+    assert ZSS_S001_UNDEFINED in codes("""
+fn first() { return second() }
+fn second() { return 2 }
+""")
+
+
+def test_mutual_recursion_is_unsupported():
+    assert ZSS_S001_UNDEFINED in codes("""
+fn is_even(n) { return is_odd(n) }
+fn is_odd(n) { return is_even(n) }
+""")
+
+
+def test_direct_self_recursion_is_supported():
+    assert ZSS_S001_UNDEFINED not in codes("""
+fn recurse() { recurse() }
+""")
