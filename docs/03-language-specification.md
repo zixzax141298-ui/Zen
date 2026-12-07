@@ -459,21 +459,34 @@ limit violations must be reported as parser diagnostics with source locations.
 
 ## 6. Scope and semantic constraints
 
-Zen uses block scope. Exact declaration, redeclaration, name-resolution,
-and constant-assignment rules belong to semantic analysis and must be
-specified before that phase is implemented.
+Zen uses lexical block scope. Each scope processes declarations
+sequentially. A name becomes available only after its declaration
+has been processed.
 
-The grammar does not determine whether an identifier is declared,
-whether a constant is reassigned, or whether a function call refers to
-a valid callable value.
+Variable declarations are not visible before their declaration.
+Function declarations are registered before their bodies are
+analyzed, allowing direct self-recursion. Forward references to
+later functions and variables are unsupported. Mutual recursion
+is therefore unsupported in v0.1.
 
-Functions are first-class runtime values in v0.1. A function value may be
-stored in a variable, passed as an argument, returned from another
-function, and called through a variable or a chained call expression.
-Semantic analysis resolves callee expressions and checks definite
-initialization. It checks argument counts when the callee is a directly
-declared function; callability and argument counts for dynamically
-obtained function values are checked at runtime.
+A name resolves to the nearest declaration in the current scope
+or an enclosing scope. Duplicate declarations in the same scope
+are rejected. Declarations in nested scopes may shadow names
+from enclosing scopes. A declaration remains visible only within
+its lexical scope and its nested scopes.
+
+A `const` binding cannot be reassigned. Semantic analysis rejects
+assignments to constant bindings, and the runtime independently
+enforces this restriction as a defensive check.
+
+Functions are first-class runtime values in v0.1. A function value
+may be stored in a variable, passed as an argument, returned from
+another function, and called through a variable or a chained call
+expression. Semantic analysis resolves callee expressions and
+checks definite initialization. It checks argument counts when
+the callee is a directly declared function; callability and
+argument counts for dynamically obtained function values are
+checked at runtime.
 
 ## 7. Error handling
 
