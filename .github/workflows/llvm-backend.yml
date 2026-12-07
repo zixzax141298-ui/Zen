@@ -21,17 +21,20 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
 
       - name: Install LLVM 21.1.4
-        uses: yasuo-ozu/llvm-full@v1
+        uses: yasuo-ozu/llvm-full@e2588734329213f1da3e8f7ed62215642759bf64
         with:
           version: "21.1.4"
           fallback: false
 
       - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
+          toolchain: stable
           components: rustfmt
 
       - name: Record toolchain versions
@@ -54,11 +57,13 @@ jobs:
       - name: Build LLVM backend
         run: |
           cargo build \
+            --locked \
             --manifest-path native/llvm-backend/Cargo.toml \
             --verbose
 
       - name: Test LLVM backend
         run: |
           cargo test \
+            --locked \
             --manifest-path native/llvm-backend/Cargo.toml \
             --verbose
