@@ -44,8 +44,16 @@ def test_const_reassign():
     assert ZSS_S004_CONST_ASSIGN in codes("const x = 1\nx = 2")
 
 
-def test_not_callable():
-    assert ZSS_S005_NOT_CALLABLE in codes("let x = 1\nx()")
+def test_dynamic_variable_callee_is_deferred_to_runtime():
+    assert ZSS_S005_NOT_CALLABLE not in codes("let x = 1\nx()")
+
+
+def test_undefined_dynamic_callee_is_still_rejected():
+    assert ZSS_S001_UNDEFINED in codes("missing()")
+
+
+def test_uninitialized_dynamic_callee_is_still_rejected():
+    assert ZSS_S003_UNINITIALIZED in codes("let callback\ncallback()")
 
 
 def test_arity_mismatch():
