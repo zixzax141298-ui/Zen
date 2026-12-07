@@ -467,6 +467,14 @@ The grammar does not determine whether an identifier is declared,
 whether a constant is reassigned, or whether a function call refers to
 a valid callable value.
 
+Functions are first-class runtime values in v0.1. A function value may be
+stored in a variable, passed as an argument, returned from another
+function, and called through a variable or a chained call expression.
+Semantic analysis resolves callee expressions and checks definite
+initialization. It checks argument counts when the callee is a directly
+declared function; callability and argument counts for dynamically
+obtained function values are checked at runtime.
+
 ## 7. Error handling
 
 Strict error handling: the first lexical, syntax, semantic, or runtime

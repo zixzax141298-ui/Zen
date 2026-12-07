@@ -34,6 +34,48 @@ def test_function_call():
     assert _run(src) == 5
 
 
+def test_function_value_can_be_aliased_and_called():
+    src = (
+        "fn original() { return 42 }\n"
+        "let alias = original\n"
+        "alias()"
+    )
+    assert _run(src) == 42
+
+
+def test_function_value_can_be_passed_as_argument():
+    src = (
+        "fn answer() { return 7 }\n"
+        "fn invoke(callback) { return callback() }\n"
+        "invoke(answer)"
+    )
+    assert _run(src) == 7
+
+
+def test_function_value_can_be_returned_and_chained():
+    src = (
+        "fn answer() { return 9 }\n"
+        "fn make() { return answer }\n"
+        "make()()"
+    )
+    assert _run(src) == 9
+
+
+def test_dynamic_non_callable_is_rejected_by_runtime():
+    with pytest.raises(RuntimeError, match="Can only call functions"):
+        _run("let value = 1\nvalue()")
+
+
+def test_function_alias_arity_is_checked_by_runtime():
+    src = (
+        "fn needs_one(value) { return value }\n"
+        "let alias = needs_one\n"
+        "alias()"
+    )
+    with pytest.raises(RuntimeError, match="Expected 1 arguments but got 0"):
+        _run(src)
+
+
 def test_if_else():
     src = "let x = 0\nif (true) {\n  x = 1\n} else {\n  x = 2\n}\nx"
     assert _run(src) == 1

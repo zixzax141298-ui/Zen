@@ -27,7 +27,6 @@ from .diagnostics import (
     ZSS_S002_DUPLICATE,
     ZSS_S003_UNINITIALIZED,
     ZSS_S004_CONST_ASSIGN,
-    ZSS_S005_NOT_CALLABLE,
     ZSS_S006_ARITY,
     ZSS_S007_DUP_PARAM,
     ZSS_S008_RETURN_OUTSIDE,
@@ -268,23 +267,17 @@ class SemanticAnalyzer:
             return
         if isinstance(expr, CallExpr):
             callee = expr.callee
+            # Resolve the callee expression first. This preserves undefined-name
+            # and definite-initialization diagnostics for dynamic function values.
+            self._expression(callee)
             if isinstance(callee, IdentifierExpr):
                 sym = self._scope.resolve(callee.name)
-                if sym is None:
-                    self._error(
-                        ZSS_S001_UNDEFINED,
-                        f"Undefined identifier '{callee.name}'",
-                        callee.span,
-                        symbol=callee.name,
-                    )
-                elif sym.kind is not SymbolKind.FUNCTION:
-                    self._error(
-                        ZSS_S005_NOT_CALLABLE,
-                        f"'{callee.name}' is not a function",
-                        expr.span,
-                        symbol=callee.name,
-                    )
-                elif sym.arity is not None and len(expr.arguments) != sym.arity:
+                if (
+                    sym is not None
+                    and sym.kind is SymbolKind.FUNCTION
+                    and sym.arity is not None
+                    and len(expr.arguments) != sym.arity
+                ):
                     self._error(
                         ZSS_S006_ARITY,
                         f"Function '{callee.name}' expects {sym.arity} "
@@ -292,13 +285,6 @@ class SemanticAnalyzer:
                         expr.span,
                         symbol=callee.name,
                     )
-            else:
-                self._expression(callee)
-                self._error(
-                    ZSS_S005_NOT_CALLABLE,
-                    "Only declared functions are callable",
-                    expr.span,
-                )
             for arg in expr.arguments:
                 self._expression(arg)
             return
