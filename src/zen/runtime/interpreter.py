@@ -42,6 +42,62 @@ class ZenRuntimeError(Exception):
 RuntimeError = ZenRuntimeError
 
 
+class MutationJournal:
+    """Records environment mutations while a transaction is active."""
+
+    def __init__(self) -> None:
+        self._entries: list[
+            tuple[Environment, str, bool, Any, bool]
+        ] | None = None
+
+    def begin(self) -> None:
+        if self._entries is not None:
+            raise ZenRuntimeError(
+                "A mutation transaction is already active"
+            )
+        self._entries = []
+
+    def record(self, env: Environment, name: str) -> None:
+        if self._entries is None:
+            return
+
+        existed = name in env.values
+        previous_value = env.values.get(name)
+        was_constant = name in env.constants
+
+        self._entries.append(
+            (env, name, existed, previous_value, was_constant)
+        )
+
+    def commit(self) -> None:
+        if self._entries is None:
+            raise ZenRuntimeError(
+                "No mutation transaction is active"
+            )
+        self._entries = None
+
+    def rollback(self) -> None:
+        if self._entries is None:
+            raise ZenRuntimeError(
+                "No mutation transaction is active"
+            )
+
+        entries = self._entries
+        self._entries = None
+
+        for env, name, existed, previous_value, was_constant in reversed(entries):
+            if existed:
+                env.values[name] = previous_value
+            else:
+                env.values.pop(name, None)
+
+            if was_constant:
+                env.constants.add(name)
+            else:
+                env.constants.discard(name)
+
+
+
 class ReturnSignal(Exception):
     def __init__(self, value: Any) -> None:
         self.value = value
@@ -52,8 +108,18 @@ class Environment:
     parent: Environment | None = None
     values: dict[str, Any] = field(default_factory=dict)
     constants: set[str] = field(default_factory=set)
+    journal: MutationJournal | None = field(
+        default=None, repr=False, compare=False
+    )
+
+    def __post_init__(self) -> None:
+        if self.journal is None and self.parent is not None:
+            self.journal = self.parent.journal
 
     def define(self, name: str, value: Any, *, is_const: bool = False) -> None:
+        if self.journal is not None:
+            self.journal.record(self, name)
+
         self.values[name] = value
         if is_const:
             self.constants.add(name)
@@ -63,10 +129,17 @@ class Environment:
         while env is not None:
             if name in env.values:
                 if name in env.constants:
-                    raise ZenRuntimeError(f"Cannot assign to constant '{name}'")
+                    raise ZenRuntimeError(
+                        f"Cannot assign to constant '{name}'"
+                    )
+
+                if env.journal is not None:
+                    env.journal.record(env, name)
+
                 env.values[name] = value
                 return
             env = env.parent
+
         raise ZenRuntimeError(f"Undefined variable '{name}'")
 
     def get(self, name: str) -> Any:
@@ -75,6 +148,7 @@ class Environment:
             if name in env.values:
                 return env.values[name]
             env = env.parent
+
         raise ZenRuntimeError(f"Undefined variable '{name}'")
 
 
@@ -174,10 +248,20 @@ def _primitive_equal(left: Any, right: Any) -> bool:
 
 class Interpreter:
     def __init__(self) -> None:
-        self.globals = Environment()
+        self._mutation_journal = MutationJournal()
+        self.globals = Environment(journal=self._mutation_journal)
         self.env = self.globals
         self._runtime_steps = 0
         self._call_depth = 0
+
+    def begin_transaction(self) -> None:
+        self._mutation_journal.begin()
+
+    def commit_transaction(self) -> None:
+        self._mutation_journal.commit()
+
+    def rollback_transaction(self) -> None:
+        self._mutation_journal.rollback()
 
     def _tick(self, line: int | None = None) -> None:
         self._runtime_steps += 1

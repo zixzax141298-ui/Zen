@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from zen.runtime import RuntimeError
-from zen.cli import main, run_file, run_repl, Color
+from zen.cli import _ReplSession, main, run_file, run_repl, Color
 
 # MATIKAN WARNA ANSI SAAT TESTING AGAR TIDAK MERUSAK PENTCOCOKAN STRING
 Color.disable()
@@ -348,3 +348,122 @@ def test_cli_doctor_reports_basic_diagnostics(capsys):
     assert "Source limit:" in captured.out
     assert "basic environment inspection completed" in captured.out
     assert captured.err == ""
+
+
+def test_repl_rolls_back_mutations_through_existing_closure():
+    repl = _ReplSession()
+
+    repl.execute_submission("""
+fn make_counter() {
+    let count = 0
+    fn increment() {
+        count = count + 1
+        return count
+    }
+    return increment
+}
+let counter = make_counter()
+""")
+
+    with pytest.raises(RuntimeError, match="Division by zero"):
+        repl.execute_submission("counter()\n1 / 0")
+
+    assert repl.execute_submission("counter()") == 1
+
+
+
+def test_repl_rolls_back_on_keyboard_interrupt(monkeypatch):
+    repl = _ReplSession()
+    repl.execute_submission(
+        "let counter = 0\n"
+        "fn increment() {\n"
+        "    counter = counter + 1\n"
+        "    return counter\n"
+        "}\n"
+    )
+
+    original_interpret = repl.interpreter.interpret
+
+    def interrupt_after_interpret(program):
+        original_interpret(program)
+        raise KeyboardInterrupt()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            repl.interpreter,
+            "interpret",
+            interrupt_after_interpret,
+        )
+        with pytest.raises(KeyboardInterrupt):
+            repl.execute_submission("increment()")
+
+    assert repl.execute_submission("counter") == 0
+    assert repl.execute_submission("increment()") == 1
+
+
+def test_repl_rollback_preserves_closure_and_environment_identity():
+    repl = _ReplSession()
+    repl.execute_submission(
+        "fn make_counter() {\n"
+        "    let count = 0\n"
+        "    fn increment() {\n"
+        "        count = count + 1\n"
+        "        return count\n"
+        "    }\n"
+        "    return increment\n"
+        "}\n"
+        "let counter = make_counter()\n"
+    )
+
+    function_before = repl.interpreter.globals.values["counter"]
+    environment_before = function_before.closure
+
+    with pytest.raises(RuntimeError, match="Division by zero"):
+        repl.execute_submission("counter()\n1 / 0")
+
+    function_after = repl.interpreter.globals.values["counter"]
+
+    assert function_after is function_before
+    assert function_after.closure is environment_before
+    assert environment_before.values["count"] == 0
+    assert repl.execute_submission("counter()") == 1
+
+def test_repl_commits_successful_closure_mutations():
+    repl = _ReplSession()
+
+    repl.execute_submission("""
+fn make_counter() {
+    let count = 0
+    fn increment() {
+        count = count + 1
+        return count
+    }
+    return increment
+}
+let counter = make_counter()
+""")
+
+    assert repl.execute_submission("counter()") == 1
+    assert repl.execute_submission("counter()") == 2
+
+
+def test_repl_rolls_back_repeated_mutations():
+    repl = _ReplSession()
+    repl.execute_submission("let counter = 0")
+
+    with pytest.raises(RuntimeError, match="Division by zero"):
+        repl.execute_submission(
+            "counter = 1\ncounter = 2\ncounter = 3\n1 / 0"
+        )
+
+    assert repl.execute_submission("counter") == 0
+
+
+def test_repl_rolls_back_new_constant_declaration():
+    repl = _ReplSession()
+
+    with pytest.raises(RuntimeError, match="Division by zero"):
+        repl.execute_submission("const temporary = 10\n1 / 0")
+
+    assert "temporary" not in repl.interpreter.globals.values
+    assert "temporary" not in repl.interpreter.globals.constants

@@ -489,17 +489,15 @@ class _ReplSession:
 
         incremental_program = replace(program, statements=new_statements)
 
-        global_values = self.interpreter.globals.values.copy()
-        global_constants = self.interpreter.globals.constants.copy()
+        self.interpreter.begin_transaction()
 
         try:
             result = self.interpreter.interpret(incremental_program)
-        except Exception:
-            self.interpreter.globals.values.clear()
-            self.interpreter.globals.values.update(global_values)
-            self.interpreter.globals.constants.clear()
-            self.interpreter.globals.constants.update(global_constants)
+        except BaseException:
+            self.interpreter.rollback_transaction()
             raise
+        else:
+            self.interpreter.commit_transaction()
 
         self.source = candidate_source
         self.statement_count = len(program.statements)
