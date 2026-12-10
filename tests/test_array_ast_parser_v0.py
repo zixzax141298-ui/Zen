@@ -5,6 +5,7 @@ import pytest
 from zen.ast.nodes import (
     ArrayLiteralExpr, CallExpr, IdentifierExpr, IndexAssignExpr, IndexExpr,
 )
+from zen.ast.source_span import SourceSpan
 from zen.ast.fingerprint import fingerprint_ast
 from zen.ast.traversal import iter_child_nodes
 from zen.ast.validation import validate_ast
@@ -97,3 +98,16 @@ def test_semantic_analysis_visits_array_elements_and_index_parts():
 def test_semantic_analysis_accepts_declared_array_binding():
     program = parse("let a = [1, 2]\nlet x = a[0]\na[1] = x")
     assert SemanticAnalyzer().analyze(program) == []
+
+
+def test_invalid_assignment_target_points_to_assignment_operator():
+    source = "(items) = 3"
+
+    with pytest.raises(ParseError) as context:
+        parse(source)
+
+    error = context.value
+    assert error.message == "Invalid assignment target"
+    assert error.line == 1
+    assert error.column == 9
+    assert error.span == SourceSpan(1, 9, 1, 10)

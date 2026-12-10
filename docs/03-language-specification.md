@@ -336,10 +336,9 @@ decisions and are not defined by the grammar.
 
 ### 5.5 Grammar-to-AST correspondence
 
-The following table describes the intended correspondence between
-grammar constructs and the AST node model currently present in
-`src/zen/ast/nodes.py`. This is a design reference only. It does not
-mean that a parser or AST construction pipeline is implemented.
+The following table describes the correspondence between grammar
+constructs and the AST node model in `src/zen/ast/nodes.py`. The parser
+in `src/zen/parser` constructs these nodes for the implemented grammar.
 
 | Grammar construct | Intended AST node |
 |---|---|
@@ -369,9 +368,9 @@ represents reads, and `ArrayLiteralExpr` stores elements in source order.
 `CallExpr` stores its callee as an expression and its arguments as a
 tuple of expressions.
 
-AST nodes carry `SourceSpan` information. The parser implementation
-must define and test how token positions are combined into node spans.
-This correspondence does not claim that this behavior exists yet.
+AST nodes carry `SourceSpan` information. The parser constructs node
+spans from token positions. AST validation checks structural span
+invariants, including parent containment and sibling ordering.
 
 ### 5.6 Newline and `else` handling
 
@@ -438,9 +437,11 @@ fn bad(a, ) { }
 
 ## 5.8 AST resource and structural constraints
 
-The AST model has explicit structural resource contracts. Parser enforcement is
-required when a parser is implemented; the presence of constants and parser
-context scaffolding does not mean a parser currently enforces these limits.
+The AST model has explicit structural resource contracts. The parser
+tracks parser nesting depth and total AST node count through
+`ParseContext`. AST validation separately checks structural AST depth,
+direct-child counts, and expression and statement node budgets. Parser
+nesting depth and AST structural depth are distinct measurements.
 
 | Limit | Value | Meaning |
 |---|---:|---|

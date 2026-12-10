@@ -376,7 +376,10 @@ class _Parser:
         expr = self._logical_or()
         if self._match(TokenType.ASSIGN):
             if not isinstance(expr, IndexExpr):
-                self._error_at_current("Invalid assignment target")
+                self._error_at_token(
+                    "Invalid assignment target",
+                    self._previous(),
+                )
             previous = self._push_depth(expr.span)
             try:
                 value = self._assignment()
@@ -700,12 +703,18 @@ class _Parser:
         self._error_at_current(message)
 
     def _error_at_current(self, message: str) -> NoReturn:
-        tok = self._peek()
-        span = self._token_span(tok)
+        self._error_at_token(message, self._peek())
+
+    def _error_at_token(
+        self,
+        message: str,
+        token: Token,
+    ) -> NoReturn:
+        span = self._token_span(token)
         raise ParseError(
             message,
-            tok.line,
-            tok.column,
+            token.line,
+            token.column,
             span,
             source_id=self.source_id,
         )
