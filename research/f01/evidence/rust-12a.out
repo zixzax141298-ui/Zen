@@ -1,0 +1,14 @@
+entries.before_inner_rollback=12
+entries.after_inner_rollback=7
+inner.state_ok=true
+entries.after_middle_commit=5
+final.state_ok=true
+final.a.x=1
+final.a.y=2
+final.a.z_exists=false
+final.a.y_const=true
+final.b.x=3
+final.b.y_exists=false
+final.b.y_const=false
+final.depth=0
+final.entries=0
