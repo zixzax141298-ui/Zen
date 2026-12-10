@@ -3,6 +3,9 @@
 from collections.abc import Iterator
 
 from .nodes import (
+    ArrayLiteralExpr,
+    IndexAssignExpr,
+    IndexExpr,
     AssignExpr,
     BinaryExpr,
     BlockStmt,
@@ -59,6 +62,15 @@ def iter_child_nodes(node: Node) -> Iterator[Node]:
 
     elif isinstance(node, GroupingExpr):
         children = (node.expression,)
+
+    elif isinstance(node, ArrayLiteralExpr):
+        children = node.elements
+
+    elif isinstance(node, IndexExpr):
+        children = (node.object, node.index)
+
+    elif isinstance(node, IndexAssignExpr):
+        children = (node.object, node.index, node.value)
 
     elif isinstance(node, AssignExpr):
         children = (node.target, node.value)

@@ -11,6 +11,9 @@ from __future__ import annotations
 from typing import NoReturn
 
 from zen.ast.nodes import (
+    ArrayLiteralExpr,
+    IndexAssignExpr,
+    IndexExpr,
     AssignExpr,
     BinaryExpr,
     BlockStmt,
@@ -371,8 +374,23 @@ class _Parser:
             )
 
         expr = self._logical_or()
-        if self._check(TokenType.ASSIGN):
-            self._error_at_current("Invalid assignment target")
+        if self._match(TokenType.ASSIGN):
+            if not isinstance(expr, IndexExpr):
+                self._error_at_current("Invalid assignment target")
+            previous = self._push_depth(expr.span)
+            try:
+                value = self._assignment()
+            finally:
+                self._pop_depth(previous)
+            span = self._span_merge(expr.span, value.span)
+            self.ctx = self.ctx.track_node(span)
+            return IndexAssignExpr(
+                span=span,
+                object=expr.object,
+                index=expr.index,
+                value=value,
+                source_id=self.source_id,
+            )
         return expr
 
     def _logical_or(self) -> Expression:
@@ -449,8 +467,13 @@ class _Parser:
 
     def _call(self) -> Expression:
         expr = self._primary()
-        while self._match(TokenType.LEFT_PAREN):
-            expr = self._finish_call(expr)
+        while True:
+            if self._match(TokenType.LEFT_PAREN):
+                expr = self._finish_call(expr)
+            elif self._match(TokenType.LEFT_BRACKET):
+                expr = self._finish_index(expr, self._previous())
+            else:
+                break
         return expr
 
     def _finish_call(self, callee: Expression) -> CallExpr:
@@ -487,7 +510,68 @@ class _Parser:
             source_id=self.source_id,
         )
 
+    def _finish_index(
+        self,
+        object_expr: Expression,
+        open_tok: Token,
+    ) -> IndexExpr:
+        previous = self._push_depth(self._token_span(open_tok))
+        try:
+            self._skip_newlines_only()
+            index = self._expression()
+            self._skip_newlines_only()
+            end = self._consume(
+                TokenType.RIGHT_BRACKET,
+                "Expected ']' after index",
+            )
+        finally:
+            self._pop_depth(previous)
+        span = self._span_merge(object_expr.span, self._token_span(end))
+        self.ctx = self.ctx.track_node(span)
+        return IndexExpr(
+            span=span,
+            object=object_expr,
+            index=index,
+            source_id=self.source_id,
+        )
+
+    def _array_literal(self) -> ArrayLiteralExpr:
+        open_tok = self._previous()
+        previous = self._push_depth(self._token_span(open_tok))
+        elements: list[Expression] = []
+        try:
+            self._skip_newlines_only()
+            if not self._check(TokenType.RIGHT_BRACKET):
+                while True:
+                    self._skip_newlines_only()
+                    elements.append(self._expression())
+                    self._skip_newlines_only()
+                    if not self._match(TokenType.COMMA):
+                        break
+                    self._skip_newlines_only()
+                    if self._check(TokenType.RIGHT_BRACKET):
+                        self._error_at_current(
+                            "Trailing comma in array literal is not allowed"
+                        )
+            self._skip_newlines_only()
+            end = self._consume(
+                TokenType.RIGHT_BRACKET,
+                "Expected ']' after array elements",
+            )
+        finally:
+            self._pop_depth(previous)
+        span = self._span_from_tokens(open_tok, end)
+        self.ctx = self.ctx.track_node(span)
+        return ArrayLiteralExpr(
+            span=span,
+            elements=tuple(elements),
+            source_id=self.source_id,
+        )
+
     def _primary(self) -> Expression:
+        if self._match(TokenType.LEFT_BRACKET):
+            return self._array_literal()
+
         if self._match(TokenType.TRUE):
             tok = self._previous()
             span = self._token_span(tok)

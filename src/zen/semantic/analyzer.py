@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from zen.ast.nodes import (
+    ArrayLiteralExpr,
+    IndexAssignExpr,
+    IndexExpr,
     AssignExpr,
     BinaryExpr,
     BlockStmt,
@@ -257,6 +260,19 @@ class SemanticAnalyzer:
                     self._initialized.add(id(sym))
             else:
                 self._expression(expr.value)
+            return
+        if isinstance(expr, ArrayLiteralExpr):
+            for element in expr.elements:
+                self._expression(element)
+            return
+        if isinstance(expr, IndexExpr):
+            self._expression(expr.object)
+            self._expression(expr.index)
+            return
+        if isinstance(expr, IndexAssignExpr):
+            self._expression(expr.object)
+            self._expression(expr.index)
+            self._expression(expr.value)
             return
         if isinstance(expr, BinaryExpr):
             self._expression(expr.left)

@@ -50,8 +50,9 @@ Newlines inside block comments are preserved as `NEWLINE` tokens.
 Physical newlines inside string literals are rejected.
 
 The parser treats newlines as separators except inside parenthesized
-expressions, parameter lists, and argument lists, where they act as
-whitespace. A newline does not otherwise continue an expression.
+expressions, parameter lists, argument lists, array literals, and index
+expressions, where they act as whitespace. A newline does not otherwise
+continue an expression.
 An operator at the end of a line does not continue an expression by itself.
 
 ### Comments
@@ -147,9 +148,9 @@ comment limit errors point to the start of the affected lexeme or comment.
 
 `( ) { } [ ] , : ;`
 
-A single `&` or `|` is invalid. Square-bracket and colon tokens are
-recognized lexically but do not introduce array, indexing, type-annotation,
-or object syntax in this specification.
+A single `&` or `|` is invalid. Square brackets delimit Array literals
+and indexing expressions. Colon tokens remain reserved and do not introduce
+type-annotation or object syntax.
 
 ## 5. Formal grammar
 
@@ -256,31 +257,29 @@ Assignment associates right-to-left.
 expression       = assignment ;
 
 assignment       = IDENTIFIER, ASSIGN, assignment
+                 | indexed_postfix, ASSIGN, assignment
                  | logical_or ;
 
 logical_or       = logical_and, { OR, logical_and } ;
-
 logical_and      = equality, { AND, equality } ;
-
 equality         = comparison, { ( EQUAL | NOT_EQUAL ), comparison } ;
-
-comparison       = term,
-                   { ( LESS | LESS_EQUAL | GREATER | GREATER_EQUAL ), term } ;
-
+comparison       = term, { ( LESS | LESS_EQUAL | GREATER | GREATER_EQUAL ), term } ;
 term             = factor, { ( PLUS | MINUS ), factor } ;
-
 factor           = unary, { ( STAR | SLASH | PERCENT ), unary } ;
+unary            = ( BANG | MINUS ), unary | postfix ;
 
-unary            = ( BANG | MINUS ), unary
-                 | call ;
-
-call             = primary, { argument_list } ;
+postfix          = primary, { argument_list | index_suffix } ;
+indexed_postfix  = postfix, index_suffix ;
 
 argument_list    = LEFT_PAREN, [ arguments ], RIGHT_PAREN ;
-
 arguments        = expression, { COMMA, expression } ;
+index_suffix     = LEFT_BRACKET, expression, RIGHT_BRACKET ;
 
-primary          = TRUE
+array_literal    = LEFT_BRACKET, [ array_elements ], RIGHT_BRACKET ;
+array_elements   = expression, { COMMA, expression } ;
+
+primary          = array_literal
+                 | TRUE
                  | FALSE
                  | NULL
                  | INTEGER
@@ -290,10 +289,10 @@ primary          = TRUE
                  | LEFT_PAREN, expression, RIGHT_PAREN ;
 ```
 
-Assignment is deliberately restricted to a bare `IDENTIFIER`, matching
-the current `AssignExpr` AST model. Chained assignment such as
-`a = b = 3` is parsed right-to-left. Assignment to a literal, grouped
-expression, call result, or other expression is invalid.
+Assignment targets are either a bare `IDENTIFIER` or an indexed
+expression. Chained assignment such as `a = b = 3` and
+`items[0] = other[0] = 3` is parsed right-to-left. Assignment to a literal,
+grouped expression, call result, or other non-index expression is invalid.
 
 The parser must use one-token lookahead to distinguish assignment from
 an identifier expression. If the current token is `IDENTIFIER` and the
@@ -301,11 +300,17 @@ immediately following token is `ASSIGN`, it parses an assignment.
 Otherwise, it parses a logical expression. The parser must not skip
 `NEWLINE` or `SEMICOLON` during this decision.
 
-Function calls may be chained because a call result may itself be called.
-Arguments are comma-separated; trailing commas are unsupported.
+Function calls and indexing may be chained and interleaved, for example
+`factory()[0](x)[1]`. Array literals may be empty or contain heterogeneous
+and nested expressions. Array elements are comma-separated; trailing commas
+are unsupported, and a newline alone does not separate elements. Indexing is
+zero-based and accepts only integer indices; negative and out-of-bounds
+indices are runtime errors. Arrays have fixed length in v0. Array assignment
+mutates an existing element; no resizing or slicing is provided.
 
-The grammar permits a call suffix after a `primary` expression or a
-previous call result. For example, `factory()()` is syntactically valid.
+The grammar permits call and index suffixes after a `primary`
+expression or a preceding postfix result. For example, `factory()()`,
+`factory()[0]`, and `factory()[0](x)[1]` are syntactically valid.
 `-factory()` means unary minus applied to the call result, while
 `(-factory)()` is a call whose callee is a grouped unary expression.
 Whether a value is actually callable is a semantic/runtime question.
@@ -321,8 +326,8 @@ Unary operators are `!` and `-`; unary plus is unsupported.
 | 6 | `+`, `-` | Left |
 | 7 | `*`, `/`, `%` | Left |
 | 8 | Prefix `!`, `-` | Right |
-| 9 | Function call `(...)` | Left |
-| 10 (highest) | Literals, identifiers, grouping | — |
+| 9 | Function call `(...)`, indexing `[...]` | Left |
+| 10 (highest) | Literals, identifiers, grouping, Array literals | — |
 
 This table specifies parsing and grouping only. Runtime type compatibility,
 numeric coercion, comparison behavior, logical short-circuit behavior,
@@ -351,12 +356,16 @@ mean that a parser or AST construction pipeline is implemented.
 | Grouped expression | `GroupingExpr` |
 | Prefix operator | `UnaryExpr` |
 | Binary operator | `BinaryExpr` |
-| Assignment | `AssignExpr` |
+| Assignment | `AssignExpr` or `IndexAssignExpr` |
+| Array literal | `ArrayLiteralExpr` |
+| Index read | `IndexExpr` |
+| Index write | `IndexAssignExpr` |
 | Function call | `CallExpr` |
 
 `IfStmt.else_branch` can represent a `BlockStmt`, another `IfStmt`,
 or `None`, which supports `else if` chains. `AssignExpr.target` is an
-`IdentifierExpr`, matching the grammar's bare-identifier restriction.
+`IdentifierExpr`; `IndexAssignExpr` represents element mutation. `IndexExpr`
+represents reads, and `ArrayLiteralExpr` stores elements in source order.
 `CallExpr` stores its callee as an expression and its arguments as a
 tuple of expressions.
 
@@ -368,8 +377,8 @@ This correspondence does not claim that this behavior exists yet.
 
 1. At statement level, `NEWLINE` and `SEMICOLON` are separators.
 2. Within parentheses used for grouping expressions, `if` and `while`
-   conditions, parameter lists, or call argument lists, `NEWLINE` is
-   ignored as whitespace.
+   conditions, parameter lists, call argument lists, Array literals, or
+   index expressions, `NEWLINE` is ignored as whitespace.
 3. A newline does not continue an expression outside parentheses.
 4. `else` may be separated from its preceding then-block by zero or more
    newlines. A semicolon between the then-block and `else` is invalid.
@@ -382,8 +391,11 @@ This correspondence does not claim that this behavior exists yet.
    `if` then-block as statement separators.
 9. A `return` expression must begin before the next `NEWLINE`,
    `SEMICOLON`, `RIGHT_BRACE`, or `EOF`.
-10. Assignment disambiguation uses the immediate next token after an
-    `IDENTIFIER`; newline and semicolon tokens are not skipped.
+10. Identifier assignment disambiguation uses the immediate next token
+    after an `IDENTIFIER`; newline and semicolon tokens are not skipped.
+11. Array literal elements require commas. Newlines inside brackets are
+    whitespace and do not separate elements. Trailing commas are invalid.
+12. Index expressions contain exactly one expression; slicing is unsupported.
 
 ### 5.7 Examples
 
@@ -525,7 +537,8 @@ Source → Lexer → Parser → AST → Semantic Analysis
 
 ### Not in v0.1
 
-- Arrays and objects
+- Objects
+- Array resizing, append/pop/remove, and slicing
 - Module system
 - Standard library
 - Exponent notation, numeric separators, and leading-dot floats
@@ -536,9 +549,10 @@ v0.1 is still an engineering prototype. A working lexer, parser, semantic
 analyzer, and interpreter is not a production-readiness claim. The tree-walk
 interpreter is not an OS sandbox.
 
-A syntax rule being specified does not mean it is already executable.
-A planned feature must not be advertised as implemented. Square-bracket
-tokens do not mean arrays or indexing are supported.
+Array v0 syntax, AST, parser, and semantic traversal are introduced by
+the Array v0 implementation. Runtime execution, IR lowering, native backend
+support, transactional rollback, and cycle reclamation remain separate work
+and must not be advertised as implemented until independently verified.
 
 ## 10. Security principles
 

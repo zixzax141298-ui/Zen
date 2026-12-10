@@ -14,6 +14,9 @@ from zen.limits import (
 )
 
 from .nodes import (
+    ArrayLiteralExpr,
+    IndexAssignExpr,
+    IndexExpr,
     AssignExpr,
     BinaryExpr,
     BlockStmt,
@@ -169,6 +172,9 @@ _KNOWN_NODE_TYPES = (
     UnaryExpr,
     BinaryExpr,
     GroupingExpr,
+    ArrayLiteralExpr,
+    IndexExpr,
+    IndexAssignExpr,
     AssignExpr,
     CallExpr,
 )
@@ -592,6 +598,22 @@ def _children_for_node(
             Expression,
             "expression",
         )
+
+    elif node_type is ArrayLiteralExpr:
+        many(
+            getattr(node, "elements", None),
+            Expression,
+            "elements",
+        )
+
+    elif node_type is IndexExpr:
+        one(getattr(node, "object", None), Expression, "object")
+        one(getattr(node, "index", None), Expression, "index")
+
+    elif node_type is IndexAssignExpr:
+        one(getattr(node, "object", None), Expression, "object")
+        one(getattr(node, "index", None), Expression, "index")
+        one(getattr(node, "value", None), Expression, "value")
 
     elif node_type is AssignExpr:
         one(

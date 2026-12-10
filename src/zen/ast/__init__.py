@@ -8,6 +8,9 @@ from .fingerprint import (
     fingerprint_ast,
 )
 from .nodes import (
+    ArrayLiteralExpr,
+    IndexAssignExpr,
+    IndexExpr,
     AssignExpr,
     BinaryExpr,
     BlockStmt,
@@ -45,6 +48,9 @@ __all__ = [
     "ASTFingerprintError",
     "ASTValidationLimits",
     "ASTValidationResult",
+    "ArrayLiteralExpr",
+    "IndexAssignExpr",
+    "IndexExpr",
     "AssignExpr",
     "BinaryExpr",
     "BlockStmt",

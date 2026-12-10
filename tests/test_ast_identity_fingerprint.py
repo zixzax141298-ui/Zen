@@ -8,6 +8,9 @@ from zen.ast.validation import ASTValidationResult
 
 from zen.ast import (
     ASTFingerprintError,
+    ArrayLiteralExpr,
+    IndexAssignExpr,
+    IndexExpr,
     AssignExpr,
     BinaryExpr,
     BlockStmt,
@@ -366,7 +369,7 @@ class ASTIdentityFingerprintTests(unittest.TestCase):
             fingerprint_ast(present),
         )
 
-    def test_all_fifteen_node_schemas_and_field_orders_are_declared(self):
+    def test_all_eighteen_node_schemas_and_field_orders_are_declared(self):
         expected = {
             Program: ("Program", ("statements",)),
             VarDecl: ("VarDecl", ("name", "initializer", "is_const")),
@@ -390,12 +393,18 @@ class ASTIdentityFingerprintTests(unittest.TestCase):
                 ("left", "operator", "right"),
             ),
             GroupingExpr: ("GroupingExpr", ("expression",)),
+            ArrayLiteralExpr: ("ArrayLiteralExpr", ("elements",)),
+            IndexExpr: ("IndexExpr", ("object", "index")),
+            IndexAssignExpr: (
+                "IndexAssignExpr",
+                ("object", "index", "value"),
+            ),
             AssignExpr: ("AssignExpr", ("target", "value")),
             CallExpr: ("CallExpr", ("callee", "arguments")),
         }
 
         self.assertEqual(_NODE_SCHEMAS, expected)
-        self.assertEqual(len(_NODE_SCHEMAS), 15)
+        self.assertEqual(len(_NODE_SCHEMAS), 18)
 
     def test_none_value_uses_explicit_none_marker(self):
         class RecordingDigest:

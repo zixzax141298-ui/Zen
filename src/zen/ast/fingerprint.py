@@ -11,6 +11,9 @@ import hashlib
 import struct
 
 from .nodes import (
+    ArrayLiteralExpr,
+    IndexAssignExpr,
+    IndexExpr,
     AssignExpr,
     BinaryExpr,
     BlockStmt,
@@ -104,6 +107,18 @@ _NODE_SCHEMAS = {
     GroupingExpr: (
         "GroupingExpr",
         ("expression",),
+    ),
+    ArrayLiteralExpr: (
+        "ArrayLiteralExpr",
+        ("elements",),
+    ),
+    IndexExpr: (
+        "IndexExpr",
+        ("object", "index"),
+    ),
+    IndexAssignExpr: (
+        "IndexAssignExpr",
+        ("object", "index", "value"),
     ),
     AssignExpr: (
         "AssignExpr",

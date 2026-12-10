@@ -333,6 +333,52 @@ class AssignExpr(Expression):
 
 
 @dataclass(frozen=True, slots=True)
+class ArrayLiteralExpr(Expression):
+    elements: tuple[Expression, ...]
+
+    def __post_init__(self) -> None:
+        super(ArrayLiteralExpr, self).__post_init__()
+        elements = _tuple_of(self.elements, "elements")
+        object.__setattr__(self, "elements", elements)
+        if any(not isinstance(item, Expression) for item in elements):
+            raise TypeError("Array elements must contain Expression nodes")
+        _validate_children(self, elements, "elements")
+
+
+@dataclass(frozen=True, slots=True)
+class IndexExpr(Expression):
+    object: Expression
+    index: Expression
+
+    def __post_init__(self) -> None:
+        super(IndexExpr, self).__post_init__()
+        if not isinstance(self.object, Expression):
+            raise TypeError("Index object must be an Expression")
+        if not isinstance(self.index, Expression):
+            raise TypeError("Index expression must be an Expression")
+        _validate_children(self, (self.object, self.index), "object/index")
+
+
+@dataclass(frozen=True, slots=True)
+class IndexAssignExpr(Expression):
+    object: Expression
+    index: Expression
+    value: Expression
+
+    def __post_init__(self) -> None:
+        super(IndexAssignExpr, self).__post_init__()
+        if not isinstance(self.object, Expression):
+            raise TypeError("Index assignment object must be an Expression")
+        if not isinstance(self.index, Expression):
+            raise TypeError("Index assignment index must be an Expression")
+        if not isinstance(self.value, Expression):
+            raise TypeError("Index assignment value must be an Expression")
+        _validate_children(
+            self, (self.object, self.index, self.value), "object/index/value"
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class CallExpr(Expression):
     callee: Expression
     arguments: tuple[Expression, ...]
