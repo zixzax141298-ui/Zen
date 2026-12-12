@@ -279,6 +279,7 @@ fn array_and_record_operations_reject_wrong_object_kind() {
     graph.rollback().unwrap();
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn partial_rollback_failure_retries_only_unfinished_snapshots() {
     let graph = GraphAuthority::new();
@@ -332,6 +333,7 @@ fn partial_rollback_failure_retries_only_unfinished_snapshots() {
     assert_eq!(graph.depth(), 0);
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn rollback_pending_blocks_reads_mutations_and_new_transactions() {
     let graph = GraphAuthority::new();
@@ -419,6 +421,7 @@ fn rollback_pending_blocks_reads_mutations_and_new_transactions() {
     assert!(graph.contains_object(record).unwrap());
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn graph_rollback_recovers_from_every_failure_position() {
     // Positions 0, 1, and 2 inject failure.
@@ -637,6 +640,7 @@ fn child_commit_transfers_allocations_to_parent_rollback() {
     assert!(!graph.contains_object(child_object).unwrap());
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn failed_rollback_keeps_allocations_until_all_snapshots_are_restored() {
     let graph = GraphAuthority::new();

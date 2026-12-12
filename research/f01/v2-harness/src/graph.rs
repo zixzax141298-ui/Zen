@@ -2,6 +2,10 @@ use crate::MutationTarget;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+// Object IDs are unique across all GraphAuthority instances in this process.
+static NEXT_OBJECT_ID: AtomicU64 = AtomicU64::new(0);
 
 pub type ObjectId = u64;
 
@@ -22,11 +26,15 @@ pub enum GraphError {
     NoActiveTransaction,
     TransactionActive,
     RollbackPending,
+    #[cfg(feature = "test-hooks")]
     InjectedFailure,
     InvalidTarget,
     MissingObject(ObjectId),
     WrongObjectKind(ObjectId),
-    ArrayIndexOutOfBounds { object_id: ObjectId, index: usize },
+    ArrayIndexOutOfBounds {
+        object_id: ObjectId,
+        index: usize,
+    },
     MissingBinding,
     ObjectIdExhausted,
 }
@@ -86,7 +94,6 @@ fn merge_sorted_unique_allocations<T: Copy + Ord>(parent: &mut Vec<T>, child: &[
 
 #[derive(Debug, Default)]
 struct GraphCore {
-    next_object_id: ObjectId,
     objects: BTreeMap<ObjectId, GraphObject>,
     roots: BTreeMap<MutationTarget, GraphValue>,
     layers: Vec<GraphLayer>,
@@ -162,12 +169,13 @@ impl GraphAuthority {
         self.core.borrow().objects.len()
     }
 
-    fn allocate_id(core: &mut GraphCore) -> Result<ObjectId, GraphError> {
-        core.next_object_id = core
-            .next_object_id
-            .checked_add(1)
-            .ok_or(GraphError::ObjectIdExhausted)?;
-        Ok(core.next_object_id)
+    fn allocate_id() -> Result<ObjectId, GraphError> {
+        NEXT_OBJECT_ID
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                current.checked_add(1)
+            })
+            .map(|previous| previous + 1)
+            .map_err(|_| GraphError::ObjectIdExhausted)
     }
 
     pub fn create_array(&self, values: Vec<GraphValue>) -> Result<ObjectId, GraphError> {
@@ -175,7 +183,7 @@ impl GraphAuthority {
         Self::ensure_available(&core)?;
         Self::validate_references(&core, &values)?;
 
-        let id = Self::allocate_id(&mut core)?;
+        let id = Self::allocate_id()?;
         core.objects.insert(id, GraphObject::Array(values));
 
         if let Some(layer) = core.layers.last_mut() {
@@ -189,7 +197,7 @@ impl GraphAuthority {
         let mut core = self.core.borrow_mut();
         Self::ensure_available(&core)?;
 
-        let id = Self::allocate_id(&mut core)?;
+        let id = Self::allocate_id()?;
         core.objects
             .insert(id, GraphObject::Record(BTreeMap::new()));
 
@@ -436,6 +444,7 @@ impl GraphAuthority {
 
     /// Deterministic failure hook for acceptance tests.
     /// Fails after `successful_restores` entries have been restored.
+    #[cfg(feature = "test-hooks")]
     pub fn rollback_with_failure_after(
         &self,
         successful_restores: usize,
@@ -443,7 +452,7 @@ impl GraphAuthority {
         self.rollback_impl(Some(successful_restores))
     }
 
-    fn rollback_impl(&self, fail_after: Option<usize>) -> Result<usize, GraphError> {
+    fn rollback_impl(&self, _fail_after: Option<usize>) -> Result<usize, GraphError> {
         let mut core = self.core.borrow_mut();
 
         if core.layers.is_empty() {
@@ -451,7 +460,7 @@ impl GraphAuthority {
         }
 
         // Keep the layer in the journal until every snapshot is restored.
-        // Once pending, every public graph operation except rollback is blocked.
+        // While pending, graph-value operations are blocked. Metadata queries depth() and object_count() remain available; rollback() alone advances recovery.
         core.layers
             .last_mut()
             .expect("layer existence checked")
@@ -503,7 +512,8 @@ impl GraphAuthority {
                 return Ok(restored);
             };
 
-            if fail_after == Some(restored) {
+            #[cfg(feature = "test-hooks")]
+            if _fail_after == Some(restored) {
                 return Err(GraphError::InjectedFailure);
             }
 
@@ -1695,10 +1705,11 @@ mod allocation_gc_oracle_tests {
         allocations: Vec<ObjectId>,
     }
 
+    // The oracle deliberately has no allocator. It records IDs issued by
+    // GraphAuthority and independently checks that no ID is ever reused.
     struct Oracle {
         state: OracleState,
-        // Deliberately outside snapshots: rollback never rewinds IDs.
-        next_id: ObjectId,
+        allocated_ids: BTreeSet<ObjectId>,
         layers: Vec<OracleLayer>,
     }
 
@@ -1709,7 +1720,7 @@ mod allocation_gc_oracle_tests {
                     objects: BTreeMap::new(),
                     roots: BTreeMap::new(),
                 },
-                next_id: 0,
+                allocated_ids: BTreeSet::new(),
                 layers: Vec::new(),
             }
         }
@@ -1722,40 +1733,74 @@ mod allocation_gc_oracle_tests {
             });
         }
 
-        fn allocate_id(&mut self) -> Result<ObjectId, GraphError> {
-            self.next_id = self
-                .next_id
-                .checked_add(1)
-                .ok_or(GraphError::ObjectIdExhausted)?;
-            Ok(self.next_id)
+        fn missing_object_id(&self) -> ObjectId {
+            let mut candidate = 0;
+            while self.state.objects.contains_key(&candidate)
+                || self.allocated_ids.contains(&candidate)
+            {
+                candidate = candidate
+                    .checked_add(1)
+                    .expect("test oracle exhausted ObjectId space");
+            }
+            candidate
         }
 
-        fn create_record(&mut self) -> Result<ObjectId, GraphError> {
-            let id = self.allocate_id()?;
+        fn first_record_id(&self) -> Option<ObjectId> {
             self.state
                 .objects
-                .insert(id, GraphObject::Record(BTreeMap::new()));
-            if let Some(layer) = self.layers.last_mut() {
-                layer.allocations.push(id);
-            }
-            Ok(id)
+                .iter()
+                .find_map(|(id, object)| matches!(object, GraphObject::Record(_)).then_some(*id))
         }
 
-        fn create_array(&mut self, values: Vec<GraphValue>) -> Result<ObjectId, GraphError> {
-            for value in &values {
+        fn first_array_id(&self) -> Option<ObjectId> {
+            self.state
+                .objects
+                .iter()
+                .find_map(|(id, object)| matches!(object, GraphObject::Array(_)).then_some(*id))
+        }
+
+        fn validate_values(&self, values: &[GraphValue]) -> Result<(), GraphError> {
+            for value in values {
                 if let GraphValue::Object(id) = value {
                     if !self.state.objects.contains_key(id) {
                         return Err(GraphError::MissingObject(*id));
                     }
                 }
             }
+            Ok(())
+        }
 
-            let id = self.allocate_id()?;
-            self.state.objects.insert(id, GraphObject::Array(values));
+        fn record_allocation(&mut self, id: ObjectId) {
+            assert!(
+                self.allocated_ids.insert(id),
+                "GraphAuthority reused an ObjectId: {id}"
+            );
+            assert!(
+                !self.state.objects.contains_key(&id),
+                "GraphAuthority allocated an ID already present in oracle heap: {id}"
+            );
+
             if let Some(layer) = self.layers.last_mut() {
                 layer.allocations.push(id);
             }
-            Ok(id)
+        }
+
+        fn create_record(&mut self, id: ObjectId) {
+            self.record_allocation(id);
+            self.state
+                .objects
+                .insert(id, GraphObject::Record(BTreeMap::new()));
+        }
+
+        fn create_array(
+            &mut self,
+            id: ObjectId,
+            values: Vec<GraphValue>,
+        ) -> Result<(), GraphError> {
+            self.validate_values(&values)?;
+            self.record_allocation(id);
+            self.state.objects.insert(id, GraphObject::Array(values));
+            Ok(())
         }
 
         fn touch(&mut self, target: MutationTarget) -> Result<(), GraphError> {
@@ -1767,15 +1812,20 @@ mod allocation_gc_oracle_tests {
             Ok(())
         }
 
+        fn validate_value(&self, value: &GraphValue) -> Result<(), GraphError> {
+            if let GraphValue::Object(id) = value {
+                if !self.state.objects.contains_key(id) {
+                    return Err(GraphError::MissingObject(*id));
+                }
+            }
+            Ok(())
+        }
+
         fn bind(&mut self, target: MutationTarget, value: GraphValue) -> Result<(), GraphError> {
             if !matches!(target, MutationTarget::Binding { .. }) {
                 return Err(GraphError::InvalidTarget);
             }
-            if let GraphValue::Object(id) = value {
-                if !self.state.objects.contains_key(&id) {
-                    return Err(GraphError::MissingObject(id));
-                }
-            }
+            self.validate_value(&value)?;
             self.touch(target.clone())?;
             self.state.roots.insert(target, value);
             Ok(())
@@ -1785,11 +1835,9 @@ mod allocation_gc_oracle_tests {
             if !matches!(target, MutationTarget::Binding { .. }) {
                 return Err(GraphError::InvalidTarget);
             }
-
             if !self.state.roots.contains_key(target) {
                 return Err(GraphError::MissingBinding);
             }
-
             self.touch(target.clone())?;
             self.state.roots.remove(target);
             Ok(())
@@ -1801,11 +1849,7 @@ mod allocation_gc_oracle_tests {
             index: usize,
             value: GraphValue,
         ) -> Result<(), GraphError> {
-            if let GraphValue::Object(id) = value {
-                if !self.state.objects.contains_key(&id) {
-                    return Err(GraphError::MissingObject(id));
-                }
-            }
+            self.validate_value(&value)?;
 
             let values = match self.state.objects.get(&object_id) {
                 None => return Err(GraphError::MissingObject(object_id)),
@@ -1826,7 +1870,7 @@ mod allocation_gc_oracle_tests {
                     values[index] = value;
                     Ok(())
                 }
-                _ => unreachable!(),
+                _ => unreachable!("validated array disappeared"),
             }
         }
 
@@ -1836,11 +1880,7 @@ mod allocation_gc_oracle_tests {
             field: &str,
             value: GraphValue,
         ) -> Result<(), GraphError> {
-            if let GraphValue::Object(id) = value {
-                if !self.state.objects.contains_key(&id) {
-                    return Err(GraphError::MissingObject(id));
-                }
-            }
+            self.validate_value(&value)?;
 
             match self.state.objects.get(&object_id) {
                 None => return Err(GraphError::MissingObject(object_id)),
@@ -1860,7 +1900,7 @@ mod allocation_gc_oracle_tests {
                     fields.insert(field.to_owned(), value);
                     Ok(())
                 }
-                _ => unreachable!(),
+                _ => unreachable!("validated record disappeared"),
             }
         }
 
@@ -1883,7 +1923,8 @@ mod allocation_gc_oracle_tests {
             let layer = self.layers.pop().ok_or(GraphError::NoActiveTransaction)?;
             let restored = layer.touched.len();
             self.state = layer.snapshot;
-            // next_id intentionally remains unchanged.
+
+            // allocated_ids is deliberately not restored. IDs are never reused.
             Ok(restored)
         }
 
@@ -1953,7 +1994,6 @@ mod allocation_gc_oracle_tests {
             }
 
             self.layers[parent_index].allocations.sort_unstable();
-            // Keep child present: panic occurred after parent installation.
         }
 
         fn assert_matches(&self, graph: &GraphAuthority) {
@@ -1961,11 +2001,14 @@ mod allocation_gc_oracle_tests {
 
             assert_eq!(core.objects, self.state.objects, "heap mismatch");
             assert_eq!(core.roots, self.state.roots, "root mismatch");
-            assert_eq!(
-                core.next_object_id, self.next_id,
-                "Object ID counter mismatch"
-            );
             assert_eq!(core.layers.len(), self.layers.len(), "depth mismatch");
+
+            for id in self.state.objects.keys() {
+                assert!(
+                    self.allocated_ids.contains(id),
+                    "live object missing from allocation history: {id}"
+                );
+            }
 
             for (actual, expected) in core.layers.iter().zip(&self.layers) {
                 assert_eq!(
@@ -1992,6 +2035,66 @@ mod allocation_gc_oracle_tests {
         (GraphAuthority::new(), Oracle::new())
     }
 
+    fn model_create_record(
+        graph: &GraphAuthority,
+        oracle: &mut Oracle,
+    ) -> Result<ObjectId, GraphError> {
+        let actual = graph.create_record();
+        match actual {
+            Ok(id) => {
+                oracle.create_record(id);
+                Ok(id)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn model_create_array(
+        graph: &GraphAuthority,
+        oracle: &mut Oracle,
+        values: Vec<GraphValue>,
+    ) -> Result<ObjectId, GraphError> {
+        // Oracle validates independently before observing Graph's allocation.
+        let expected_validation = oracle.validate_values(&values);
+        let actual = graph.create_array(values.clone());
+
+        match expected_validation {
+            Err(expected_error) => {
+                assert_eq!(actual, Err(expected_error.clone()));
+                Err(expected_error)
+            }
+            Ok(()) => match actual {
+                Ok(id) => {
+                    oracle.create_array(id, values)?;
+                    Ok(id)
+                }
+                Err(error) => Err(error),
+            },
+        }
+    }
+
+    fn model_begin(graph: &GraphAuthority, oracle: &mut Oracle) -> Result<(), GraphError> {
+        let actual = graph.begin();
+        if actual.is_ok() {
+            oracle.begin();
+        }
+        actual
+    }
+
+    fn model_commit(graph: &GraphAuthority, oracle: &mut Oracle) -> Result<(), GraphError> {
+        let actual = graph.commit();
+        let expected = oracle.commit();
+        assert_eq!(actual, expected);
+        actual
+    }
+
+    fn model_rollback(graph: &GraphAuthority, oracle: &mut Oracle) -> Result<usize, GraphError> {
+        let actual = graph.rollback();
+        let expected = oracle.rollback();
+        assert_eq!(actual, expected);
+        actual
+    }
+
     #[test]
     fn rollback_removes_allocations_without_reusing_object_ids() {
         let (graph, mut oracle) = pair();
@@ -1999,37 +2102,23 @@ mod allocation_gc_oracle_tests {
         graph.begin().unwrap();
         oracle.begin();
 
-        let actual_record = graph.create_record().unwrap();
-        let expected_record = oracle.create_record().unwrap();
-        assert_eq!(actual_record, expected_record);
+        let record = model_create_record(&graph, &mut oracle).unwrap();
+        let array =
+            model_create_array(&graph, &mut oracle, vec![GraphValue::Object(record)]).unwrap();
 
-        let actual_array = graph
-            .create_array(vec![GraphValue::Object(actual_record)])
-            .unwrap();
-        let expected_array = oracle
-            .create_array(vec![GraphValue::Object(expected_record)])
-            .unwrap();
-        assert_eq!(actual_array, expected_array);
-
-        graph
-            .bind(root(), GraphValue::Object(actual_array))
-            .unwrap();
-        oracle
-            .bind(root(), GraphValue::Object(expected_array))
-            .unwrap();
+        graph.bind(root(), GraphValue::Object(array)).unwrap();
+        oracle.bind(root(), GraphValue::Object(array)).unwrap();
         oracle.assert_matches(&graph);
 
-        assert_eq!(graph.rollback(), oracle.rollback());
+        assert_eq!(model_rollback(&graph, &mut oracle), Ok(1));
         oracle.assert_matches(&graph);
 
-        assert_eq!(graph.contains_object(actual_record), Ok(false));
-        assert_eq!(graph.contains_object(actual_array), Ok(false));
+        assert_eq!(graph.contains_object(record), Ok(false));
+        assert_eq!(graph.contains_object(array), Ok(false));
 
-        let actual_next = graph.create_record().unwrap();
-        let expected_next = oracle.create_record().unwrap();
-
-        assert_eq!(actual_next, 3);
-        assert_eq!(actual_next, expected_next);
+        let next = model_create_record(&graph, &mut oracle).unwrap();
+        assert_ne!(next, record);
+        assert_ne!(next, array);
         oracle.assert_matches(&graph);
     }
 
@@ -2040,80 +2129,60 @@ mod allocation_gc_oracle_tests {
         graph.begin().unwrap();
         oracle.begin();
 
-        let parent_id = graph.create_record().unwrap();
-        assert_eq!(parent_id, oracle.create_record().unwrap());
+        let parent_id = model_create_record(&graph, &mut oracle).unwrap();
 
         graph.begin().unwrap();
         oracle.begin();
 
-        let child_id = graph
-            .create_array(vec![GraphValue::Object(parent_id)])
-            .unwrap();
-        assert_eq!(
-            child_id,
-            oracle
-                .create_array(vec![GraphValue::Object(parent_id)])
-                .unwrap()
-        );
+        let child_id =
+            model_create_array(&graph, &mut oracle, vec![GraphValue::Object(parent_id)]).unwrap();
 
         graph.bind(root(), GraphValue::Object(child_id)).unwrap();
         oracle.bind(root(), GraphValue::Object(child_id)).unwrap();
 
-        assert_eq!(graph.commit(), oracle.commit());
+        assert_eq!(model_commit(&graph, &mut oracle), Ok(()));
         oracle.assert_matches(&graph);
 
-        assert_eq!(graph.rollback(), oracle.rollback());
+        model_rollback(&graph, &mut oracle).unwrap();
         oracle.assert_matches(&graph);
 
         assert_eq!(graph.object_count(), 0);
         assert_eq!(graph.contains_object(parent_id), Ok(false));
         assert_eq!(graph.contains_object(child_id), Ok(false));
 
-        let next = graph.create_record().unwrap();
-        assert_eq!(next, oracle.create_record().unwrap());
-        assert_eq!(next, 3);
+        let next = model_create_record(&graph, &mut oracle).unwrap();
+        assert_ne!(next, parent_id);
+        assert_ne!(next, child_id);
         oracle.assert_matches(&graph);
     }
 
     #[test]
-    fn invalid_reference_does_not_consume_object_id() {
+    fn invalid_reference_does_not_allocate_an_object_id() {
         let (graph, mut oracle) = pair();
+        let missing = oracle.missing_object_id();
+        let values = vec![GraphValue::Object(missing)];
 
         assert_eq!(
-            graph.create_array(vec![GraphValue::Object(999)]),
-            Err(GraphError::MissingObject(999))
-        );
-        assert_eq!(
-            oracle.create_array(vec![GraphValue::Object(999)]),
-            Err(GraphError::MissingObject(999))
+            model_create_array(&graph, &mut oracle, values),
+            Err(GraphError::MissingObject(missing))
         );
 
-        let actual = graph.create_record().unwrap();
-        let expected = oracle.create_record().unwrap();
-
-        assert_eq!(actual, 1);
-        assert_eq!(actual, expected);
+        let created = model_create_record(&graph, &mut oracle).unwrap();
+        assert!(!oracle.allocated_ids.contains(&missing));
         oracle.assert_matches(&graph);
+
+        assert_eq!(graph.contains_object(created), Ok(true));
     }
 
     #[test]
     fn gc_reclaims_unreachable_cycles_and_preserves_reachable_graph() {
         let (graph, mut oracle) = pair();
 
-        let a = graph.create_record().unwrap();
-        assert_eq!(a, oracle.create_record().unwrap());
-
-        let b = graph.create_record().unwrap();
-        assert_eq!(b, oracle.create_record().unwrap());
-
-        let keep = graph.create_record().unwrap();
-        assert_eq!(keep, oracle.create_record().unwrap());
-
-        let root_array = graph.create_array(vec![GraphValue::Object(keep)]).unwrap();
-        assert_eq!(
-            root_array,
-            oracle.create_array(vec![GraphValue::Object(keep)]).unwrap()
-        );
+        let a = model_create_record(&graph, &mut oracle).unwrap();
+        let b = model_create_record(&graph, &mut oracle).unwrap();
+        let keep = model_create_record(&graph, &mut oracle).unwrap();
+        let root_array =
+            model_create_array(&graph, &mut oracle, vec![GraphValue::Object(keep)]).unwrap();
 
         graph.begin().unwrap();
         oracle.begin();
@@ -2134,7 +2203,7 @@ mod allocation_gc_oracle_tests {
         graph.bind(root(), GraphValue::Object(root_array)).unwrap();
         oracle.bind(root(), GraphValue::Object(root_array)).unwrap();
 
-        assert_eq!(graph.commit(), oracle.commit());
+        assert_eq!(model_commit(&graph, &mut oracle), Ok(()));
         oracle.assert_matches(&graph);
 
         assert_eq!(graph.collect_garbage(), oracle.collect_garbage());
@@ -2144,7 +2213,6 @@ mod allocation_gc_oracle_tests {
         assert_eq!(graph.contains_object(b), Ok(false));
         assert_eq!(graph.contains_object(keep), Ok(true));
         assert_eq!(graph.contains_object(root_array), Ok(true));
-
         assert_eq!(
             graph.read_field(keep, "value"),
             Ok(Some(GraphValue::Integer(7)))
@@ -2154,19 +2222,16 @@ mod allocation_gc_oracle_tests {
     #[test]
     fn gc_is_rejected_during_transaction_without_mutating_heap() {
         let (graph, mut oracle) = pair();
-
-        let record = graph.create_record().unwrap();
-        assert_eq!(record, oracle.create_record().unwrap());
+        let record = model_create_record(&graph, &mut oracle).unwrap();
 
         graph.begin().unwrap();
         oracle.begin();
 
         assert_eq!(graph.collect_garbage(), Err(GraphError::TransactionActive));
         assert_eq!(oracle.collect_garbage(), Err(GraphError::TransactionActive));
-
         oracle.assert_matches(&graph);
 
-        assert_eq!(graph.rollback(), oracle.rollback());
+        model_rollback(&graph, &mut oracle).unwrap();
         oracle.assert_matches(&graph);
 
         assert_eq!(graph.collect_garbage(), oracle.collect_garbage());
@@ -2213,116 +2278,103 @@ mod allocation_gc_oracle_tests {
 
     fn execute_graph_step(graph: &GraphAuthority, oracle: &mut Oracle, step: GraphStep) {
         let target = root();
+        let record = oracle.first_record_id();
+        let array = oracle.first_array_id();
+        let missing = oracle.missing_object_id();
 
-        let (actual, expected): (Result<i64, GraphError>, Result<i64, GraphError>) = match step {
-            GraphStep::Begin => (graph.begin().map(|_| 0), {
-                oracle.begin();
-                Ok(0)
-            }),
-            GraphStep::CreateRecord => (
-                graph.create_record().map(|id| id as i64),
-                oracle.create_record().map(|id| id as i64),
-            ),
-            GraphStep::CreateArrayInteger => (
-                graph
-                    .create_array(vec![GraphValue::Integer(7)])
-                    .map(|id| id as i64),
-                oracle
-                    .create_array(vec![GraphValue::Integer(7)])
-                    .map(|id| id as i64),
-            ),
-            GraphStep::CreateArrayWithRecord => (
-                graph
-                    .create_array(vec![GraphValue::Object(1)])
-                    .map(|id| id as i64),
-                oracle
-                    .create_array(vec![GraphValue::Object(1)])
-                    .map(|id| id as i64),
-            ),
-            GraphStep::BindRecord => (
-                graph.bind(target.clone(), GraphValue::Object(1)).map(|_| 0),
-                oracle
-                    .bind(target.clone(), GraphValue::Object(1))
-                    .map(|_| 0),
-            ),
-            GraphStep::BindArray => (
-                graph.bind(target.clone(), GraphValue::Object(2)).map(|_| 0),
-                oracle
-                    .bind(target.clone(), GraphValue::Object(2))
-                    .map(|_| 0),
-            ),
-            GraphStep::UnbindRoot => (
-                graph.unbind(&target).map(|_| 0),
-                oracle.unbind(&target).map(|_| 0),
-            ),
-            GraphStep::SetFieldInteger => (
-                graph
-                    .set_field(1, "value", GraphValue::Integer(9))
-                    .map(|_| 0),
-                oracle
-                    .set_field(1, "value", GraphValue::Integer(9))
-                    .map(|_| 0),
-            ),
-            GraphStep::SetFieldArray => (
-                graph
-                    .set_field(1, "array", GraphValue::Object(2))
-                    .map(|_| 0),
-                oracle
-                    .set_field(1, "array", GraphValue::Object(2))
-                    .map(|_| 0),
-            ),
-            GraphStep::SetArrayInteger => (
-                graph
-                    .set_array_element(2, 0, GraphValue::Integer(9))
-                    .map(|_| 0),
-                oracle
-                    .set_array_element(2, 0, GraphValue::Integer(9))
-                    .map(|_| 0),
-            ),
-            GraphStep::SetArrayRecord => (
-                graph
-                    .set_array_element(2, 0, GraphValue::Object(1))
-                    .map(|_| 0),
-                oracle
-                    .set_array_element(2, 0, GraphValue::Object(1))
-                    .map(|_| 0),
-            ),
-            GraphStep::Commit => (graph.commit().map(|_| 0), oracle.commit().map(|_| 0)),
-            GraphStep::Rollback => (
-                graph.rollback().map(|count| count as i64),
-                oracle.rollback().map(|count| count as i64),
-            ),
-            GraphStep::CollectGarbage => (
-                graph.collect_garbage().map(|count| count as i64),
-                oracle.collect_garbage().map(|count| count as i64),
-            ),
-            GraphStep::SetMissingField => (
-                graph
-                    .set_field(999, "missing", GraphValue::Integer(1))
-                    .map(|_| 0),
-                oracle
-                    .set_field(999, "missing", GraphValue::Integer(1))
-                    .map(|_| 0),
-            ),
-        };
-
-        assert_eq!(actual, expected, "operation result mismatch at {step:?}");
+        match step {
+            GraphStep::Begin => {
+                let actual = model_begin(graph, oracle);
+                assert!(actual.is_ok() || actual == Err(GraphError::RollbackPending));
+            }
+            GraphStep::CreateRecord => {
+                model_create_record(graph, oracle).unwrap();
+            }
+            GraphStep::CreateArrayInteger => {
+                model_create_array(graph, oracle, vec![GraphValue::Integer(7)]).unwrap();
+            }
+            GraphStep::CreateArrayWithRecord => {
+                let id = record.unwrap_or(missing);
+                let result = model_create_array(graph, oracle, vec![GraphValue::Object(id)]);
+                if record.is_none() {
+                    assert_eq!(result, Err(GraphError::MissingObject(id)));
+                } else {
+                    result.unwrap();
+                }
+            }
+            GraphStep::BindRecord => {
+                let id = record.unwrap_or(missing);
+                let actual = graph.bind(target.clone(), GraphValue::Object(id));
+                let expected = oracle.bind(target, GraphValue::Object(id));
+                assert_eq!(actual, expected);
+            }
+            GraphStep::BindArray => {
+                let id = array.unwrap_or(missing);
+                let actual = graph.bind(target.clone(), GraphValue::Object(id));
+                let expected = oracle.bind(target, GraphValue::Object(id));
+                assert_eq!(actual, expected);
+            }
+            GraphStep::UnbindRoot => {
+                let actual = graph.unbind(&target);
+                let expected = oracle.unbind(&target);
+                assert_eq!(actual, expected);
+            }
+            GraphStep::SetFieldInteger => {
+                let id = record.unwrap_or(missing);
+                let actual = graph.set_field(id, "value", GraphValue::Integer(9));
+                let expected = oracle.set_field(id, "value", GraphValue::Integer(9));
+                assert_eq!(actual, expected);
+            }
+            GraphStep::SetFieldArray => {
+                let id = record.unwrap_or(missing);
+                let value = GraphValue::Object(array.unwrap_or(missing));
+                let actual = graph.set_field(id, "array", value.clone());
+                let expected = oracle.set_field(id, "array", value);
+                assert_eq!(actual, expected);
+            }
+            GraphStep::SetArrayInteger => {
+                let id = array.unwrap_or(missing);
+                let actual = graph.set_array_element(id, 0, GraphValue::Integer(9));
+                let expected = oracle.set_array_element(id, 0, GraphValue::Integer(9));
+                assert_eq!(actual, expected);
+            }
+            GraphStep::SetArrayRecord => {
+                let id = array.unwrap_or(missing);
+                let value = GraphValue::Object(record.unwrap_or(missing));
+                let actual = graph.set_array_element(id, 0, value.clone());
+                let expected = oracle.set_array_element(id, 0, value);
+                assert_eq!(actual, expected);
+            }
+            GraphStep::Commit => {
+                let actual = graph.commit();
+                let expected = oracle.commit();
+                assert_eq!(actual, expected);
+            }
+            GraphStep::Rollback => {
+                let actual = graph.rollback();
+                let expected = oracle.rollback();
+                assert_eq!(actual, expected);
+            }
+            GraphStep::CollectGarbage => {
+                let actual = graph.collect_garbage();
+                let expected = oracle.collect_garbage();
+                assert_eq!(actual, expected);
+            }
+            GraphStep::SetMissingField => {
+                let actual = graph.set_field(missing, "missing", GraphValue::Integer(1));
+                let expected = oracle.set_field(missing, "missing", GraphValue::Integer(1));
+                assert_eq!(actual, expected);
+            }
+        }
 
         oracle.assert_matches(graph);
     }
 
     fn fresh_graph_pair() -> (GraphAuthority, Oracle) {
-        let graph = GraphAuthority::new();
-        let mut oracle = Oracle::new();
+        let (graph, mut oracle) = pair();
 
-        assert_eq!(
-            graph.create_record().unwrap(),
-            oracle.create_record().unwrap()
-        );
-        assert_eq!(
-            graph.create_array(vec![GraphValue::Integer(0)]).unwrap(),
-            oracle.create_array(vec![GraphValue::Integer(0)]).unwrap()
-        );
+        model_create_record(&graph, &mut oracle).unwrap();
+        model_create_array(&graph, &mut oracle, vec![GraphValue::Integer(0)]).unwrap();
 
         oracle.assert_matches(&graph);
         (graph, oracle)
@@ -2332,7 +2384,6 @@ mod allocation_gc_oracle_tests {
     fn bounded_graph_sequences_match_snapshot_oracle() {
         const RADIX: usize = GRAPH_STEPS.len();
         const LENGTH: usize = 4;
-
         let sequence_count = RADIX.pow(LENGTH as u32);
 
         for encoded in 0..sequence_count {
@@ -2361,7 +2412,6 @@ mod allocation_gc_oracle_tests {
     }
 
     fn dynamic_next_random(state: &mut u64) -> u64 {
-        // xorshift64*: deterministic and dependency-free.
         let mut value = *state;
         value ^= value >> 12;
         value ^= value << 25;
@@ -2385,26 +2435,24 @@ mod allocation_gc_oracle_tests {
         kind: u64,
     ) {
         let object_ids: Vec<ObjectId> = oracle.state.objects.keys().copied().collect();
-
         let record_ids: Vec<ObjectId> = oracle
             .state
             .objects
             .iter()
             .filter_map(|(id, object)| matches!(object, GraphObject::Record(_)).then_some(*id))
             .collect();
-
         let array_ids: Vec<ObjectId> = oracle
             .state
             .objects
             .iter()
             .filter_map(|(id, object)| matches!(object, GraphObject::Array(_)).then_some(*id))
             .collect();
-
         let root_targets: Vec<MutationTarget> = oracle.state.roots.keys().cloned().collect();
 
         let selected_object = dynamic_choose(&object_ids, rng);
         let selected_record = dynamic_choose(&record_ids, rng);
         let selected_array = dynamic_choose(&array_ids, rng);
+        let missing = oracle.missing_object_id();
 
         let selected_value = match selected_object {
             Some(id) if dynamic_next_random(rng) % 2 == 0 => GraphValue::Object(id),
@@ -2416,137 +2464,89 @@ mod allocation_gc_oracle_tests {
             name: format!("dynamic-root-{}", dynamic_next_random(rng) % 4),
         };
 
-        let missing_id = oracle.next_id.saturating_add(1000);
-
-        let (actual, expected): (Result<i64, GraphError>, Result<i64, GraphError>) = match kind % 14
-        {
-            // Transaction lifecycle.
-            0 => (graph.begin().map(|_| 0), {
-                oracle.begin();
-                Ok(0)
-            }),
-            1 => (graph.commit().map(|_| 0), oracle.commit().map(|_| 0)),
-            2 => (
-                graph.rollback().map(|count| count as i64),
-                oracle.rollback().map(|count| count as i64),
-            ),
-
-            // Allocation with dynamically selected references.
-            3 => (
-                graph.create_record().map(|id| id as i64),
-                oracle.create_record().map(|id| id as i64),
-            ),
+        match kind % 14 {
+            0 => {
+                let actual = model_begin(graph, oracle);
+                assert!(actual.is_ok() || actual == Err(GraphError::RollbackPending));
+            }
+            1 => {
+                let actual = graph.commit();
+                let expected = oracle.commit();
+                assert_eq!(actual, expected);
+            }
+            2 => {
+                let actual = graph.rollback();
+                let expected = oracle.rollback();
+                assert_eq!(actual, expected);
+            }
+            3 => {
+                model_create_record(graph, oracle).unwrap();
+            }
             4 => {
-                let value = GraphValue::Integer((dynamic_next_random(rng) % 101) as i64);
-                (
-                    graph.create_array(vec![value.clone()]).map(|id| id as i64),
-                    oracle.create_array(vec![value]).map(|id| id as i64),
+                model_create_array(
+                    graph,
+                    oracle,
+                    vec![GraphValue::Integer((dynamic_next_random(rng) % 101) as i64)],
                 )
+                .unwrap();
             }
             5 => {
-                let referenced_id = selected_object.unwrap_or(missing_id);
-                let values = vec![GraphValue::Object(referenced_id)];
-                (
-                    graph.create_array(values.clone()).map(|id| id as i64),
-                    oracle.create_array(values).map(|id| id as i64),
-                )
+                let id = selected_object.unwrap_or(missing);
+                let result = model_create_array(graph, oracle, vec![GraphValue::Object(id)]);
+                if selected_object.is_none() {
+                    assert_eq!(result, Err(GraphError::MissingObject(id)));
+                } else {
+                    result.unwrap();
+                }
             }
-
-            // Root binding and removal.
-            6 => (
-                graph
-                    .bind(root_target.clone(), selected_value.clone())
-                    .map(|_| 0),
-                oracle.bind(root_target, selected_value).map(|_| 0),
-            ),
+            6 => {
+                let actual = graph.bind(root_target.clone(), selected_value.clone());
+                let expected = oracle.bind(root_target, selected_value);
+                assert_eq!(actual, expected);
+            }
             7 => {
                 let target = dynamic_choose(&root_targets, rng).unwrap_or(root_target);
-                (
-                    graph.unbind(&target).map(|_| 0),
-                    oracle.unbind(&target).map(|_| 0),
-                )
+                let actual = graph.unbind(&target);
+                let expected = oracle.unbind(&target);
+                assert_eq!(actual, expected);
             }
-
-            // Record mutation.
             8 => {
-                let object_id = selected_record.unwrap_or(missing_id);
+                let id = selected_record.unwrap_or(missing);
                 let field = format!("field-{}", dynamic_next_random(rng) % 3);
-                (
-                    graph
-                        .set_field(object_id, &field, selected_value.clone())
-                        .map(|_| 0),
-                    oracle
-                        .set_field(object_id, &field, selected_value)
-                        .map(|_| 0),
-                )
+                let actual = graph.set_field(id, &field, selected_value.clone());
+                let expected = oracle.set_field(id, &field, selected_value);
+                assert_eq!(actual, expected);
             }
-
-            // Array mutation.
             9 => {
-                let object_id = selected_array.unwrap_or(missing_id);
-                let index = 0usize;
-                (
-                    graph
-                        .set_array_element(object_id, index, selected_value.clone())
-                        .map(|_| 0),
-                    oracle
-                        .set_array_element(object_id, index, selected_value)
-                        .map(|_| 0),
-                )
+                let id = selected_array.unwrap_or(missing);
+                let actual = graph.set_array_element(id, 0, selected_value.clone());
+                let expected = oracle.set_array_element(id, 0, selected_value);
+                assert_eq!(actual, expected);
             }
-
-            // Deliberately invalid record target.
             10 => {
-                let object_id = selected_array.unwrap_or(missing_id);
-                (
-                    graph
-                        .set_field(object_id, "wrong-kind", GraphValue::Integer(1))
-                        .map(|_| 0),
-                    oracle
-                        .set_field(object_id, "wrong-kind", GraphValue::Integer(1))
-                        .map(|_| 0),
-                )
+                let id = selected_array.unwrap_or(missing);
+                let actual = graph.set_field(id, "wrong-kind", GraphValue::Integer(1));
+                let expected = oracle.set_field(id, "wrong-kind", GraphValue::Integer(1));
+                assert_eq!(actual, expected);
             }
-
-            // Deliberately invalid array target.
             11 => {
-                let object_id = selected_record.unwrap_or(missing_id);
-                (
-                    graph
-                        .set_array_element(object_id, 0, GraphValue::Integer(1))
-                        .map(|_| 0),
-                    oracle
-                        .set_array_element(object_id, 0, GraphValue::Integer(1))
-                        .map(|_| 0),
-                )
+                let id = selected_record.unwrap_or(missing);
+                let actual = graph.set_array_element(id, 0, GraphValue::Integer(1));
+                let expected = oracle.set_array_element(id, 0, GraphValue::Integer(1));
+                assert_eq!(actual, expected);
             }
+            12 => {
+                let actual = graph.bind(root_target.clone(), GraphValue::Object(missing));
+                let expected = oracle.bind(root_target, GraphValue::Object(missing));
+                assert_eq!(actual, expected);
+            }
+            _ => {
+                let actual = graph.collect_garbage();
+                let expected = oracle.collect_garbage();
+                assert_eq!(actual, expected);
+            }
+        }
 
-            // Deliberately invalid object reference.
-            12 => (
-                graph
-                    .bind(root_target.clone(), GraphValue::Object(missing_id))
-                    .map(|_| 0),
-                oracle
-                    .bind(root_target, GraphValue::Object(missing_id))
-                    .map(|_| 0),
-            ),
-
-            // Garbage collection.
-            _ => (
-                graph.collect_garbage().map(|count| count as i64),
-                oracle.collect_garbage().map(|count| count as i64),
-            ),
-        };
-
-        assert_eq!(
-            actual,
-            expected,
-            "dynamic operation result mismatch; kind={}",
-            kind % 14
-        );
-
-        // Compare heap, roots, allocator, transaction depth,
-        // before-image targets, and allocation journals.
         oracle.assert_matches(graph);
     }
 
@@ -2554,7 +2554,6 @@ mod allocation_gc_oracle_tests {
     fn dynamic_object_identity_traces_match_snapshot_oracle() {
         const SEED_COUNT: u64 = 64;
         const STEPS_PER_SEED: usize = 128;
-
         let mut executed_steps = 0usize;
 
         for seed in 1..=SEED_COUNT {
@@ -2572,14 +2571,9 @@ mod allocation_gc_oracle_tests {
 
                 assert!(
                     result.is_ok(),
-                    "dynamic graph counterexample: seed={}, position={}, \
-                     operation={}, trace={:?}",
-                    seed,
-                    position,
-                    kind,
-                    trace
+                    "dynamic graph counterexample: seed={seed}, position={position}, \
+                     operation={kind}, trace={trace:?}"
                 );
-
                 executed_steps += 1;
             }
         }
@@ -2591,20 +2585,15 @@ mod allocation_gc_oracle_tests {
     fn gc_does_not_reuse_reclaimed_object_ids() {
         let (graph, mut oracle) = pair();
 
-        let reclaimed = graph.create_record().unwrap();
-        assert_eq!(reclaimed, oracle.create_record().unwrap());
-        assert_eq!(reclaimed, 1);
-
+        let reclaimed = model_create_record(&graph, &mut oracle).unwrap();
         assert_eq!(graph.collect_garbage(), oracle.collect_garbage());
         oracle.assert_matches(&graph);
-
         assert_eq!(graph.contains_object(reclaimed), Ok(false));
 
-        let next = graph.create_record().unwrap();
-        assert_eq!(next, oracle.create_record().unwrap());
-        assert_eq!(next, 2);
+        let next = model_create_record(&graph, &mut oracle).unwrap();
         assert_ne!(next, reclaimed);
-
+        assert!(oracle.allocated_ids.contains(&reclaimed));
+        assert!(oracle.allocated_ids.contains(&next));
         oracle.assert_matches(&graph);
     }
 
@@ -2617,14 +2606,12 @@ mod allocation_gc_oracle_tests {
         graph.begin().unwrap();
         oracle.begin();
 
-        let parent_object = graph.create_record().unwrap();
-        assert_eq!(parent_object, oracle.create_record().unwrap());
+        let parent_object = model_create_record(&graph, &mut oracle).unwrap();
 
         graph.begin().unwrap();
         oracle.begin();
 
-        let child_object = graph.create_record().unwrap();
-        assert_eq!(child_object, oracle.create_record().unwrap());
+        let child_object = model_create_record(&graph, &mut oracle).unwrap();
 
         graph
             .bind(root(), GraphValue::Object(child_object))
@@ -2639,18 +2626,15 @@ mod allocation_gc_oracle_tests {
 
         let panic = catch_unwind(AssertUnwindSafe(|| graph.commit()));
         assert!(panic.is_err());
-
         assert_eq!(graph.depth(), 2);
+
         oracle.interrupt_commit_after_parent_install();
         oracle.assert_matches(&graph);
 
-        // Begin and commit a new transaction while the child remains.
         graph.begin().unwrap();
         oracle.begin();
 
-        let later_object = graph.create_record().unwrap();
-        assert_eq!(later_object, oracle.create_record().unwrap());
-
+        let later_object = model_create_record(&graph, &mut oracle).unwrap();
         let later_root = MutationTarget::Binding {
             storage_id: 1,
             name: "later".to_owned(),
@@ -2659,41 +2643,28 @@ mod allocation_gc_oracle_tests {
         graph
             .bind(later_root.clone(), GraphValue::Object(later_object))
             .unwrap();
-
         oracle
-            .bind(later_root, GraphValue::Object(later_object))
+            .bind(later_root.clone(), GraphValue::Object(later_object))
             .unwrap();
 
-        assert_eq!(graph.commit(), oracle.commit());
+        assert_eq!(model_commit(&graph, &mut oracle), Ok(()));
         oracle.assert_matches(&graph);
 
-        // Retry the originally interrupted child commit.
-        assert_eq!(graph.commit(), oracle.commit());
+        assert_eq!(model_commit(&graph, &mut oracle), Ok(()));
         oracle.assert_matches(&graph);
 
-        // Parent rollback removes all allocations and both roots.
-        assert_eq!(graph.rollback(), oracle.rollback());
+        model_rollback(&graph, &mut oracle).unwrap();
         oracle.assert_matches(&graph);
 
         assert_eq!(graph.depth(), 0);
         assert_eq!(graph.object_count(), 0);
         assert_eq!(graph.read_binding(&root()).unwrap(), None);
+        assert_eq!(graph.read_binding(&later_root).unwrap(), None);
 
-        assert_eq!(
-            graph
-                .read_binding(&MutationTarget::Binding {
-                    storage_id: 1,
-                    name: "later".to_owned(),
-                })
-                .unwrap(),
-            None
-        );
-
-        // IDs remain consumed after rollback.
-        let next = graph.create_record().unwrap();
-        assert_eq!(next, oracle.create_record().unwrap());
-        assert_eq!(next, 4);
-
+        let next = model_create_record(&graph, &mut oracle).unwrap();
+        assert_ne!(next, parent_object);
+        assert_ne!(next, child_object);
+        assert_ne!(next, later_object);
         oracle.assert_matches(&graph);
     }
 }

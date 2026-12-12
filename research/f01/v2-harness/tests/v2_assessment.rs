@@ -1,4 +1,6 @@
-use f01_v2_harness::graph::{GraphAuthority, GraphError, GraphValue};
+#[cfg(feature = "test-hooks")]
+use f01_v2_harness::graph::GraphError;
+use f01_v2_harness::graph::{GraphAuthority, GraphValue};
 use f01_v2_harness::{MutationTarget, RecoveryAuthority, RecoveryError};
 use std::time::{Duration, Instant};
 
@@ -289,6 +291,7 @@ fn assessment_graph_reachability_chain_and_collection() {
     }
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn assessment_graph_retry_after_failure_preserves_allocation_until_complete() {
     let graph = GraphAuthority::new();

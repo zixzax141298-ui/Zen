@@ -110,9 +110,12 @@ These principles describe the harness models only.
 - `depth` and `object_count` are metadata queries. They do not expose
   graph values; `object_count` can verify that provisional allocations
   remain present while rollback is pending.
-- `rollback_with_failure_after` is a public deterministic failure-injection
-  method in this prototype. Acceptance tests use it, but it is not
-  restricted to test builds or intended as a production recovery policy.
+- `rollback_with_failure_after` and `GraphError::InjectedFailure` are
+  available only with the opt-in `test-hooks` Cargo feature. They are absent
+  from normal builds and are not part of the default public API.
+- Integration tests that exercise deterministic rollback failure are gated
+  by `test-hooks`; run the full acceptance suite with
+  `cargo test --manifest-path research/f01/v2-harness/Cargo.toml --features test-hooks`.
 - Objects allocated inside a transaction are recorded by that layer.
   Child commit transfers allocation ownership to the parent layer.
   Child rollback removes only child allocations after restoring that
@@ -285,38 +288,88 @@ The assessment suite contains 12 tests covering:
 - Recovery and graph timing assessments.
 - Commit merge baseline-versus-staged benchmark.
 
-### 6.5 Latest verified test results
+### 6.5 Cross-authority identity suite
 
-Termux test output for the tested local worktree state:
+The cross-authority integration suite contains 2 tests:
+
+- Object IDs are unique across independently created GraphAuthority instances.
+- Foreign object references are rejected without partial mutation.
+
+These tests cover the tested in-process authority boundary. They do not
+establish cross-process identity, serialization safety, or capability
+security against arbitrary forged identifiers.
+
+### 6.6 Graph interleaving suite
+
+The graph interleaving integration suite contains 6 deterministic tests:
+
+- Aliases preserve object identity across unbind and rollback.
+- Nested commit preserves outer alias and field before-images.
+- Reachable cycles survive garbage collection; unreachable cycles are reclaimed.
+- Array, record, and reference mutations roll back consistently.
+- Independent authorities can interleave transactions without object-ID collision.
+- Garbage collection is rejected while a transaction is active.
+
+These tests cover the listed interleavings and scenarios. They do not
+establish exhaustive interleaving coverage or concurrent thread safety.
+
+### 6.7 Standalone graph state-machine suite
+
+The standalone graph state-machine integration suite contains 1 test:
+
+- Bounded graph operation sequences are compared against the snapshot
+  oracle.
+
+This suite complements the internal graph state-machine tests. Its passing
+result does not prove exhaustive state-space exploration.
+
+### 6.8 Latest verified test results
+
+Termux test output for the local worktree:
 
 - Branch: `research/f01-architecture-a-z`
-- Base HEAD: `e360d4b56ed3361f1f5b2e9bc09f578b09990bb2`
-- The harness source and this contract contained uncommitted
-  research changes when these tests were run. The base HEAD is
-  therefore not, by itself, a complete identifier of the tested
-  source tree. No commit was created for this test state.
+- Base HEAD: `2cb476eb0321f93fea7e27e9b7760ef7524503f6`
+- The tested worktree contained uncommitted research changes.
+- The tested source tree therefore includes changes not represented by
+  the base HEAD alone.
+- No commit or push is implied by these test results.
 
 | Test suite | Debug | Release |
 |---|---:|---:|
 | Internal unit tests | 30 passed | 30 passed |
 | Contract | 15 passed | 15 passed |
+| Cross-authority identity | 2 passed | 2 passed |
+| Graph interleaving | 6 passed | 6 passed |
+| Standalone graph state machine | 1 passed | 1 passed |
 | Object graph | 22 passed | 22 passed |
 | V2 assessment | 12 passed | 12 passed |
-| **Total** | **79 passed** | **79 passed** |
+| **Total (default)** | **83 passed** | **83 passed** |
+| **Total (`test-hooks`)** | **88 passed** | **88 passed** |
 
-The 79 tests were run once in Debug and once in Release.
-This represents 158 test executions across two build profiles,
-not 158 distinct tests.
+The default build runs 83 tests in Debug and 83 in Release. The opt-in `test-hooks` acceptance build runs all 88 tests in each profile: 176 full acceptance executions. Across both configurations and both profiles, the matrix contains 342 test executions.
 
 No failed or ignored tests were reported.
 
 Additional checks:
-- `cargo fmt --manifest-path "$HARNESS/Cargo.toml" -- --check`: currently fails because rustfmt reports formatting differences in `src/graph.rs`; no automatic formatting changes were applied.
+
+- `cargo fmt --manifest-path research/f01/v2-harness/Cargo.toml -- --check`:
+  passed.
 - `git diff --check`: passed.
 
-These results are evidence for the tested source revision and cases only.
-They are not proof of production correctness, complete semantic coverage,
-or runtime enforcement.
+Source fingerprint recorded when this contract was updated:
+
+`d54637ad51f85165dd143047d2d5084fb9d6e37f1f8406e83fd71d64d847e654`
+
+The fingerprint covers the harness Cargo.toml and all Rust source
+files under src/ and tests/. Its canonical calculation is SHA-256 over
+the files sorted by relative POSIX path. For each file, the byte sequence
+is: relative path, NUL byte, file contents, NUL byte. The fingerprint
+identifies this source set at documentation-update time; it is not a
+substitute for a test-run artifact captured at execution time.
+
+These results are evidence for the tested worktree and cases only. They
+are not proof of production correctness, exhaustive state-space coverage,
+cross-process recovery, or runtime enforcement.
 
 ## 7. Commit merge benchmark evidence
 
