@@ -1,28 +1,19 @@
-# PR-A Body — Language Foundation Contracts
+# PR-A Body — Language Foundation Contracts (Remediation)
 
 ## Summary
 
-This PR adds **documentation-only** language foundation contracts for Zen:
+Documentation-only language foundation contracts for Zen, remediated after ZENTY audit of PR #93.
 
-- Array contracts
-- Indexing
-- Bounds checking
-- String behavior
-- Data structures
-- Mutability and const semantics
-- Runtime errors
-- Resource limits
-- Acceptance test specification
-
-**No changes** under `src/**`, `tests/**`, dependencies, or production runtime.
+**No** `src/**`, `tests/**`, dependency, or production runtime changes.
 
 ## Files
 
 | Path | Purpose |
 |---|---|
-| `docs/engineering/contracts/RFC_LANGUAGE_FOUNDATION_CONTRACTS.md` | Contract RFC with ESTABLISHED / PROPOSED / OPEN DECISION markers |
-| `docs/engineering/contracts/ACCEPTANCE_TEST_INVENTORY.md` | 70 unique acceptance test IDs with traceability |
-| `docs/engineering/contracts/PR_A_BODY.md` | This PR description source |
+| `docs/engineering/contracts/RFC_LANGUAGE_FOUNDATION_CONTRACTS.md` | Contracts + full Open Decision analysis |
+| `docs/engineering/contracts/ACCEPTANCE_TEST_INVENTORY.md` | 70 tests with POSITIVE/NEGATIVE/BOUNDARY, exact inputs, expected results |
+| `docs/engineering/contracts/TRACEABILITY_MATRIX.md` | Contract → Decision → Test → Impl → Evidence |
+| `docs/engineering/contracts/PR_A_BODY.md` | This description |
 
 ## Base
 
@@ -30,54 +21,27 @@ This PR adds **documentation-only** language foundation contracts for Zen:
 - Target: `main`
 - Base SHA: `89c63a74a6346985bb20e54d33fefb735c719734`
 
-## Design discipline
+## Remediation highlights
 
-- Existing v0.1 behavior (strings, const, limits, errors) is recorded as **ESTABLISHED** from current `main` sources.
-- Arrays are **not** in v0.1; all array/index language features are **OPEN DECISION**.
-- No final decisions were invented for Owner-undecided items.
-- Opening this PR is **not** contract approval and **not** authorization to implement.
+1. Acceptance tests now self-contained (input + expected + error category).
+2. Each Open Decision has question, alternatives, tradeoffs, layer impacts, technical recommendation; **final decision remains OPEN**.
+3. Status vocabulary: ESTABLISHED / PROPOSED / OPEN DECISION / NOT_IMPLEMENTED / NOT_TESTED / OBSERVED (host).
+4. Python host details are OBSERVED only — not permanent Zen requirements.
+5. Dedup: array introduction gated solely by **OD-ARR-001**; OD-DS-001 is maps/objects only.
+6. Traceability matrix added.
 
-## Acceptance test counts
+## Counts
 
 | Metric | Count |
 |---|---:|
-| Total unique test IDs | 70 |
-| ESTABLISHED-REF (current language) | 34 |
-| BLOCKED on OPEN DECISION | 36 |
-
-## OPEN DECISIONS (high level)
-
-See RFC for full tables. Categories:
-
-- OD-ARR-001 … OD-ARR-010 (arrays)
-- OD-IDX-001 … OD-IDX-007 (indexing)
-- OD-BND-001 … OD-BND-004 (bounds)
-- OD-STR-001 … OD-STR-007 (string extensions)
-- OD-DS-001 … OD-DS-006 (composites)
-- OD-MUT-001 … OD-MUT-004 (composite mutability)
-- OD-ERR-001 … OD-ERR-005 (error taxonomy extensions)
-- OD-RES-001 … OD-RES-005 (composite resource limits)
-
-## Verification performed for this PR
-
-| Check | Result |
-|---|---|
-| Scope limited to docs under `docs/engineering/contracts/` | PASS (by construction) |
-| No `src/**` or `tests/**` edits | PASS |
-| Test IDs unique | PASS (70 unique AT-* IDs) |
-| OPEN DECISION items not silently decided | PASS |
-| Implementation PASS claims | None asserted |
-| `git diff --check` | NOT_TESTED in this agent environment for local git; files authored via GitHub API without tab/whitespace corruption intended |
-
-## PR-B dependency
-
-PR-B (`feat/language-foundation-implementation`) **must not** implement OPEN DECISIONS and **must not** treat this PR as approval.
-
-Until Owner closes required OPEN DECISIONS, PR-B is expected to remain **BLOCKED** for array/index/composite work.
+| Unique acceptance test IDs | 70 |
+| ESTABLISHED-surface specs | 34 |
+| BLOCKED feature specs | 36 |
+| Primary Open Decision IDs | 47 |
 
 ## Merge authorization
 
-**None.** Do not merge without explicit Owner instruction.
+**None.**
 
 ---
 
