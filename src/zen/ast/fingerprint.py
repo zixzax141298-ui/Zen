@@ -52,6 +52,9 @@ class ASTFingerprintError(ValueError):
 
 # This is a closed schema. Field order and tags are part of version 1.
 # Do not replace this mapping with generic dataclass introspection.
+# Grammar v0.2 Array nodes are intentionally NOT in this schema: fingerprinting
+# an Array program fails closed (ASTFingerprintError) until a new fingerprint
+# version is ratified (ZSS-02 / ZIIF-01 process).
 _NODE_SCHEMAS = {
     Program: (
         "Program",

@@ -17,8 +17,12 @@ from .nodes import (
     AssignExpr,
     BinaryExpr,
     BlockStmt,
+    ArrayLiteralExpr,
     CallExpr,
     Expression,
+    IndexAssignExpr,
+    IndexExpr,
+    TypeNode,
     ExpressionStmt,
     FunctionDecl,
     GroupingExpr,
@@ -171,6 +175,10 @@ _KNOWN_NODE_TYPES = (
     GroupingExpr,
     AssignExpr,
     CallExpr,
+    ArrayLiteralExpr,
+    IndexAssignExpr,
+    IndexExpr,
+    TypeNode,
 )
 
 
@@ -469,10 +477,58 @@ def _children_for_node(
             )
 
         one(
+            getattr(node, "type_annotation", None),
+            TypeNode,
+            "type_annotation",
+            optional=True,
+        )
+        one(
             getattr(node, "initializer", None),
             Expression,
             "initializer",
             optional=True,
+        )
+
+    elif node_type is TypeNode:
+        if type(getattr(node, "name", None)) is not str:
+            emit("AST_FIELD_INVALID", "type name must be a string", node)
+            complete = False
+        one(
+            getattr(node, "element", None),
+            TypeNode,
+            "element",
+            optional=True,
+        )
+
+    elif node_type is ArrayLiteralExpr:
+        many(
+            getattr(node, "elements", None),
+            Expression,
+            "elements",
+        )
+
+    elif node_type is IndexAssignExpr:
+        one(
+            getattr(node, "target", None),
+            IndexExpr,
+            "target",
+        )
+        one(
+            getattr(node, "value", None),
+            Expression,
+            "value",
+        )
+
+    elif node_type is IndexExpr:
+        one(
+            getattr(node, "target", None),
+            Expression,
+            "target",
+        )
+        one(
+            getattr(node, "index", None),
+            Expression,
+            "index",
         )
 
     elif node_type is IfStmt:

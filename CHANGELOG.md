@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased] — Array (Grammar v0.2, branch feat/zen-array-v1)
+
+### Added
+- Array types `Array<T>`, typed declarations `let x: Array<T> = ...`, array literals `[...]`, and index reads `a[i]`.
+- New AST nodes `TypeNode`, `ArrayLiteralExpr`, `IndexExpr`; `VarDecl.type_annotation` (optional, default None).
+- Semantic diagnostics ZSS-S020..S024 for statically known Array type errors.
+- Runtime element and assignment type checks; out-of-bounds index is an error.
+- Index write `a[i] = x` (value semantics, copy-on-write), built-ins `length`, `append`, `remove` (reserved names, ZSS-S025/S026).
+- Specification: `docs/engineering/ZSS-06_ARRAY_GRAMMAR_V0_2.md`. Tests: `tests/test_array_v02*.py`.
+
+### Not changed
+- Iteration and array equality are not implemented. Memory budget is deferred.
+- Grammar v0.1 text, `MAX_RUNTIME_STEPS` (50,000,000), Fuel Budget, C/LLVM backend (Array programs fail closed), ZIIF-01 fingerprint schema v1 (Array programs fail closed).
+
 ## [Unreleased] — NC-1 self-contained binary backend
 
 ### Added

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from zen.builtins import BUILTIN_NAMES
 from zen.ast.nodes import (
     AssignExpr,
     BinaryExpr,
@@ -73,6 +74,8 @@ def _lower_function(decl: FunctionDecl) -> IrFunction:
 
 def _lower_stmt(stmt: Statement) -> IrStmt:
     if isinstance(stmt, VarDecl):
+        if stmt.type_annotation is not None:
+            raise LowerError("typed (Array) declarations are not supported in NC-0")
         init = _lower_expr(stmt.initializer) if stmt.initializer is not None else None
         return IrVarDecl(name=stmt.name, initializer=init, is_const=stmt.is_const)
     if isinstance(stmt, ExpressionStmt):
@@ -121,6 +124,8 @@ def _lower_expr(expr: Expression) -> IrExpr:
     if isinstance(expr, LiteralExpr):
         return IrLiteral(value=expr.value)
     if isinstance(expr, IdentifierExpr):
+        if expr.name in BUILTIN_NAMES:
+            raise LowerError(f"built-in '{expr.name}' is not supported in NC-0")
         return IrName(name=expr.name)
     if isinstance(expr, UnaryExpr):
         return IrUnary(operator=expr.operator, operand=_lower_expr(expr.operand))
@@ -141,6 +146,8 @@ def _lower_expr(expr: Expression) -> IrExpr:
             raise LowerError(
                 "NC-0 only supports direct function calls (identifier callee)"
             )
+        if expr.callee.name in BUILTIN_NAMES:
+            raise LowerError(f"built-in '{expr.callee.name}' is not supported in NC-0")
         return IrCall(
             callee=expr.callee.name,
             arguments=tuple(_lower_expr(a) for a in expr.arguments),
