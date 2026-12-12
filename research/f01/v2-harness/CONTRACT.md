@@ -5,14 +5,18 @@
 This crate is an executable research harness for evaluating state
 recovery semantics. It is not a production runtime implementation.
 
-The harness contains two separate reference models:
+The harness contains three reference models:
 
 1. `RecoveryAuthority`: an integer-valued transaction and recovery model.
 2. `GraphAuthority`: an object-graph model with Arrays, Records, roots,
    references, and reachability-based reclamation.
+3. `UnifiedAuthority`: one transaction lifecycle and one before-image
+   journal over bindings and the object graph. It does not wrap the other
+   two authorities.
 
-The models are not unified. Passing tests in one model does not establish
-that the other model has identical APIs, invariants, or semantics.
+`RecoveryAuthority` and `GraphAuthority` remain separate. Passing tests in
+one of those models does not establish that the other has identical APIs,
+invariants, or semantics. `UnifiedAuthority` is specified in section 11.
 
 Production integration: **NOT ACTIVATED**.
 
@@ -133,7 +137,8 @@ These principles describe the harness models only.
   persistent allocation journal and does not provide crash recovery.
 - Graph rollback has no public callback equivalent to
   `RecoveryAuthority::rollback_with`.
-- The graph model and integer model are not integrated.
+- The graph model and integer model are not integrated with each other.
+  `UnifiedAuthority` is a separate third model; see section 11.
 - The model uses `Rc<RefCell<...>>` and is single-threaded.
 - No persistent object store, process-crash recovery, power-loss recovery,
   or durable recovery authority is implemented.
@@ -483,6 +488,8 @@ No overall architectural winner is established by this benchmark.
 The following remain open research requirements:
 
 1. Unify or formally relate the integer and graph recovery semantics.
+   The research harness now contains `UnifiedAuthority` (section 11).
+   That does not integrate F-01 into the ZEN interpreter or runtime.
 2. Decide whether selective recovery must also apply to object graphs.
 3. Expand transactional allocation tests to deeper nested transaction
    trees and additional failure boundaries.
@@ -546,3 +553,102 @@ the correctness of this harness.
   https://www.sqlite.org/atomiccommit.html
 
 References checked for this revision: 2026-12-11.
+
+## 11. UnifiedAuthority
+
+`UnifiedAuthority` is a research model in `src/unified.rs`. It is not a
+facade over `RecoveryAuthority` and `GraphAuthority`. Those two models are
+unchanged.
+
+### 11.1 Authority
+
+- Bindings, arrays, records, and allocations share one layer stack.
+- One before-image journal records the first value of each mutated target
+  in the current layer.
+- Repeated writes do not replace that before-image.
+- Child commit merges child before-images only when the parent does not
+  already have that target. Parent earliest images win.
+- Child commit transfers allocation ownership to the parent.
+- The merge is staged: the live parent layer is replaced only after the
+  candidate parent is complete.
+- A top-level commit discards the layer and keeps objects.
+- Rollback restores journal entries in reverse target order, then deletes
+  objects allocated by that layer.
+- Object IDs come from a `UnifiedAuthority` counter. They are monotonic
+  across unified instances and are not reused after rollback. This counter
+  is not the `GraphAuthority` counter.
+- Dropping `TransactionHandle` does not commit or roll back.
+- `depth`, `object_count`, and `journal_len` stay available during pending
+  rollback. Value reads and mutations do not.
+
+### 11.2 Selective recovery
+
+- `recover_selected` restores only current-layer targets that are present
+  in the journal.
+- Unknown targets are ignored. Repeated targets count once.
+- Absent bindings and absent record fields are represented by an empty
+  before-image and are removed on restore.
+- Removed record fields are restored from their before-image.
+- Objects allocated in the transaction stay allocated. Full rollback still
+  deletes them.
+- Journal entries are not consumed. A later full rollback can still restore
+  the transaction-start state, including after further writes.
+- This differs from `RecoveryAuthority::recover_selected`, which consumes
+  snapshots.
+- Every selected restore is validated before the live binding map and heap
+  are replaced. A validation error leaves both unchanged.
+- `remove_field` journals a field removal. Removing an absent field is
+  `MissingField` and does not write the journal.
+
+### 11.3 Failure and retry
+
+- With the `test-hooks` feature, `rollback_with_failure_after` returns
+  `InjectedFailure` after the requested number of successful restores.
+- Restored entries are removed. Unrestored entries stay.
+- The layer stays pending, so ordinary reads, writes, begin, commit,
+  allocation, selective recovery, and garbage collection are rejected.
+- Allocations are deleted only after the journal is empty.
+- A later `rollback` restores the remaining entries and then deletes
+  layer allocations.
+- This is in-process failure injection. It is not process-crash or
+  power-loss recovery.
+- Unified rollback has no public callback and no panic-injection matrix.
+
+### 11.4 Garbage collection
+
+- Collection is rejected while a transaction is active
+  (`TransactionActive`) and while rollback is pending
+  (`RollbackPending`).
+- Roots are bindings that hold object references.
+- Unreachable cycles are collected. Reachable cycles are kept.
+- Objects still owned by an open transaction are not collected, because
+  collection cannot run during that transaction.
+
+### 11.5 Independent snapshot oracle
+
+`tests/unified_snapshot_oracle.rs` contains a separate oracle.
+
+- It does not read `UnifiedAuthority` journal fields.
+- It does not call `GraphAuthority` rollback.
+- `begin` stores a full logical snapshot.
+- Full rollback replaces live state with that snapshot. Objects allocated
+  after the snapshot disappear.
+- Selective recovery copies one target from the layer snapshot, or from
+  the initial image of an object created inside the layer. It does not
+  drop that snapshot.
+- Nested commit keeps the parent snapshot and unions touched targets.
+  Creation images move to the parent only when the parent does not already
+  have that object.
+- Comparison remaps authority object IDs onto oracle IDs. Numeric IDs are
+  not required to match.
+- The failure/retry test compares the state after retry with one oracle
+  rollback. The oracle does not model the interrupted rollback itself.
+
+### 11.6 Limitations
+
+- In memory and single threaded.
+- No persistent journal, process-crash recovery, or power-loss recovery.
+- No multithreaded or distributed transactions.
+- Garbage collection during an active transaction is rejected rather than
+  defined as a snapshot-safe collector.
+- Production ZEN Core integration is not activated.
