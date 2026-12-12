@@ -1,10 +1,12 @@
-//! F-01 v2 acceptance-test oracle.
+//! F-01 v2 acceptance harness.
 //!
-//! This is a deliberately small reference model. It validates transaction
-//! semantics over stable mutation targets. It is not yet a production
-//! object-graph recovery engine.
+//! `RecoveryAuthority` is the integer transaction model.
+//! `graph::GraphAuthority` is the separate object-graph model.
+//! `unified::UnifiedAuthority` is one authority over both domains.
+//! The integer and graph models are left in place and are not wrapped.
 
 pub mod graph;
+pub mod unified;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

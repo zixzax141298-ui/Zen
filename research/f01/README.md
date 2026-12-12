@@ -20,12 +20,15 @@ Production integration: **NOT ACTIVATED**.
 - `python/`: Python reference implementations and parity experiments.
 - `python/history/`: preserved earlier reference implementation.
 - `evidence/`: recorded experiment output logs.
-- `v2-harness/`: separate executable acceptance harness containing
-  the integer `RecoveryAuthority` model and the object-graph
-  `GraphAuthority` model.
+- `v2-harness/`: acceptance harness containing `RecoveryAuthority`,
+  `GraphAuthority`, and `UnifiedAuthority`.
+- `readiness/`: production-integration review. Integration is not activated.
 
-The two v2 models are separate implementations. They are not yet a
-unified recovery runtime.
+`RecoveryAuthority` and `GraphAuthority` remain separate implementations.
+`UnifiedAuthority` is a third research model: one transaction lifecycle and
+one before-image journal for bindings and the object graph. It does not wrap
+the other two authorities, and it is not wired into the interpreter or the
+C backend.
 
 ## Historical prototype baseline
 
