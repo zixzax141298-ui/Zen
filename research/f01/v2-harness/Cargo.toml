@@ -1,0 +1,10 @@
+[package]
+name = "f01-v2-harness"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+
+[dependencies]
+
+[features]
+test-hooks = []
