@@ -29,6 +29,8 @@ postfix       := primary { "(" args ")" | "[" expression "]" }
 - Index read `a[i]`: `i` must be Integer; out-of-bounds and negative indexes are runtime errors (Owner confirmed).
 - Nested index evaluation (read and write): left-to-right. Each index expression is evaluated and bounds-checked before the next one is evaluated.
 - Failed program: `execute()` runs in a fresh interpreter, so a failed program has no effect outside its own run. The REPL wraps each input in a transaction: rollback on error, commit on success.
+- Nested index evaluation (read and write): left-to-right. Each index expression is evaluated and bounds-checked before the next one is evaluated.
+- Failed program: `execute()` runs in a fresh interpreter, so a failed program has no effect outside its own run. The REPL wraps each input in a transaction: rollback on error, commit on success.
 
 ## 3. Static and runtime checking
 
