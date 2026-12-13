@@ -51,6 +51,18 @@ from .scope import Scope, Symbol, SymbolKind
 
 
 class SemanticAnalyzer:
+    def _check_reserved_name(self, name: str, span) -> bool:
+        """Laporkan ZSS-S025 jika *name* termasuk built-in yang dilindungi."""
+        if name in BUILTIN_NAMES:
+            self._error(
+                ZSS_S025_RESERVED_NAME,
+                f"'{name}' adalah nama built-in array dan tidak boleh "
+                f"dipakai sebagai nama variabel atau fungsi.",
+                span,
+            )
+            return True
+        return False
+
     def __init__(self) -> None:
         self.diagnostics: list[SemanticDiagnostic] = []
         self._scope = Scope()
@@ -117,6 +129,12 @@ class SemanticAnalyzer:
         return True
 
     def _var_decl(self, node: VarDecl) -> None:
+        # --- audit-fix: tolak nama reserved (ZSS-S025) ---
+        if self._check_reserved_name(
+            getattr(node, 'name', ''),
+            getattr(node, 'span', None),
+        ):
+            return
         kind = SymbolKind.CONSTANT if node.is_const else SymbolKind.VARIABLE
         if self._reserved_name(node.name, node.span):
             if node.initializer is not None:
@@ -166,6 +184,12 @@ class SemanticAnalyzer:
             self._initialized.add(id(symbol))
 
     def _function_decl(self, node: FunctionDecl) -> None:
+        # --- audit-fix: tolak nama reserved (ZSS-S025) ---
+        if self._check_reserved_name(
+            getattr(node, 'name', ''),
+            getattr(node, 'span', None),
+        ):
+            return
         self._reserved_name(node.name, node.span)
         symbol = Symbol(
             name=node.name,
