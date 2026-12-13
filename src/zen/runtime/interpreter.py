@@ -236,6 +236,14 @@ def _checked_arithmetic(
     return _check_integer_size(result, line)
 
 
+class HomogeneousViolation(ZenRuntimeError):
+    """An Array element does not match the Array's element type.
+
+    Subclasses ZenRuntimeError so the user-facing message is preserved on every
+    construction path without a separate mapping step.
+    """
+
+
 class ArrayValue:
     """Homogeneous, dynamically checked Array (Grammar v0.2).
 
@@ -247,6 +255,9 @@ class ArrayValue:
     __slots__ = ("element_key", "items")
 
     def __init__(self, element_key: str, items: list[Any]) -> None:
+        for item in items:
+            if _runtime_key(item) != element_key:
+                raise HomogeneousViolation("Array elements must share one type")
         self.element_key = element_key
         self.items = items
 
