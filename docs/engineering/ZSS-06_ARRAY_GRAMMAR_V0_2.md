@@ -27,6 +27,8 @@ postfix       := primary { "(" args ")" | "[" expression "]" }
   annotated/inferred Array variable). Otherwise: ZSS-S020.
 - Assignment never changes an Array variable's type.
 - Index read `a[i]`: `i` must be Integer; out-of-bounds and negative indexes are runtime errors (Owner confirmed).
+- Nested index evaluation (read and write): left-to-right. Each index expression is evaluated and bounds-checked before the next one is evaluated.
+- Failed program: `execute()` runs in a fresh interpreter, so a failed program has no effect outside its own run. The REPL wraps each input in a transaction: rollback on error, commit on success.
 
 ## 3. Static and runtime checking
 
