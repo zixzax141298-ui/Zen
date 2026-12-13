@@ -671,3 +671,18 @@ Companion files:
 ---
 
 *Small steps. Clear purpose. Evidence before claims.*
+
+---
+
+## Status Penutupan Open Decision (PR #94)
+
+Keputusan berikut mengikuti jawaban Owner yang sudah tercatat pada implementasi Array v0.2 (PR #94).
+
+| OD | Status | Keputusan | Konsekuensi |
+|---|---|---|---|
+| OD-ARR-003 | CLOSED | Homogen. Semua elemen harus bertipe sama. | `ArrayValue` menolak elemen bertipe berbeda saat konstruksi (`HomogeneousViolation`, subkelas `ZenRuntimeError`). Literal heterogen ditolak. Rekomendasi awal RFC (heterogen) tidak diadopsi. |
+| OD-ARR-005 | CLOSED | Value semantics. Assignment dan parameter menyalin isi. | `append` dan `remove` mengembalikan array baru. Index write menggunakan copy-on-write dan hanya mengganti root. Alias tidak terpengaruh mutasi. |
+| OD-ARR-001, 002, 004, 006 – 010 | OPEN | Menunggu keputusan maintainer. | Tidak ada perubahan. |
+| OD-IDX-*, OD-BND-*, OD-MUT-*, OD-DS-*, OD-RES-* | OPEN | Menunggu keputusan maintainer. | Tidak ada perubahan. |
+
+Mutabilitas `const`: reassignment variabel `const` dan index write pada `const` ditolak oleh analyzer (`Cannot assign to constant`). Built-in `length`, `append`, `remove` dan nama yang sama tidak boleh dideklarasikan (`ZSS-S025`).
