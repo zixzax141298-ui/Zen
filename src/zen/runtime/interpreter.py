@@ -359,16 +359,20 @@ class Interpreter:
         self._check_not_constant(name, line)
         root = self.env.get(name)
 
-        indices = [self._evaluate(ix) for ix in chain]
+        # Left-to-right: each index is evaluated and checked before the next,
+        # matching read order (IndexExpr evaluates its target first).
+        indices: list[int] = []
         containers: list[ArrayValue] = []
         current: Any = root
-        for idx in indices:
+        for ix in chain:
             if not isinstance(current, ArrayValue):
                 raise ZenRuntimeError("Cannot index a non-array value", line)
+            idx = self._evaluate(ix)
             if type(idx) is not int:
                 raise ZenRuntimeError("Array index must be an Integer", line)
             if idx < 0 or idx >= len(current.items):
                 raise ZenRuntimeError("Array index out of bounds", line)
+            indices.append(idx)
             containers.append(current)
             current = current.items[idx]
 
