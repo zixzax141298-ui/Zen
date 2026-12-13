@@ -79,7 +79,7 @@ class IndexWriteTests(unittest.TestCase):
         interp.interpret(parse("let a = [1]"))
         with self.assertRaises(ZenRuntimeError):
             interp.interpret(parse("fn f() { return true }\na[0] = f()"))
-        self.assertEqual(interp.globals.values["a"].items, [1])
+        self.assertEqual(interp.globals.values["a"].items, (1,))
 
     def test_rollback_restores_array_after_write(self):
         interp = Interpreter()
@@ -87,7 +87,7 @@ class IndexWriteTests(unittest.TestCase):
         interp._mutation_journal.begin()
         interp.interpret(parse("a[0] = 9"))
         interp._mutation_journal.rollback()
-        self.assertEqual(interp.globals.values["a"].items, [1, 2])
+        self.assertEqual(interp.globals.values["a"].items, (1, 2))
 
 
 class BuiltinTests(unittest.TestCase):

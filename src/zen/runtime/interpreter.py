@@ -244,22 +244,31 @@ class HomogeneousViolation(ZenRuntimeError):
     """
 
 
+@dataclass(frozen=True, slots=True, eq=False, init=False)
 class ArrayValue:
-    """Homogeneous, dynamically checked Array (Grammar v0.2).
+    """Immutable homogeneous Array value (Grammar v0.2).
 
     ``element_key`` is the canonical element type text (e.g. ``Integer`` or
-    ``Array<Integer>``). Every item is checked against it on construction.
-    Mutation is not supported in v0.2 (append/remove are undecided: D-6).
+    ``Array<Integer>``). Construction snapshots the supplied iterable into a
+    tuple and validates every element. Array operations create replacement
+    values; neither the stored elements nor the attributes are mutable through
+    ordinary Python attribute access.
     """
 
-    __slots__ = ("element_key", "items")
+    element_key: str
+    items: tuple[Any, ...]
 
-    def __init__(self, element_key: str, items: list[Any]) -> None:
-        for item in items:
+    def __init__(
+        self,
+        element_key: str,
+        items: list[Any] | tuple[Any, ...],
+    ) -> None:
+        immutable_items = tuple(items)
+        for item in immutable_items:
             if _runtime_key(item) != element_key:
                 raise HomogeneousViolation("Array elements must share one type")
-        self.element_key = element_key
-        self.items = items
+        object.__setattr__(self, "element_key", element_key)
+        object.__setattr__(self, "items", immutable_items)
 
     @property
     def key(self) -> str:

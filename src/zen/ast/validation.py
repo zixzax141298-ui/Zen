@@ -23,6 +23,7 @@ from .nodes import (
     IndexAssignExpr,
     IndexExpr,
     TypeNode,
+    TYPE_PRIMITIVE_NAMES,
     ExpressionStmt,
     FunctionDecl,
     GroupingExpr,
@@ -468,6 +469,7 @@ def _children_for_node(
                 "variable name must be a string",
                 node,
             )
+            complete = False
 
         if type(getattr(node, "is_const", None)) is not bool:
             emit(
@@ -475,26 +477,74 @@ def _children_for_node(
                 "is_const must be a boolean",
                 node,
             )
+            complete = False
+
+        annotation = getattr(node, "type_annotation", None)
+        initializer = getattr(node, "initializer", None)
 
         one(
-            getattr(node, "type_annotation", None),
+            annotation,
             TypeNode,
             "type_annotation",
             optional=True,
         )
+
+        if isinstance(annotation, TypeNode) and annotation.name != "Array":
+            emit(
+                "AST_VAR_TYPE_ANNOTATION_INVALID",
+                "typed variable annotations must use Array<T>",
+                node,
+            )
+            complete = False
+
+        if annotation is not None and initializer is None:
+            emit(
+                "AST_TYPED_VAR_INITIALIZER_MISSING",
+                "typed variable declaration requires an initializer",
+                node,
+            )
+            complete = False
+
         one(
-            getattr(node, "initializer", None),
+            initializer,
             Expression,
             "initializer",
             optional=True,
         )
 
     elif node_type is TypeNode:
-        if type(getattr(node, "name", None)) is not str:
+        name = getattr(node, "name", None)
+        element = getattr(node, "element", None)
+
+        if type(name) is not str:
             emit("AST_FIELD_INVALID", "type name must be a string", node)
             complete = False
+        elif name == "Array":
+            if element is None:
+                emit(
+                    "AST_ARRAY_ELEMENT_TYPE_MISSING",
+                    "Array type requires an element type",
+                    node,
+                )
+                complete = False
+        elif name in TYPE_PRIMITIVE_NAMES:
+            if element is not None:
+                emit(
+                    "AST_PRIMITIVE_TYPE_HAS_ELEMENT",
+                    "primitive type cannot have an element type",
+                    node,
+                )
+                complete = False
+        else:
+            emit(
+                "AST_TYPE_NAME_INVALID",
+                "type name is not a supported primitive or Array",
+                node,
+            )
+            complete = False
+
         one(
-            getattr(node, "element", None),
+            element,
             TypeNode,
             "element",
             optional=True,

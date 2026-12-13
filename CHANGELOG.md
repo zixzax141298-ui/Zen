@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] — Array (Grammar v0.2, branch feat/zen-array-v1)
+## [Unreleased] — Array (Grammar v0.2)
 
 ### Added
 - Array types `Array<T>`, typed declarations `let x: Array<T> = ...`, array literals `[...]`, and index reads `a[i]`.

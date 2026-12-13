@@ -1,6 +1,6 @@
 # ZSS-06 — Array Grammar Version 0.2 (implementation contract)
 
-Status: IMPLEMENTED ON BRANCH `feat/zen-array-v1` (not merged, not released).
+Status: IMPLEMENTED ON DEVELOPMENT BRANCH (not merged, not released).
 Authority: Owner-authorized engineering mandate ("ZEN ARRAY ENGINEERING").
 Grammar v0.1 (`docs/03-language-specification.md`) is NOT modified. This document
 is a new Grammar Version per ZSS-02 §9.

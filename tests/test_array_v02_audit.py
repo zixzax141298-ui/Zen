@@ -47,7 +47,7 @@ class IndexBoundsTests(unittest.TestCase):
         with self.assertRaises(ZenRuntimeError):
             interp.interpret(parse("n = a[5]"))
         self.assertEqual(interp.globals.values["n"], 0)
-        self.assertEqual(interp.globals.values["a"].items, [1])
+        self.assertEqual(interp.globals.values["a"].items, (1,))
 
 
 class DynamicIndexTypeTests(unittest.TestCase):
@@ -92,7 +92,7 @@ class RollbackTests(unittest.TestCase):
         interp._mutation_journal.begin()
         interp.interpret(parse("a = [2, 3]\nlet b = [true]\na = []\nn = 9"))
         interp._mutation_journal.rollback()
-        self.assertEqual(interp.globals.values["a"].items, [1])
+        self.assertEqual(interp.globals.values["a"].items, (1,))
         self.assertEqual(interp.globals.values["a"].element_key, "Integer")
         self.assertEqual(interp.globals.values["n"], 7)
         self.assertNotIn("b", interp.globals.values)
@@ -105,7 +105,7 @@ class RollbackTests(unittest.TestCase):
         with self.assertRaises(ZenRuntimeError):
             interp.interpret(parse("a = [4]\nlet q = a[9]"))
         interp._mutation_journal.rollback()
-        self.assertEqual(interp.globals.values["a"].items, [1])
+        self.assertEqual(interp.globals.values["a"].items, (1,))
 
     # AUD-M-03: a rejected typed assignment never mutates the variable (no partial write).
     def test_rejected_assignment_leaves_variable_unchanged(self):
@@ -113,7 +113,7 @@ class RollbackTests(unittest.TestCase):
         interp.interpret(parse("let a = [1]"))
         with self.assertRaises(ZenRuntimeError):
             interp.interpret(parse("fn f() { return [true] }\na = f()"))
-        self.assertEqual(interp.globals.values["a"].items, [1])
+        self.assertEqual(interp.globals.values["a"].items, (1,))
 
 
 class NewlineSeparationTests(unittest.TestCase):

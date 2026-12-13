@@ -236,7 +236,41 @@ def test_nested_array_type_key():
 def test_empty_array_allowed():
     assert _INT_KEY is not None
     arr = ArrayValue(_INT_KEY, [])
-    assert list(arr.items) == []
+    assert arr.items == ()
+
+
+@pytestmark_array
+def test_array_snapshots_mutable_input():
+    assert _INT_KEY is not None
+    source = [1, 2]
+    arr = ArrayValue(_INT_KEY, source)
+
+    source.append(3)
+
+    assert arr.items == (1, 2)
+
+
+@pytestmark_array
+def test_array_items_are_immutable():
+    assert _INT_KEY is not None
+    arr = ArrayValue(_INT_KEY, [1, 2])
+
+    assert isinstance(arr.items, tuple)
+    with pytest.raises(AttributeError):
+        arr.items.append(3)
+    with pytest.raises(TypeError):
+        arr.items[0] = 9
+
+
+@pytestmark_array
+def test_array_attributes_are_read_only():
+    assert _INT_KEY is not None
+    arr = ArrayValue(_INT_KEY, [1])
+
+    with pytest.raises((AttributeError, TypeError)):
+        arr.items = (1, 2)
+    with pytest.raises((AttributeError, TypeError)):
+        arr.element_key = "String"
 
 
 # ============================================================
@@ -275,36 +309,14 @@ def test_empty_array_without_context_rejected(run_program):
 
 
 def test_empty_array_with_type_context(run_program):
-    """[] dengan anotasi tipe harus diterima — skip jika parser belum support."""
-    candidates = [
-        "let a: Array<int> = []",
-        "let a: array<int> = []",
-        "let a: Array[Int] = []",
-        "let a: [int] = []",
-        "const a: Array<int> = []",
-        "var a: Array<int> = []",
-    ]
-    for src in candidates:
-        result = run_program(src)
-        if result.error is None:
-            return  # ada satu sintaks yang berhasil
-
-    # Tidak ada yang berhasil — mungkin parser belum support anotasi di branch ini.
-    # Cek dulu apakah parse dasar jalan (bukan parser rusak total).
-    basic = run_program("let x = 1")
-    if basic.error is not None:
-        pytest.skip(f"Parser rusak total: {basic.error}")
-    pytest.skip(
-        "Parser di branch ini belum mendukung anotasi tipe untuk array kosong. "
-        "Perilaku [] tanpa konteks sudah diverifikasi lewat "
-        "test_empty_array_without_context_rejected."
+    result = run_program("let a: Array<Integer> = []")
+    assert result.error is None, (
+        f"Array<Integer> dengan literal kosong harus valid: {result.error}"
     )
-
 
 def test_negative_index_nested(run_program):
     result = run_program("let a = [[1, 2]]\nlet x = a[0][-1]")
-    if result.error is not None and not isinstance(result.error, Exception):
-        pytest.fail("Exception bukan turunan Exception")
-    # Skip jika parser belum support literal nested array
-    if isinstance(result.error, Exception) and "parse" in str(result.error).lower():
-        pytest.skip(f"Parser belum dukung nested array: {result.error}")
+    assert result.error is not None, "negative index harus ditolak"
+    assert "out of bounds" in str(result.error).lower(), (
+        f"pesan error tidak sesuai: {result.error}"
+    )
