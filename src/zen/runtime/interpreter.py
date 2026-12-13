@@ -332,6 +332,8 @@ class Interpreter:
         self._mutation_journal = MutationJournal()
         self.globals = Environment(journal=self._mutation_journal)
         self.env = self.globals
+        self._runtime_steps = 0
+        self._call_depth = 0
         for name in BUILTIN_ARITY:
             self.globals.define(name, BuiltinFunction(name), is_const=True)
 
@@ -406,8 +408,6 @@ class Interpreter:
         if index < 0 or index >= len(arr.items):
             raise ZenRuntimeError("Array index out of bounds", line)
         return ArrayValue(arr.element_key, arr.items[:index] + arr.items[index + 1:])
-        self._runtime_steps = 0
-        self._call_depth = 0
 
     def begin_transaction(self) -> None:
         self._mutation_journal.begin()
