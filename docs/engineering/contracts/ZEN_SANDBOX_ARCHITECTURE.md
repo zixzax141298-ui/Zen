@@ -199,35 +199,183 @@ Detailed transition rules belong in the Execution Contract and Failure Recovery 
 
 ## 7. Admission, idempotency, and durable dispatch
 
-Admission must avoid partial reservation and ambiguous dispatch.
+Admission must avoid partial reservation, duplicate execution, and
+ambiguous dispatch. The following rules apply to every create-execution
+operation.
 
-Where PostgreSQL or an equivalent transactional database is used, one admission transaction must atomically persist:
+### 7.1 Idempotency identity and request equivalence
 
-- The idempotency record and request identity.
-- The execution record.
+Every create-execution request must carry an idempotency key.
+
+The idempotency scope is the tuple:
+
+- Tenant ID.
+- Project ID.
+- Operation identity, including the API operation or endpoint version.
+
+The key is unique within that scope. It is not globally unique and is
+not scoped only to an API key. Authentication and authorization must
+still be evaluated for every request and retry.
+
+The service must validate caller-controlled inputs before
+evaluating request identity. It must derive the idempotency scope and
+key, then look up the durable idempotency record before selecting a
+canonicalization version.
+
+If a durable record exists, the service must canonicalize the validated
+inputs using the exact canonicalization version stored in that original
+record. It must evaluate the retry against that record and must never
+compare hashes produced by different canonicalization versions.
+
+If no durable record exists, the service must use the currently
+designated canonicalization version. It must persist the canonical
+request hash and version with the new idempotency record.
+
+If another request wins the same idempotency key during concurrent
+admission, the losing request must roll back its admission transaction,
+load the winner's durable record, and evaluate its request using the
+winner's recorded canonicalization version. It must not compare hashes
+produced by different versions.
+
+Every canonicalization version required by a retained idempotency
+record must remain available for the record's entire retention period.
+If the required version is unavailable, the retry must fail explicitly
+without creating a new admission, execution, attempt, or reservation.
+
+The following behavior is mandatory:
+
+- Same scope, same key, and same canonical request: return or identify
+  the original admission result and execution. Do not create another
+  execution or reservation.
+- Same scope and same key but a different canonical request: reject
+  with an idempotency conflict. Do not mutate or replace the original
+  record.
+- Concurrent requests using the same scope and key: serialize or
+  arbitrate through a durable uniqueness/CAS mechanism so at most one
+  request creates the admission result.
+- A retry after an ambiguous client response must resolve the durable
+  idempotency record. It must not assume that a lost response means
+  the original transaction failed.
+
+A successful retry must refer to the original execution identity,
+attempt identity, and effective policy digest. It must not silently
+create a new attempt or re-resolve the original request under a newer
+policy. A new workload request requires a new idempotency key.
+
+Idempotency records must remain durable for a documented retention
+period. The exact retention period, key format, and maximum key length
+are open decisions and must be finalized before public API release.
+The service must not silently treat an expired or unavailable record
+as proof that no prior execution exists.
+
+### 7.2 Atomic admission transaction
+
+Where PostgreSQL or an equivalent transactional database is used,
+one admission transaction must atomically persist:
+
+- The idempotency record, scope, canonical request hash, and
+  canonicalization version.
+- The execution record and its stable execution identity.
 - Tenant and project association.
-- Quota and capacity reservation.
+- Quota reservation and any capacity reservation recorded in the
+  same internal ledger, including stable reservation operation identity.
+- Durable intent and stable operation identity for any external capacity
+  reservation or resource allocation. The external effect is not part of
+  the database transaction unless the provider explicitly participates
+  in that same transactional boundary.
 - The effective policy reference or immutable policy digest.
-- The transactional outbox event.
+- The transactional outbox event, with a stable event identity.
 
-The transaction must either commit all required admission records or commit none of them.
+The transaction must either commit all required admission records or
+commit none of them. Uniqueness constraints or an equivalent
+serialization mechanism must arbitrate concurrent use of the same
+idempotency scope and key.
 
-Dispatch occurs after the transaction commits. The dispatcher may deliver events more than once.
+Atomicity applies only to records committed within this same durable
+transactional boundary. This includes internal quota and capacity-ledger
+entries, but does not imply that an external node, provider, VM, network,
+disk, or other resource has been allocated.
 
-The system must not claim exactly-once delivery or exactly-once execution.
+External capacity reservation and resource allocation must occur through
+durable, idempotent operations with stable operation identities and
+explicit state transitions. Their outcomes must be reconciled against
+independent observations. Compensation, when required, is a separate
+durable operation and must not be inferred from database rollback.
 
-Instead, it must use:
+A transaction failure before commit must not leave a partial admission,
+reservation, or dispatch intent. If the database connection is lost
+while the commit result is unknown, the service must resolve the result
+using the idempotency scope and key before attempting any new admission.
+
+### 7.3 Durable dispatch and duplicate delivery
+
+Dispatch occurs only after the admission transaction commits. The
+dispatcher must read committed outbox events and may deliver them more
+than once.
+
+The system must not claim exactly-once delivery or exactly-once
+execution. It must instead provide:
 
 - At-least-once dispatch.
-- Stable operation identities.
-- Idempotent processing.
+- Stable event and operation identities across redelivery.
+- Durable deduplication at each receiving boundary.
+- Idempotent processing of repeated operations.
 - Attempt identity and fencing.
-- Durable state transitions.
-- Reconciliation of uncertain outcomes.
+- Durable state transitions and reconciliation of uncertain outcomes.
 
-Node-side operations must reject duplicate operations that have already been applied or superseded, while preserving enough evidence to explain the result.
+A receiver must durably recognize an event or operation already
+applied, in progress, rejected, or superseded. Repeated delivery must
+return or expose the recorded result; it must not create a second
+active workload or repeat a non-idempotent side effect.
 
-Quota reservation and release must use idempotent ledger events.
+A new execution attempt is not an implicit consequence of redelivery.
+Any new attempt must be explicitly authorized, durably recorded, and
+bound to the applicable fencing generation.
+
+### 7.4 Reservation and usage ledger
+
+Quota reservation, internal capacity-ledger reservation, external
+capacity reservation, resource allocation, release, usage measurement,
+and settlement are distinct facts and operations.
+
+Internal quota and capacity-ledger changes may participate in the
+admission database transaction when they share its transactional
+boundary. An external capacity reservation or resource allocation is
+not atomically committed by that database transaction unless the
+external provider explicitly supports the same transaction.
+
+Every reservation, allocation, and release operation must use a stable
+operation identity and have a durable outcome. Repeated operations with
+the same identity must return or recognize the original result without
+applying the effect twice. A release must reference the exact reservation
+or resource it releases.
+
+External operations require explicit state transitions and reconciliation
+against independent host or provider observations. Compensation is a
+separate idempotent operation. Reservation is not proof of allocation or
+actual resource consumption. Dispatch redelivery is not a new usage
+event. Usage measurement and settlement require their own attributable
+evidence and idempotent ledger identities.
+
+### 7.5 Crash and recovery guarantees
+
+- Crash before admission transaction commit: no admission records,
+  reservation, or outbox event from that transaction may be visible
+  as committed.
+- Crash after commit but before dispatch: the committed outbox event
+  remains eligible for dispatch after recovery.
+- Crash after dispatch but before acknowledgement: redelivery is
+  allowed and must be deduplicated by the receiving boundary.
+- Client response lost after commit: retry resolves the original
+  idempotency record and returns the original admission result.
+- Uncertain node-side outcome: reconcile using durable operation
+  identity, attempt identity, fencing, and observed state. Do not
+  infer that an operation failed merely because its acknowledgement
+  was lost.
+
+The system must preserve sufficient evidence to explain whether an
+admission, reservation, dispatch, or node operation committed and
+whether a repeated request reused the original result.
 
 ## 8. Authority leases and fencing
 
@@ -265,6 +413,187 @@ If the old owner is unreachable and termination cannot be confirmed, the resourc
 
 A database generation update alone is insufficient if an isolated old node can continue operating without learning the new generation.
 
+### 8.3 Normative fencing authority protocol
+
+The following rules are mandatory for every execution attempt. A database
+lease record, heartbeat, or Control Plane assertion alone is not proof that
+a previous host has stopped executing.
+
+### Authority issuance
+
+The authoritative generation for an execution must increase monotonically.
+Generation allocation and ownership transition must be serialized by a
+strongly consistent authority store using an atomic transaction or
+compare-and-swap operation.
+
+At most one generation may be current for an execution. A generation must
+never be reused, decremented, or inferred from a wall-clock timestamp.
+
+An authority lease must be authenticated and integrity-protected. It must
+bind at least:
+
+- Execution ID and attempt ID.
+- Tenant and project identity.
+- Authorized node identity.
+- Fencing generation.
+- Effective policy digest.
+- Lease ID and permitted operation set.
+- Issuance identity and bounded expiry.
+- Lease schema/version.
+
+A lease must not grant operations outside its explicit scope. A new attempt
+must not inherit authority from an earlier attempt.
+
+### Host-side validation
+
+Before every privileged host operation, the Execution Supervisor must
+validate the authenticated lease, node identity, execution and attempt
+identity, policy digest, permitted operation, generation, and local lease
+validity.
+
+The host must durably retain the highest generation it has accepted for
+the relevant execution. Lower generations must be rejected. Duplicate
+operation IDs must be handled idempotently and must not repeat a completed
+side effect.
+
+A host-local generation record does not, by itself, reveal a newer
+generation issued while that host is partitioned. Therefore it must not be
+treated as sufficient protection against a disconnected stale owner.
+
+### Lease time and reboot
+
+Lease validity after receipt must be bounded using a local monotonic clock.
+The implementation must define a maximum lease duration, renewal protocol,
+clock-drift safety margin, and maximum authority interval without renewal.
+
+Wall-clock rollback must not extend a lease. A reboot, loss of monotonic
+clock continuity, or uncertainty about the lease deadline invalidates the
+old local lease. The host must not restore privileged authority from a
+persisted wall-clock expiry alone.
+
+Renewal must prove that the lease generation remains current.
+Failure to renew a workload lease before its locally enforced deadline
+must stop acceptance of new workload operations and trigger safe
+termination of the execution boundary. Failure to renew a host-control
+lease must stop acceptance of external privileged host-control operations
+when its locally enforced deadline is reached. These lease lifecycles are
+independent. The non-delegable local safety mechanism may still initiate
+bounded termination under the applicable safety policy, but must not
+claim cleanup or resource release without independent evidence.
+
+### Reassignment and external fencing
+
+A Control Plane generation increment does not prove that an isolated old
+host received the update or stopped running the workload.
+
+Reassignment is permitted only after the previous execution boundary has
+been independently confirmed stopped, or after an effective external
+fencing mechanism has prevented the old owner from continuing to use the
+relevant execution resources.
+
+Where a bounded lease expires but independent stop evidence is unavailable,
+the system must retain the execution and affected resources in an uncertain
+or QUARANTINED state. It must not start a replacement owner merely because
+the database lease expired.
+
+If the backend supports fencing at a downstream resource boundary, such as
+storage or network ownership, that boundary must validate the fencing
+generation as well. Unsupported downstream fencing must be recorded as a
+limitation, not assumed.
+
+### Failure behavior
+
+If authority cannot be authenticated, scoped, validated, or proven current,
+the host must fail closed. It must reject the requested privileged operation,
+preserve audit evidence, and follow the bounded termination and quarantine
+rules. It must not silently extend authority or downgrade to heartbeat-only
+ownership.
+
+These rules define the contract; they do not claim that any implementation
+or host currently satisfies it.
+
+### 8.4 Separate workload and host-control authority
+
+Workload authority and host-control authority are separate authority
+domains. They must use distinct lease identities, permitted-operation
+sets, issuance decisions, renewal decisions, expiry enforcement, and
+revocation state. A workload lease must never implicitly grant
+host-control operations, and a host-control lease must never grant
+workload execution authority.
+
+A host-control lease is a narrowly scoped, authenticated, and
+integrity-protected authority grant. It must bind at least:
+
+- Execution ID and attempt ID.
+- Tenant and project identity.
+- Exact authorized node and host identity.
+- The current fencing generation for that execution attempt.
+- Effective policy digest and host-control policy version.
+- Host-control lease ID, issuer identity, schema/version, and expiry.
+- Exact resource identities and ownership scope.
+- An explicit allowlist of permitted host-control operations.
+
+The host-control allowlist is limited to operations necessary to:
+contain or isolate the existing execution boundary; terminate that
+boundary and its descendants; collect termination and host-side
+evidence; inspect resources belonging to that exact execution attempt;
+and release those specifically owned resources after the required
+termination and ownership checks.
+
+A host-control lease must explicitly deny workload creation, workload
+start, restart, resume, fork, guest-code execution, creation of a new
+execution attempt, ownership transfer, policy expansion, and allocation
+of new workload resources. Cleanup must not be used as a path to acquire
+broader host privileges or resources.
+
+Host-control issuance must be an explicit authority decision. It must
+bind to the same execution attempt and current fencing generation as
+the workload being contained. A host-control lease must not be inherited
+by another attempt, node, tenant, project, or execution.
+
+Workload lease expiry or revocation must reject further workload
+operations. It must not, by itself, revoke an otherwise valid
+host-control lease for the same execution attempt. This separation
+allows the Supervisor to contain, terminate, gather evidence, and clean
+up an execution after workload authority has been revoked.
+
+Host-control renewal is independent of workload renewal. A heartbeat,
+guest report, or workload lease renewal must not renew host-control
+authority. Renewal requires an authoritative decision confirming the
+same execution, attempt, node, current fencing generation, exact
+resource scope, and continuing cleanup need. Renewal must arrive before
+the locally enforced host-control deadline.
+
+If the authority store or revocation service is unavailable, the host
+must not issue or renew a host-control lease. An already issued lease
+remains valid only until its locally enforced monotonic deadline and
+only within its original scope. Wall-clock rollback, reboot, or loss of
+monotonic-clock continuity must not extend or restore that authority.
+
+The host must reject external privileged host-control operations after
+host-control expiry, revocation, invalidation, or scope uncertainty.
+This does not disable the host's non-delegable local safety mechanism
+for denying new workload activity and initiating bounded termination
+when required by local safety policy. That mechanism must not create,
+start, resume, transfer, or allocate workloads, and must not claim
+resource release without independent release evidence.
+
+If host-control authority expires or becomes uncertain before cleanup
+is verified, cleanup remains pending and affected resources remain
+UNKNOWN or QUARANTINED. No authority transition or lease expiry alone
+proves termination, release, or safe reassignment.
+
+Every host-control operation must be authenticated, checked against
+the exact lease scope and current fencing rules, assigned a stable
+operation ID, idempotent across retries, and auditable. A stale owner
+must not use an old host-control lease after a generation or ownership
+transition. If a partition prevents the old host from learning of a
+new generation, bounded local expiry and the independent fencing
+requirements in this section remain mandatory.
+
+These requirements define separate authority contracts. They do not
+claim that any implementation currently enforces them.
+
 ## 9. Capability Registry and scheduling
 
 A backend is eligible only when the target host has valid capability evidence for every mandatory control required by the effective policy.
@@ -284,15 +613,60 @@ The Capability Registry must include, where applicable:
 - Relevant integrity metadata.
 - Test and verification references.
 
-A capability report must not remain valid indefinitely.
+A capability report must be a versioned, attributable record bound
+to the exact host and backend configuration that was observed. It must
+include, where applicable:
 
-The scheduler must reject expired, incomplete, contradictory, or unhealthy capability records for mandatory controls.
+- Stable report ID, schema version, and monotonic report sequence or
+  generation for the reporting node.
+- Verified node and host identity.
+- Host profile, kernel and operating system versions, backend identity,
+  backend version, and relevant enforcement configuration.
+- Collector identity, collection method, provenance, and integrity
+  protection.
+- Observation time, bounded validity period, and explicit expiry.
+- Health state, quarantine state, and any revocation or invalidation reason.
+- Supported controls, resource limits, verification references, and
+  known limitations.
 
-A signed report can establish report origin and integrity. It does not by itself prove that the reported host is secure or that a control works correctly.
+A capability report must not remain valid indefinitely. Its validity
+must be evaluated against a defined trusted time source and an explicit
+maximum age. Missing, uncertain, or contradictory time information
+must not extend validity.
 
-The scheduler must never silently downgrade to a weaker backend or omit a mandatory control.
+The scheduler must reject expired, revoked, incomplete, contradictory,
+unverifiable, or unhealthy capability records for mandatory controls.
+A signed report can establish report origin and integrity. It does not
+by itself prove that the reported host is secure or that a control works.
 
-If no eligible host exists, the execution must be rejected or remain in a documented non-running state. It must not start under an unapproved fallback.
+Capability eligibility must be checked at each of these boundaries:
+
+1. When the scheduler selects a node.
+2. Immediately before dispatch is authorized.
+3. By the host-side Execution Supervisor before the workload starts.
+
+The dispatch and start checks must confirm that the report still refers
+to the same verified node, host profile, backend configuration, and
+mandatory controls. A node change requires capability validation against
+the newly selected node; capability evidence must not be transferred
+from the previous node.
+
+A material change to host identity, kernel, backend version,
+enforcement configuration, mandatory-control health, or quarantine
+state must invalidate or revoke the affected capability report until
+a fresh verification is completed. Revocation and invalidation must be
+observable by the scheduler and host-side enforcement boundary.
+
+If capability validity cannot be established at dispatch or start, the
+workload must not start. The system must reject, defer, or safely
+reconcile the execution without silently downgrading a mandatory control.
+
+The scheduler must never silently downgrade to a weaker backend or
+omit a mandatory control.
+
+If no eligible host exists, the execution must be rejected or remain
+in a documented non-running state. It must not start under an unapproved
+fallback.
 
 ## 10. Runtime and isolation adapter contracts
 
@@ -357,9 +731,29 @@ Guest Agent operations must be:
 
 Filesystem operations must prevent path traversal, symlink escape, and time-of-check/time-of-use races.
 
-Implementations should use descriptor-relative path resolution and no-follow/beneath semantics, such as "openat2" with appropriate resolution restrictions where available, or an equivalent mechanism.
+Filesystem confinement is a mandatory host-enforced security control. Each
+workload must be confined to its explicitly authorized filesystem root and
+mount view. A workload must not access paths outside that boundary through
+relative traversal, absolute paths, symbolic links, magic links, or
+time-of-check/time-of-use races.
 
-Path validation based only on string prefix checks is insufficient.
+Path resolution must be anchored to a trusted root directory file descriptor.
+On Linux, implementations MUST use `openat2` with at least
+`RESOLVE_BENEATH`, `RESOLVE_NO_SYMLINKS`, and
+`RESOLVE_NO_MAGICLINKS`, together with appropriate descriptor and flag
+handling. `RESOLVE_NO_XDEV` is additionally required only when the effective
+policy prohibits crossing mount points.
+
+Where `openat2` is unavailable, an implementation may use a descriptor-relative,
+component-by-component resolution mechanism with no-follow semantics, such as
+`openat` with `O_NOFOLLOW`, only if it can demonstrate equivalent confinement
+and race resistance. String-prefix validation, canonicalization followed by
+ordinary path access, or a check-then-open sequence is not an equivalent
+mechanism.
+
+If the backend cannot establish or verify equivalent confinement, workload
+creation or start must fail closed. The implementation must not silently
+weaken filesystem isolation.
 
 The host Supervisor must retain independent control over execution termination, resource limits, and cleanup if the Guest Agent hangs, crashes, or becomes compromised.
 

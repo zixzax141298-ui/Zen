@@ -55,7 +55,15 @@ and operators making configuration or recovery mistakes.
 | Snapshot contamination | No warm-pool reuse until sanitization and identity reset are verified |
 | Replay or duplicate dispatch | Idempotency keys, operation IDs, leases, fencing, durable state |
 | Command injection | Fixed executables, structured arguments, strict allowlists; no shell-built commands |
+| Filesystem traversal or escape | Host-enforced root confinement; descriptor-relative resolution; reject unauthorized absolute paths, traversal, symlink and magic-link escapes; prevent TOCTOU races; fail closed if equivalent enforcement is unavailable |
 | Evidence forgery | Trusted measurement sources, provenance, integrity protection, independent verification |
+| Capability report forgery or replay | Authenticated reporting authority, report integrity, node/configuration binding, anti-replay sequence tied to boot epoch, freshness and expiry validation |
+| Compromised capability collector | Collector identity and provenance, independently verified host identity, constrained collection authority, cross-checks for mandatory controls, explicit limitations |
+| Stale or revoked capability report | Trusted time and maximum-age policy, revocation/invalidation checks at node selection, pre-dispatch, and host-side workload start; fail closed |
+| Capability authority partition or host change | Bounded leases, local monotonic expiry, host-side revalidation, report invalidation on reboot or material configuration change, fencing and quarantine where stop cannot be proven |
+| Host-control lease misuse | Separate authenticated lease, exact resource scope, operation allowlist and denylist, independent expiry/revocation, fencing, audit, and negative privilege-expansion tests |
+| Workload/host-control authority coupling | Independent lease lifecycle; workload revocation does not implicitly revoke valid cleanup authority, and host-control authority never grants workload execution |
+| Stale host-control owner or authority-store outage | Local monotonic expiry, no renewal during authority outage, current-generation validation, independent stop proof or external fencing, and quarantine |
 | Billing manipulation | Separate reservation and measured usage; idempotent ledger events |
 | Orphan workloads | Reconciliation, host inventory, lease expiry, verified termination |
 | Control-plane denial of service | Request bounds, rate limits, quotas, backpressure and isolation of management capacity |
@@ -72,6 +80,37 @@ and operators making configuration or recovery mistakes.
 8. Templates and runtime images are immutable by digest.
 9. Evidence distinguishes requested, configured, enforced, tested, and attested.
 10. Cleanup failure remains visible and resources are not falsely marked released.
+11. Capability eligibility must be established from a fresh,
+    attributable report bound to the exact node, boot epoch, backend, and
+    enforcement configuration before workload start.
+12. Scheduler validation does not replace independent host-side
+    Supervisor validation immediately before boundary creation or start.
+13. Expired, revoked, replayed, invalidated, contradictory, or unverifiable
+    capability reports cannot authorize workload start or silent downgrade.
+14. A compromised or unavailable Guest Agent or capability collector
+    cannot independently establish host enforcement or promote evidence
+    to E2, E3, or E4.
+15. A partition or uncertain authority cannot extend capability validity,
+    lease duration, or ownership; inability to prove safe termination
+    requires quarantine before reassignment.
+16. Filesystem access is confined to the effective policy's authorized root.
+    Path resolution must prevent traversal, unauthorized absolute-path access,
+    symlink and magic-link escape, and TOCTOU races. Guest-side validation
+    alone is insufficient; inability to prove host-side confinement blocks
+    workload start or requires termination and containment.
+
+17. Host-control authority is a separate, narrowly scoped lease
+    bound to the exact execution attempt, node, generation, policy, and
+    owned resources. It cannot authorize workload execution or ownership
+    transfer.
+18. Workload lease expiry or revocation does not implicitly revoke a
+    still-valid host-control lease for the same attempt. Host-control
+    issuance, renewal, expiry, and revocation are independent.
+19. Host-control expiry or authority-store outage cannot extend external
+    privileged authority. Local safety termination remains available,
+    but cannot fabricate cleanup or release evidence.
+20. Stale host-control owners and privilege-expansion attempts are
+    rejected, audited, and covered by negative acceptance tests.
 
 ## 7. Credential and supply-chain requirements
 
