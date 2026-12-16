@@ -1,7 +1,12 @@
 # ZEN Sandbox Architecture
 
-Status: Draft 0.2 — Architecture contract proposal, not implementation evidence
+Status: Draft 0.2.1 — Architecture contract proposal, not implementation evidence
+Contract set version: 0.2.1-draft
 Product principle: Controlled Possibility. Verifiable Execution.
+
+Change control: normative changes increment the contract-set version. Open
+decisions do not. This document belongs to the same contract set as
+Execution Contract, Failure Recovery, Evidence Contract, and Threat Model.
 
 ## 1. Purpose and product identity
 
@@ -755,6 +760,13 @@ If the backend cannot establish or verify equivalent confinement, workload
 creation or start must fail closed. The implementation must not silently
 weaken filesystem isolation.
 
+When the effective policy authorizes multiple roots or internal bind-mounts,
+each authorized root must be opened as a separate trusted directory file
+descriptor. Path resolution must remain confined to the union of those
+descriptors under the same RESOLVE_* (or equivalent) constraints. An
+authorized internal bind-mount does not relax RESOLVE_NO_XDEV for paths
+outside the authorized set.
+
 The host Supervisor must retain independent control over execution termination, resource limits, and cleanup if the Guest Agent hangs, crashes, or becomes compromised.
 
 ## 12. Security invariants
@@ -763,12 +775,22 @@ The host Supervisor must retain independent control over execution termination, 
 - No silent fallback to a weaker backend.
 - Network is denied by default unless a specific policy permits it.
 - No ambient host secrets or unnecessary host mounts.
+- Default mount view contains no host paths and no device nodes. `/proc`
+  and `/sys` (or backend equivalents) are absent unless the effective
+  policy explicitly grants a restricted view. Every mount is read-only
+  unless listed in the policy's writable-volume allowlist. Writable
+  volumes must be identified by stable policy identity, size ceiling,
+  and backend-specific binding. Caller-supplied raw host paths are
+  rejected.
 - Host-side resource controls remain authoritative.
 - Runtime images and templates are selected by the server and pinned by immutable digest.
 - Tenant identity is bound to every execution and management operation.
 - Privileged operations require current authority and valid fencing.
 - Stale owners cannot continue authorized operations.
 - Cancellation covers the complete execution boundary and descendants.
+  Stop evidence must include an independently sourced observation that
+  the boundary (and required descendant set) is absent or confirmed
+  stopped. A termination request acknowledgement alone is insufficient.
 - Guest Agent failure cannot prevent host-side cleanup.
 - Cleanup is not complete until relevant resources are individually verified released.
 - Uncertain resources remain visible and may be quarantined.

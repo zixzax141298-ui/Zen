@@ -1,6 +1,11 @@
 # ZEN Sandbox Evidence Contract
 
-**Status:** Draft 0.1 — Evidence semantics proposal
+**Status:** Draft 0.2.1 — Evidence semantics proposal
+**Contract set version:** 0.2.1-draft
+
+This document belongs to the same contract set as Architecture, Execution
+Contract, Failure Recovery, and Threat Model. Normative changes increment
+the contract-set version.
 
 ## 1. Core distinction
 
@@ -189,14 +194,27 @@ cannot be hidden by successful unrelated controls.
 
 ## 6. Integrity and signatures
 
-If receipts are signed, define canonical serialization, hash algorithm,
-signature algorithm, key identifier, key rotation and revocation, timestamp
-semantics, and verification procedure.
+Integrity protection is mandatory for:
 
-A valid signature proves that a key signed particular content. It does not
-prove the host was uncompromised, that a kernel control worked, or that a
-workload was isolated. E4 requires a separately specified trust root and
+- Capability reports used for eligibility decisions
+- Resource-release evidence used to mark ownership `RELEASED`
+- Execution control evidence claimed at level E2 or higher
+
+For these classes, define canonical serialization, hash algorithm, HMAC or
+signature algorithm, key identifier, key rotation and revocation, timestamp
+semantics, and verification procedure. Platform-managed keys are the minimum
+trust profile for capability reports and release evidence. Tenant-visible or
+externally verifiable profiles may be added without weakening the platform
+baseline.
+
+A valid signature or HMAC proves that a key authenticated particular content.
+It does not prove the host was uncompromised, that a kernel control worked, or
+that a workload was isolated. E4 requires a separately specified trust root and
 verification chain.
+
+Tampered, revoked-key, or integrity-missing records in a mandatory class MUST
+be rejected or treated as `INVALID` / `UNAVAILABLE`. They MUST NOT authorize
+eligibility, release, or a PASS claim.
 
 ## 7. Evidence lifecycle
 
@@ -229,7 +247,12 @@ reported evidence status and blocks execution when required by policy.
 
 Filesystem confinement is a mandatory control when required by the effective
 policy. Missing, failed, stale, contradictory, or unverifiable filesystem
-evidence blocks workload start. FS-01 through FS-08 remain `NOT_TESTED` until
-executed against the actual backend and host enforcement implementation.
-Documentation or a declared capability alone must never be reported as a
-passed enforcement test.
+evidence blocks workload start. FS-01 through FS-09 and MNT-01 through MNT-04
+remain `NOT_TESTED` until executed against the actual backend and host
+enforcement implementation. Documentation or a declared capability alone must
+never be reported as a passed enforcement test.
+
+Mandatory stop evidence for cancellation or forced termination requires an
+independently sourced observation that the execution boundary and required
+descendant set are absent or confirmed stopped, at evidence level E2 or
+higher. A termination request acknowledgement alone is insufficient.

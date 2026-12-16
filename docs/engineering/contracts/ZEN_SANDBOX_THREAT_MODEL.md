@@ -1,6 +1,11 @@
 # ZEN Sandbox Threat Model
 
-**Status:** Draft 0.1 — Design review baseline
+**Status:** Draft 0.2.1 — Design review baseline
+**Contract set version:** 0.2.1-draft
+
+This document belongs to the same contract set as Architecture, Execution
+Contract, Failure Recovery, and Evidence Contract. Normative changes
+increment the contract-set version.
 
 ## 1. Security objectives
 
@@ -72,6 +77,9 @@ and operators making configuration or recovery mistakes.
 
 1. Untrusted code receives no ambient host credentials.
 2. Workloads cannot access host management sockets or arbitrary host paths.
+   Default mount view is free of host paths and device nodes; `/proc` and
+   `/sys` (or equivalents) are absent unless explicitly granted; mounts are
+   read-only unless listed in a writable-volume allowlist.
 3. Network is denied unless an explicit policy permits it.
 4. Host-side enforcement is required for host resource protection.
 5. Mandatory controls must be checked before workload start.
@@ -132,9 +140,12 @@ needed, independent infrastructure controls or attestation.
 ## 9. Security acceptance gates
 
 Before production: test guest escape boundaries, tenant isolation, network
-denial, resource exhaustion, secrets isolation, process-tree termination,
-cleanup after crashes, replay resistance, image provenance, and evidence
-integrity. Record failures and untested areas explicitly.
+denial, resource exhaustion, secrets isolation, process-tree termination
+with independently sourced stop evidence, default mount confinement
+(MNT-01–MNT-04), cleanup after crashes, replay resistance, image provenance,
+and evidence integrity including mandatory integrity protection for
+capability reports and release evidence. Record failures and untested areas
+explicitly.
 
 Review this threat model whenever a backend, trust boundary, credential path,
 network feature, persistence mechanism, or snapshot feature changes.

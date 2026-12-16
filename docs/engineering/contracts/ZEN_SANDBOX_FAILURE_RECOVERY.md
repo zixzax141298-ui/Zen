@@ -1,6 +1,11 @@
 # ZEN Sandbox Failure Recovery
 
-**Status:** Draft 0.1 — Recovery and reconciliation proposal
+**Status:** Draft 0.2.1 — Recovery and reconciliation proposal
+**Contract set version:** 0.2.1-draft
+
+This document belongs to the same contract set as Architecture, Execution
+Contract, Evidence Contract, and Threat Model. Normative changes increment
+the contract-set version.
 
 ## 1. Desired state versus observed state
 
@@ -160,6 +165,26 @@ and blocks reassignment. A heartbeat, Control Plane database update,
 or guest-reported termination is not independent proof that the host
 execution boundary stopped.
 
+### 3.1.1 External fencing proof and resource generation binding
+
+External fencing proof MUST be one of:
+
+1. An authenticated acknowledgement from the previous owner that it has
+   stopped the execution boundary and will reject further work for that
+   fencing generation; or
+2. Independently observed absence of the boundary on the previous node
+   after a verified reboot or isolation of that node; or
+3. A platform-defined, tested external fence mechanism with documented
+   false-negative bounds.
+
+A database generation advance alone is not external fencing proof.
+
+Every resource ownership record MUST bind the execution ID, attempt ID, and
+fencing generation under which the resource was allocated. Release of that
+resource requires either the same generation's authorized host-control path
+or an independently verified external fence of the allocating owner.
+Without that proof, ownership remains `UNKNOWN` or `QUARANTINED`.
+
 ### 3.2 Host-control lease lifecycle
 
 Host-control authority is independent of workload authority and must
@@ -308,7 +333,11 @@ creating a conflicting ownership change.
 
 ## 6. Cleanup protocol
 
-1. Persist `TERMINATING` intent.
+1. Persist `TERMINATING` intent and transition lifecycle to `STOPPING`
+   under the same authority and compare-and-set rules. `TERMINATING` is
+   durable desired-state intent; `STOPPING` is the lifecycle state. Both
+   MUST be independently queryable. Intent does not imply resources are
+   released.
 2. Revoke guest-management tokens and workload-level authority.
 3. Reject new workload and Guest Agent management operations for the
    execution. Preserve separately authorized host-control operations
@@ -326,7 +355,11 @@ creating a conflicting ownership change.
    workload resources.
 6. Independently verify that the complete process/VM execution
    boundary is no longer active. A termination request or
-   acknowledgement alone is not stop evidence.
+   acknowledgement alone is not stop evidence. Stop evidence MUST
+   include an independently sourced observation that the boundary and
+   required descendant set are absent or confirmed stopped. Record the
+   observation source, time, and result. Required evidence level for
+   mandatory stop is at least E2.
 7. Enumerate resources by stable identity, execution attempt, and
    owner. Initiate resource release only through a valid,
    appropriately scoped host-control authority after the
@@ -493,6 +526,15 @@ acceptance gate:
 - **FS-08 — Runtime confinement failure:** loss or violation of confinement
   triggers host-side containment, complete boundary termination, and
   independently verified cleanup; uncertainty requires quarantine.
+- **FS-09 — Multi-root / internal bind-mount:** when policy authorizes
+  multiple roots or internal bind-mounts, resolution remains confined to
+  the authorized descriptor set; unauthorized cross-root access fails.
+- **MNT-01 — Default mount view:** default policy exposes no host path,
+  no device node, and no unrestricted `/proc` or `/sys`.
+- **MNT-02 — Caller hostPath / device / privileged mount:** rejected with
+  a stable error code; no admission and no reservation.
+- **MNT-03 — Writable volume outside allowlist:** rejected.
+- **MNT-04 — Read-only mount write attempt:** fails closed with evidence.
 
 - **HC-01 — Workload lease expires:** workload operations are rejected
   after workload lease expiry. A still-valid host-control lease for the

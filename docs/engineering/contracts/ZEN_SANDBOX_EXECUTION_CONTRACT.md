@@ -1,6 +1,11 @@
 # ZEN Sandbox Execution Contract
 
-**Status:** Draft 0.1 — Language-neutral contract proposal
+**Status:** Draft 0.2.1 — Language-neutral contract proposal
+**Contract set version:** 0.2.1-draft
+
+This document belongs to the same contract set as Architecture, Failure
+Recovery, Evidence Contract, and Threat Model. Normative changes increment
+the contract-set version.
 
 ## 1. Contract principle
 
@@ -34,6 +39,21 @@ memory ceilings, PID and disk limits, mounts, host paths, privileges, network
 policy, secret injection, and retention.
 
 Unknown privileged fields must be rejected, not ignored.
+
+The public request schema MUST reject, with `INVALID_REQUEST` or
+`FORBIDDEN`, any of the following when present under caller control:
+
+- `hostPath` or equivalent host filesystem path injection
+- `privileged` mode or privilege-escalation flags
+- device nodes or device cgroup rules
+- added capabilities (`cap_add` or equivalent)
+- arbitrary sysctls
+- security contexts that grant privilege escalation
+- caller-supplied runtime image or digest override
+- any mount not matching a documented permitted capability
+
+Additional privileged fields discovered later MUST be added to this reject
+list in a versioned schema change. They MUST NOT be silently ignored.
 
 ## 4. Validation and admission
 
@@ -254,6 +274,13 @@ policy was enforced.
 Filesystem policy must identify the authorized root, permitted filesystem
 operations, mount view, and required path-resolution guarantees. The selected
 backend capability report must establish support for those requirements.
+
+Default mount view contains no host paths and no device nodes. `/proc` and
+`/sys` (or backend equivalents) are absent unless the effective policy
+explicitly grants a restricted view. Every mount is read-only unless listed
+in the policy's writable-volume allowlist. Writable volumes must carry a
+stable policy identity, size ceiling, and backend-specific binding.
+Caller-supplied raw host paths are rejected.
 Validation is required at node selection, immediately before dispatch, and
 independently by the host Supervisor immediately before workload boundary
 creation or start.
@@ -383,6 +410,18 @@ The transition rules below define permitted state changes. Any transition
 not explicitly permitted is rejected unless a separately versioned
 contract amendment defines it.
 
+### 7.1.1 Transition authority matrix
+
+| Domain transition | Authority | Required evidence precondition |
+|---|---|---|
+| Outcome → terminal | Supervisor (host observation) or Control Plane on verified stop | Independent stop observation or documented rule |
+| Lifecycle → STOPPING / CLEANUP_PENDING | Supervisor or local safety | Boundary identity match |
+| Resource → RELEASED | Host-control path or verified external fence | Integrity-protected release observation |
+| Evidence → COMPLETE | Evidence engine | All required records present and valid |
+
+A transition without the listed authority, or without the required evidence
+precondition, MUST be rejected and audited. Recovery uses the same matrix.
+
 ### 7.2 Execution outcome transitions
 
 `UNDECIDED` is the only nonterminal outcome. It may transition once to
@@ -408,6 +447,15 @@ case the outcome remains `UNDECIDED`, and the admission rejection is
 recorded separately.
 
 ### 7.3 Execution lifecycle transitions
+
+`TERMINATING` is a durable desired-state / intent flag, not a synonym for a
+lifecycle value. When termination is decided, the Control Plane or Supervisor
+MUST persist `TERMINATING` intent and transition lifecycle to `STOPPING`
+under the same authority and compare-and-set rules. Lifecycle `STOPPING`
+means stop is in progress; it does not imply resources are released. Intent
+and lifecycle MUST be independently queryable. Recovery treats contradictory
+pairs as requiring reconciliation, not silent overwrite.
+
 
 The normal forward path is:
 
@@ -606,3 +654,9 @@ Finalize public endpoints, schemas, idempotency scope, retry semantics, lease
 duration/fencing, runtime versions, resource limits, quotas, retention, and
 backend compatibility only after feasibility tests and contract review.
 Illustrative limits are not production defaults.
+
+Until a versioned Resource Policy Profile is adopted, no production deployment
+may claim resource-limit enforcement beyond the explicit numeric limits carried
+in each effective policy. Absence of a profile is not a default of unlimited
+resources. Capability reports must declare the measurement source and required
+evidence level for `resource_limits`.
