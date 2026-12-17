@@ -52,6 +52,9 @@ class ASTFingerprintError(ValueError):
 
 # This is a closed schema. Field order and tags are part of version 1.
 # Do not replace this mapping with generic dataclass introspection.
+# Grammar v0.2 Array nodes and VarDecl.type_annotation are intentionally
+# NOT encoded by v1. Fingerprinting these ASTs fails closed until a new
+# fingerprint version is ratified (ZSS-02 / ZIIF-01 process).
 _NODE_SCHEMAS = {
     Program: (
         "Program",
@@ -188,6 +191,11 @@ def _encode_value(digest, value, stack: list[tuple[str, object]]) -> None:
         return
 
     if isinstance(value, Node):
+        if isinstance(value, VarDecl) and value.type_annotation is not None:
+            raise ASTFingerprintError(
+                "AST contains a type annotation outside fingerprint schema v1"
+            )
+
         schema = _NODE_SCHEMAS.get(value_type)
 
         if schema is None:

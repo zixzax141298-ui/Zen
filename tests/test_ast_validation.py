@@ -1,12 +1,13 @@
 import unittest
 
+from zen import parse
 from zen.ast import (
     AssignExpr, BinaryExpr, BlockStmt, CallExpr, ExpressionStmt, IdentifierExpr,
     IfStmt, LiteralExpr, Program, SourceSpan,
 )
 from zen.ast.validation import (
     count_nodes, detect_cycles, detect_reused_nodes, measure_depth,
-    require_child_span, require_ordered_children,
+    require_child_span, require_ordered_children, validate_ast,
 )
 
 
@@ -108,6 +109,83 @@ class AstStructuralValidationTests(unittest.TestCase):
         right = LiteralExpr(sp(3, 4), 2)
         self.assertEqual(BinaryExpr(sp(1, 4), left, "not-a-lexer-token", right).operator, "not-a-lexer-token")
 
+
+
+    def test_validator_rejects_unknown_type_name(self):
+        program = parse("let a: Array<Integer> = []")
+        declaration = program.statements[0]
+        object.__setattr__(declaration.type_annotation, "name", "Mystery")
+
+        result = validate_ast(program)
+        codes = {item.code for item in result.diagnostics}
+
+        self.assertFalse(result.is_valid)
+        self.assertFalse(result.complete)
+        self.assertIn("AST_TYPE_NAME_INVALID", codes)
+
+    def test_validator_rejects_array_without_element_type(self):
+        program = parse("let a: Array<Integer> = []")
+        declaration = program.statements[0]
+        object.__setattr__(declaration.type_annotation, "element", None)
+
+        result = validate_ast(program)
+        codes = {item.code for item in result.diagnostics}
+
+        self.assertFalse(result.is_valid)
+        self.assertFalse(result.complete)
+        self.assertIn("AST_ARRAY_ELEMENT_TYPE_MISSING", codes)
+
+    def test_validator_rejects_typed_declaration_without_initializer(self):
+        program = parse("let a: Array<Integer> = []")
+        declaration = program.statements[0]
+        object.__setattr__(declaration, "initializer", None)
+
+        result = validate_ast(program)
+        codes = {item.code for item in result.diagnostics}
+
+        self.assertFalse(result.is_valid)
+        self.assertFalse(result.complete)
+        self.assertIn("AST_TYPED_VAR_INITIALIZER_MISSING", codes)
+
+
+    def test_validator_rejects_primitive_type_with_element(self):
+        program = parse("let a: Array<Integer> = []")
+        declaration = program.statements[0]
+
+        object.__setattr__(
+            declaration.type_annotation,
+            "name",
+            "Integer",
+        )
+
+        result = validate_ast(program)
+        codes = {item.code for item in result.diagnostics}
+
+        self.assertFalse(result.is_valid)
+        self.assertFalse(result.complete)
+        self.assertIn("AST_PRIMITIVE_TYPE_HAS_ELEMENT", codes)
+
+    def test_validator_rejects_primitive_variable_annotation(self):
+        program = parse("let a: Array<Integer> = []")
+        declaration = program.statements[0]
+
+        object.__setattr__(
+            declaration.type_annotation,
+            "name",
+            "Integer",
+        )
+        object.__setattr__(
+            declaration.type_annotation,
+            "element",
+            None,
+        )
+
+        result = validate_ast(program)
+        codes = {item.code for item in result.diagnostics}
+
+        self.assertFalse(result.is_valid)
+        self.assertFalse(result.complete)
+        self.assertIn("AST_VAR_TYPE_ANNOTATION_INVALID", codes)
 
 if __name__ == "__main__":
     unittest.main()
