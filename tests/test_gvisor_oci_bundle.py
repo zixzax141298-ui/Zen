@@ -992,5 +992,86 @@ class GVisorOCIBundleTests(unittest.TestCase):
         )
 
 
+    def test_masked_paths_include_sys(self):
+        config = self.build()
+        masked = config["linux"]["maskedPaths"]
+        self.assertIn("/sys", masked)
+        self.assertIn("/proc/sys", masked)
+        destinations = {m["destination"] for m in config["mounts"]}
+        self.assertNotIn("/sys", destinations)
+        self.assertNotIn("/dev", destinations)
+
+    def test_readonly_root_and_single_writable_workspace_bind(self):
+        config = self.build()
+        self.assertTrue(config["root"]["readonly"])
+        binds = [m for m in config["mounts"] if m.get("type") == "bind"]
+        self.assertEqual(len(binds), 1)
+        self.assertEqual(binds[0]["destination"], "/workspace")
+        self.assertIn("rw", binds[0]["options"])
+
+
+    def test_masked_paths_cannot_drop_required_entry(self):
+        from zen.sandbox.oci_bundle import _validate_oci_config
+
+        config = self.build()
+        config["linux"]["maskedPaths"].remove("/proc/kcore")
+
+        with self.assertRaises(OCIBundleError):
+            _validate_oci_config(
+                config,
+                policy=self.policy,
+                workspace_dir=self.workspace,
+            )
+
+    def test_readonly_paths_cannot_be_empty_or_incomplete(self):
+        from zen.sandbox.oci_bundle import _validate_oci_config
+
+        config = self.build()
+        config["linux"]["readonlyPaths"] = []
+
+        with self.assertRaises(OCIBundleError):
+            _validate_oci_config(
+                config,
+                policy=self.policy,
+                workspace_dir=self.workspace,
+            )
+
+        config = self.build()
+        config["linux"]["readonlyPaths"].remove("/proc/irq")
+
+        with self.assertRaises(OCIBundleError):
+            _validate_oci_config(
+                config,
+                policy=self.policy,
+                workspace_dir=self.workspace,
+            )
+
+    def test_protected_path_duplicates_are_rejected(self):
+        from zen.sandbox.oci_bundle import _validate_oci_config
+
+        config = self.build()
+        config["linux"]["maskedPaths"].append("/sys")
+
+        with self.assertRaises(OCIBundleError):
+            _validate_oci_config(
+                config,
+                policy=self.policy,
+                workspace_dir=self.workspace,
+            )
+
+    def test_devices_key_still_rejected(self):
+        config = self.build()
+        config["linux"]["devices"] = []
+        from zen.sandbox.oci_bundle import _validate_oci_config
+        with self.assertRaises(OCIBundleError):
+            _validate_oci_config(
+                config,
+                policy=self.policy,
+                workspace_dir=self.workspace,
+            )
+
+
+
+
 if __name__ == "__main__":
     unittest.main()

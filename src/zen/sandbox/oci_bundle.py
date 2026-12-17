@@ -160,6 +160,12 @@ def build_oci_config(
         "ambient": [],
     }
 
+    # Default mount view (contract S-02 / MNT-01):
+    # - no host paths except the authorized workspace bind
+    # - no device nodes
+    # - no unrestricted /sys
+    # - /proc is restricted (nosuid,noexec,nodev); sensitive paths masked
+    # - rootfs read-only; only /workspace is writable bind
     mounts = [
         {
             "destination": "/proc",
@@ -191,6 +197,28 @@ def build_oci_config(
                 "noexec",
             ],
         },
+    ]
+
+    # Mask host-sensitive paths; do not expose unrestricted /sys.
+    masked_paths = [
+        "/proc/acpi",
+        "/proc/asound",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/timer_list",
+        "/proc/timer_stats",
+        "/proc/sched_debug",
+        "/proc/scsi",
+        "/proc/sys",
+        "/proc/sysrq-trigger",
+        "/sys",
+    ]
+    readonly_paths = [
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sysrq-trigger",
     ]
 
     return {
@@ -234,6 +262,8 @@ def build_oci_config(
                     "limit": policy.max_memory_bytes,
                 },
             },
+            "maskedPaths": masked_paths,
+            "readonlyPaths": readonly_paths,
         },
     }
 
@@ -511,7 +541,7 @@ def _validate_oci_config(
         },
         "process object",
     )
-    require_exact_keys(linux, {"namespaces", "resources"}, "linux object")
+    require_exact_keys(linux, {"namespaces", "resources", "maskedPaths", "readonlyPaths"}, "linux object")
 
     if process.get("terminal") is not False:
         raise OCIBundleError("OCI terminal mode must be disabled")
@@ -662,6 +692,48 @@ def _validate_oci_config(
     ):
         raise OCIBundleError("OCI proc mount violates the sandbox contract")
 
+    required_masked_paths = {
+        "/proc/acpi",
+        "/proc/asound",
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/latency_stats",
+        "/proc/timer_list",
+        "/proc/timer_stats",
+        "/proc/sched_debug",
+        "/proc/scsi",
+        "/proc/sys",
+        "/proc/sysrq-trigger",
+        "/sys",
+    }
+    masked_paths = linux.get("maskedPaths")
+    if (
+        type(masked_paths) is not list
+        or any(type(item) is not str for item in masked_paths)
+        or len(masked_paths) != len(set(masked_paths))
+        or set(masked_paths) != required_masked_paths
+    ):
+        raise OCIBundleError(
+            "OCI maskedPaths do not match the required protection set"
+        )
+
+    required_readonly_paths = {
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sysrq-trigger",
+    }
+    readonly_paths = linux.get("readonlyPaths")
+    if (
+        type(readonly_paths) is not list
+        or any(type(item) is not str for item in readonly_paths)
+        or len(readonly_paths) != len(set(readonly_paths))
+        or set(readonly_paths) != required_readonly_paths
+    ):
+        raise OCIBundleError(
+            "OCI readonlyPaths do not match the required protection set"
+        )
+
     resources = linux.get("resources")
     if type(resources) is not dict:
         raise OCIBundleError("OCI resources section is invalid")
@@ -688,6 +760,19 @@ def _validate_oci_config(
         or not exact_options(tmp_mount, expected_tmp_options)
     ):
         raise OCIBundleError("OCI tmpfs mount violates the sandbox contract")
+
+    if "/dev" in by_destination or "/sys" in by_destination:
+        raise OCIBundleError("OCI device or sys mounts are prohibited")
+
+    for mount in mounts:
+        mtype = mount.get("type")
+        if mtype in {"devtmpfs", "devpts", "mqueue"}:
+            raise OCIBundleError(f"OCI mount type is prohibited: {mtype}")
+        options = mount.get("options")
+        if isinstance(options, list) and any(
+            type(opt) is str and opt.startswith("device") for opt in options
+        ):
+            raise OCIBundleError("OCI device mount options are prohibited")
 
     workspace_mount = by_destination["/workspace"]
     if (

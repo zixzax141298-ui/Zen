@@ -240,8 +240,10 @@ class SandboxRuntime:
             )
 
         return SandboxResult(
-            result.exit_code,
-            output.stdout,
-            output.stderr,
-            result.timed_out,
+            exit_code=result.exit_code,
+            stdout=output.stdout,
+            stderr=output.stderr,
+            timed_out=result.timed_out,
+            stop_verified=result.stop_verified,
+            evidence_lines=result.evidence_lines,
         )
