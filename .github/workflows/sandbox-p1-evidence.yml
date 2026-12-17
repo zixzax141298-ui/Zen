@@ -1,0 +1,137 @@
+name: ZEN Sandbox P1 Evidence
+
+# Evidence-only workflow. It records what the host and runsc actually do.
+# It does NOT claim any P1 control is enforced. Mark PASS only from output.
+
+on:
+  push:
+    branches:
+      - runtime/sandbox-p1-remediation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sandbox-p1-evidence-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host-evidence:
+    name: Linux host and runsc evidence
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Record host facts
+        run: |
+          set -uo pipefail
+          mkdir -p artifacts
+          {
+            echo "== UTC =="; date -u
+            echo "== COMMIT =="; git rev-parse HEAD
+            echo "== KERNEL =="; uname -a
+            echo "== OS =="; cat /etc/os-release
+            echo "== ARCH =="; dpkg --print-architecture
+            echo "== PRIVILEGE =="; id
+            echo "== CGROUP FS =="; stat -fc %T /sys/fs/cgroup || true
+            echo "== CGROUP2 CONTROLLERS =="; cat /sys/fs/cgroup/cgroup.controllers 2>&1 || true
+            echo "== CGROUP2 SUBTREE =="; cat /sys/fs/cgroup/cgroup.subtree_control 2>&1 || true
+            echo "== CGROUP MOUNTS =="; mount | grep cgroup || true
+            echo "== NAMESPACES =="; ls -l /proc/self/ns || true
+          } | tee artifacts/host.txt
+
+      - name: Install official gVisor runsc
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ca-certificates curl gnupg
+          sudo install -d -m 0755 /usr/share/keyrings
+          curl -fsSL https://gvisor.dev/archive.key \
+            | sudo gpg --dearmor --yes -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" \
+            | sudo tee /etc/apt/sources.list.d/gvisor.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install -y runsc
+          runsc --version | tee -a artifacts/host.txt
+
+      - name: Configure Docker runtime and record effective config
+        run: |
+          set -euo pipefail
+          sudo runsc install
+          sudo systemctl restart docker
+          {
+            echo "== DOCKER INFO (cgroup/runtime) =="
+            sudo docker info --format 'CgroupDriver={{.CgroupDriver}} CgroupVersion={{.CgroupVersion}} Runtimes={{json .Runtimes}}'
+            echo "== DAEMON RUNTIME CONFIG =="
+            cat /etc/docker/daemon.json || true
+          } | tee -a artifacts/host.txt
+
+      - name: Probe guest with runsc (observational, not a ZEN integration test)
+        run: |
+          set +e
+          {
+            echo "== GUEST KERNEL =="
+            sudo docker run --runtime=runsc --rm ubuntu:24.04 uname -r
+            echo "guest_uname_exit=$?"
+            echo "== GUEST PYTHON3 PRESENCE (ubuntu:24.04 base) =="
+            sudo docker run --runtime=runsc --rm ubuntu:24.04 sh -c 'command -v python3 || echo NO_PYTHON3_IN_IMAGE'
+            echo "guest_python_probe_exit=$?"
+            echo "== GUEST DEVICES =="
+            sudo docker run --runtime=runsc --rm ubuntu:24.04 sh -c 'ls -l /dev | head -40'
+            echo "guest_dev_exit=$?"
+          } | tee artifacts/guest-probe.txt
+          exit 0
+
+      - name: Upload host evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sandbox-p1-host-evidence
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
+
+  test-matrix:
+    name: Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install package and pytest
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+          python -m pip install pytest
+
+      - name: Compile source and tests
+        run: python -m compileall -q src tests
+
+      - name: Run test suite
+        run: python -m pytest -q -ra 2>&1 | tee pytest-${{ matrix.python-version }}.txt
+
+      - name: Upload pytest output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-${{ matrix.python-version }}
+          path: pytest-${{ matrix.python-version }}.txt
+          if-no-files-found: warn
+          retention-days: 14
