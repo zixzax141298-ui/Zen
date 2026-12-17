@@ -91,6 +91,9 @@ class SandboxResult:
     stdout: bytes = b""
     stderr: bytes = b""
     timed_out: bool = False
+    # Independently recorded observations; empty does not claim stop proof.
+    stop_verified: bool = False
+    evidence_lines: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.exit_code) is not int:
@@ -104,6 +107,13 @@ class SandboxResult:
 
         if type(self.timed_out) is not bool:
             raise ValueError("timed_out must be a boolean")
+
+        if type(self.stop_verified) is not bool:
+            raise ValueError("stop_verified must be a boolean")
+
+        lines = self.evidence_lines
+        if type(lines) is not tuple or any(type(item) is not str for item in lines):
+            raise ValueError("evidence_lines must be a tuple of strings")
 
 
 class SandboxOutputCollector:
