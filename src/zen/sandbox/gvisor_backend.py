@@ -370,7 +370,7 @@ def _prepare_minimal_rootfs(
 
     Strategy (documented and fail-closed):
     - Create the directory skeleton required by OCI/runsc.
-    - Create essential device nodes when the host permits mknod.
+    - Create NO device nodes (P1-03: no device is granted by this backend).
     - Do NOT copy host binaries, interpreters, or libraries into the rootfs.
     - The workload executable must be available via the workspace bind-mount
       (container path under /workspace). Host-path executables are rejected.
@@ -386,22 +386,10 @@ def _prepare_minimal_rootfs(
     for name in ("dev", "proc", "tmp", "workspace"):
         (rootfs / name).mkdir(exist_ok=True)
 
-    devices = (
-        ("null", 0o666, stat.S_IFCHR, os.makedev(1, 3)),
-        ("zero", 0o666, stat.S_IFCHR, os.makedev(1, 5)),
-        ("urandom", 0o666, stat.S_IFCHR, os.makedev(1, 9)),
-    )
-    for name, mode, kind, dev in devices:
-        node = rootfs / "dev" / name
-        try:
-            if not node.exists():
-                os.mknod(node, mode | kind, dev)
-                os.chmod(node, mode)
-            evidence.append(f"OBSERVED rootfs_device_{name}=created")
-        except OSError as exc:
-            evidence.append(
-                f"OBSERVED rootfs_device_{name}=unavailable:{exc.errno}"
-            )
+    # P1-03: no device nodes are created. A failed mknod previously left
+    # execution running without a defined device policy (fail-open). The
+    # guest device set is now defined by the OCI bundle, not by this code.
+    evidence.append("OBSERVED rootfs_device_nodes=none_created_by_policy")
 
     try:
         os.chmod(rootfs, 0o755)
@@ -569,6 +557,31 @@ class GVisorBackend:
         self.last_cleanup = report
         return report
 
+    def _kill_container(
+        self,
+        runtime: RunscRuntimeInfo,
+        container_id: str,
+    ) -> list[str]:
+        """Ask runsc to SIGKILL the guest container and record the outcome.
+
+        P1-04: killing the host-side runsc process is not enough. This sends
+        KILL to the container itself. A zero exit code is recorded as an
+        observation only. It does NOT prove that the guest or its descendants
+        stopped, so callers must keep stop_verified False.
+        """
+        lines: list[str] = []
+        try:
+            result = self._run(
+                [runtime.path, "kill", container_id, "KILL"],
+                timeout=_RUNSC_DELETE_TIMEOUT_SECONDS,
+                max_output_bytes=8192,
+                env={"PATH": "/usr/bin:/bin", "HOME": "/tmp"},
+            )
+            lines.append(f"OBSERVED guest_kill_exit={result.returncode}")
+        except Exception as exc:
+            lines.append(f"OBSERVED guest_kill_error={type(exc).__name__}")
+        return lines
+
     def execute(
         self,
         request: SandboxRequest,
@@ -679,6 +692,9 @@ class GVisorBackend:
                     timed_out = True
                     exit_code = -1
                     evidence.append("OBSERVED lifecycle=run_timeout")
+                    evidence.extend(
+                        self._kill_container(runtime, container_id)
+                    )
                 elif "exceeded bound" in msg:
                     evidence.append("OBSERVED lifecycle=output_overflow")
                     raise SandboxExecutionError(
