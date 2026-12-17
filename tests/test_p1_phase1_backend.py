@@ -36,7 +36,7 @@ def test_rootfs_creates_no_device_nodes(tmp_path):
 
     assert not any((rootfs / "dev").iterdir())
     assert "OBSERVED rootfs_device_nodes=none_created_by_policy" in evidence
-    assert not any("rootfs_device_" in line and "created" in line for line in evidence)
+    assert not any(line.endswith("=created") for line in evidence)
 
 
 def test_host_path_executable_is_rejected(tmp_path):
