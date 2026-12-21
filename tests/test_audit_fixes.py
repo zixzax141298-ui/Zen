@@ -172,3 +172,138 @@ def test_reserved_message_mentions_name():
     msg = matching[0].message
     assert "length" in msg, f"message must name the symbol: {msg!r}"
     assert "reserved" in msg.lower(), f"message must state reservation explicitly: {msg!r}"
+
+
+# ============================================================
+# Bagian 3 — ArrayValue homogenitas
+# ============================================================
+
+pytestmark_array = pytest.mark.skipif(
+    not HAS_ARRAY_VALUE, reason="ArrayValue tidak tersedia"
+)
+
+
+@pytestmark_array
+def test_array_rejects_heterogeneous_construction():
+    assert _INT_KEY is not None, "element key untuk int tidak terdeteksi"
+    with pytest.raises(HomogeneousViolation):
+        ArrayValue(_INT_KEY, [1, "dua"])
+
+
+@pytestmark_array
+def test_array_accepts_homogeneous():
+    assert _INT_KEY is not None
+    arr = ArrayValue(_INT_KEY, [1, 2, 3])
+    assert list(arr.items) == [1, 2, 3]
+
+
+@pytestmark_array
+def test_array_rejects_bool_in_int():
+    assert _INT_KEY is not None
+    with pytest.raises(HomogeneousViolation):
+        ArrayValue(_INT_KEY, [1, True])
+
+
+@pytestmark_array
+def test_array_accepts_all_bool():
+    assert _BOOL_KEY is not None
+    arr = ArrayValue(_BOOL_KEY, [True, False])
+    assert list(arr.items) == [True, False]
+
+
+@pytestmark_array
+def test_nested_array_type_key():
+    assert _NESTED_INT_KEY is not None, "key nested array tidak terdeteksi"
+    inner = ArrayValue(_INT_KEY, [1])
+    outer = ArrayValue(_NESTED_INT_KEY, [inner])
+    assert outer.element_key == _NESTED_INT_KEY
+
+
+@pytestmark_array
+def test_empty_array_allowed():
+    assert _INT_KEY is not None
+    arr = ArrayValue(_INT_KEY, [])
+    assert arr.items == ()
+
+
+@pytestmark_array
+def test_array_snapshots_mutable_input():
+    assert _INT_KEY is not None
+    source = [1, 2]
+    arr = ArrayValue(_INT_KEY, source)
+
+    source.append(3)
+
+    assert arr.items == (1, 2)
+
+
+@pytestmark_array
+def test_array_items_are_immutable():
+    assert _INT_KEY is not None
+    arr = ArrayValue(_INT_KEY, [1, 2])
+
+    assert isinstance(arr.items, tuple)
+    with pytest.raises(AttributeError):
+        arr.items.append(3)
+    with pytest.raises(TypeError):
+        arr.items[0] = 9
+
+
+@pytestmark_array
+def test_array_attributes_are_read_only():
+    assert _INT_KEY is not None
+    arr = ArrayValue(_INT_KEY, [1])
+
+    with pytest.raises((AttributeError, TypeError)):
+        arr.items = (1, 2)
+    with pytest.raises((AttributeError, TypeError)):
+        arr.element_key = "String"
+
+
+# ============================================================
+# Bagian 4 — const tidak boleh dimutasi
+# ============================================================
+
+def test_const_reassign_rejected(run_program):
+    result = run_program("const arr = [1]\narr = append(arr, 2)")
+    assert result.error is not None, f"harus error, dapat: {result}"
+    assert "const" in str(result.error).lower()
+
+
+def test_const_index_assign_rejected(run_program):
+    result = run_program("const arr = [1, 2]\narr[0] = 99")
+    assert result.error is not None
+    assert "const" in str(result.error).lower()
+
+
+def test_let_reassign_allowed(run_program):
+    result = run_program("let x = 1\nx = 2")
+    assert result.error is None, f"tidak boleh error, dapat: {result.error}"
+
+
+# ============================================================
+# Bagian 5 — Batas (adaptif terhadap sintaks parser)
+# ============================================================
+
+def test_empty_array_without_context_rejected(run_program):
+    """[] tanpa anotasi tipe harus ditolak dengan pesan yang menyebut tipe."""
+    result = run_program("let a = []")
+    assert result.error is not None, "[] tanpa anotasi harus error"
+    msg = str(result.error).lower()
+    assert "type" in msg or "array" in msg, (
+        f"pesan error harus menyebut type/array, dapat: {result.error}"
+    )
+
+
+def test_empty_array_with_type_context(run_program):
+    result = run_program("let a: Array<Integer> = []")
+    assert result.error is None, (
+        f"Array<Integer> dengan literal kosong harus valid: {result.error}"
+    )
+
+def test_negative_index_nested(run_program):
+    result = run_program("let a = [[1, 2]]\nlet x = a[0][-1]")
+    assert result.error is not None, "negative index harus ditolak"
+    assert "out of bounds" in str(result.error).lower(), (
+        f"pesan error tidak sesuai: {result.error}"
+    )
