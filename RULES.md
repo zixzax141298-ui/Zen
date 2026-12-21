@@ -245,11 +245,11 @@ must remain available and accurately classified.
 
 ### Array v0.2 (ZSS-06)
 
-**Status: IMPLEMENTED ON DEVELOPMENT BRANCH (PR #94) — NOT MERGED.**
+**Status: MERGED INTO `main` (PR #94, observed 2026-12-21). No release is recorded.**
 
 - ZSS-06 cites an Owner-authorized engineering mandate ("ZEN ARRAY ENGINEERING")
   as its authority. This section only records status; it grants no authority.
-- PR #93 contract documents are DRAFT awaiting Owner review. OD-ARR-003 and
+- PR #93 contract documents are merged into `main` and remain DRAFT; merging is not recorded as Owner approval of their content. OD-ARR-003 and
   OD-ARR-005 are recorded as CLOSED there; the remaining OD-ARR items are OPEN.
 - **Owner decision (stated in chat, 2026-12-21):** Array changes are explicitly
   intended for `main`. For the Array v0.2 scope only (PR #94), this takes
@@ -257,7 +257,7 @@ must remain available and accurately classified.
   implementation. The exception is narrow: it covers no other language change,
   and CORE-01's status is unchanged. Other language-semantics changes need their
   own explicit Owner approval.
-- Merging PR #94 is an Owner action.
+- PR #94 was merged by the Owner; this section was updated to match the observed repository state.
 
 ## 15. ZEAI Security and Authority
 

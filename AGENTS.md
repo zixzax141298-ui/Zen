@@ -222,12 +222,12 @@ must remain available and accurately classified.
 
 ### Array v0.2 (ZSS-06) — Status Record
 
-**Status:** IMPLEMENTED ON DEVELOPMENT BRANCH (PR #94) — NOT MERGED.
+**Status:** MERGED INTO `main` (PR #94, observed 2026-12-21). No release is recorded.
 
 - Authority cited by `docs/engineering/ZSS-06_ARRAY_GRAMMAR_V0_2.md`: an
   Owner-authorized engineering mandate ("ZEN ARRAY ENGINEERING"). This record
   does not create, extend, or confirm that authority.
-- Companion contract documents (PR #93) are DRAFT awaiting Owner review.
+- Companion contract documents (PR #93) are merged into `main` and remain DRAFT; merging is not recorded as Owner approval of their content.
   OD-ARR-003 (homogeneous) and OD-ARR-005 (value semantics) are recorded as
   CLOSED there; other OD-ARR items remain formally OPEN.
 - Array v0.2 is separate from the CORE-01 audit scope and does not change
@@ -239,7 +239,7 @@ must remain available and accurately classified.
   other language change, and CORE-01's own status and "implementation not
   authorized" statement are unchanged. Any other language-semantics change needs
   its own explicit Owner approval.
-- This status becomes "merged into main" only when the Owner merges PR #94.
+- The Owner merged PR #94; this record was updated to match the observed repository state.
 
 ## 9. Evidence and Documentation
 
