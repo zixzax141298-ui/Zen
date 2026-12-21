@@ -243,6 +243,20 @@ Core-First prioritization does not delete, invalidate, or silently close ZSS,
 ZB-07, ZIIF-01, or other preserved workstreams. Their history and artifacts
 must remain available and accurately classified.
 
+### Array v0.2 (ZSS-06)
+
+**Status: IMPLEMENTED ON DEVELOPMENT BRANCH (PR #94) — NOT MERGED.**
+
+- ZSS-06 cites an Owner-authorized engineering mandate ("ZEN ARRAY ENGINEERING")
+  as its authority. This section only records status; it grants no authority.
+- PR #93 contract documents are DRAFT awaiting Owner review. OD-ARR-003 and
+  OD-ARR-005 are recorded as CLOSED there; the remaining OD-ARR items are OPEN.
+- Array v0.2 does not change CORE-01's status. **Owner confirmation requested:**
+  the CORE-01 exclusions (language semantics, production implementation) and the
+  Array mandate are not reconciled in any governance document; this is an open
+  conflict under Section 2 and is not resolved here.
+- Merging PR #94 is an Owner action.
+
 ## 15. ZEAI Security and Authority
 
 - ZEAI's essential intelligence and verification core is deterministic and code-based; no external or local LLM is a required dependency for core operation or authority.
