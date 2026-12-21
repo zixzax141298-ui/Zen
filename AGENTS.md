@@ -232,11 +232,13 @@ must remain available and accurately classified.
   CLOSED there; other OD-ARR items remain formally OPEN.
 - Array v0.2 is separate from the CORE-01 audit scope and does not change
   CORE-01's status or its "implementation not authorized" statement.
-- **Owner confirmation requested:** CORE-01 exclusions list changes to language
-  semantics and production implementation. Whether the Array mandate takes
-  precedence over those exclusions for the Array scope is not stated in any
-  governance document. Per Section 2, this is recorded as an open conflict, not
-  resolved by interpretation.
+- **Owner decision (stated in chat, 2026-12-21):** Array changes are explicitly
+  intended for `main`. For the **Array v0.2 scope only** (the content of PR #94),
+  this takes precedence over the CORE-01 exclusions on language semantics and
+  production implementation. The exception is narrow: it does not apply to any
+  other language change, and CORE-01's own status and "implementation not
+  authorized" statement are unchanged. Any other language-semantics change needs
+  its own explicit Owner approval.
 - This status becomes "merged into main" only when the Owner merges PR #94.
 
 ## 9. Evidence and Documentation

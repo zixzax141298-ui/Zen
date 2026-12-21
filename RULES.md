@@ -251,10 +251,12 @@ must remain available and accurately classified.
   as its authority. This section only records status; it grants no authority.
 - PR #93 contract documents are DRAFT awaiting Owner review. OD-ARR-003 and
   OD-ARR-005 are recorded as CLOSED there; the remaining OD-ARR items are OPEN.
-- Array v0.2 does not change CORE-01's status. **Owner confirmation requested:**
-  the CORE-01 exclusions (language semantics, production implementation) and the
-  Array mandate are not reconciled in any governance document; this is an open
-  conflict under Section 2 and is not resolved here.
+- **Owner decision (stated in chat, 2026-12-21):** Array changes are explicitly
+  intended for `main`. For the Array v0.2 scope only (PR #94), this takes
+  precedence over the CORE-01 exclusions on language semantics and production
+  implementation. The exception is narrow: it covers no other language change,
+  and CORE-01's status is unchanged. Other language-semantics changes need their
+  own explicit Owner approval.
 - Merging PR #94 is an Owner action.
 
 ## 15. ZEAI Security and Authority

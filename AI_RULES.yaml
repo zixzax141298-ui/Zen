@@ -247,9 +247,14 @@ array_v02:
     - "OD-ARR-003"
     - "OD-ARR-005"
   other_array_open_decisions_status: "OPEN"
-  changes_core_01_status: false
-  open_conflict_requires_owner_confirmation:
-    - "CORE-01 exclusions list language-semantics and production-implementation changes; precedence of the Array mandate over them is not stated in any governance document."
+  owner_decision:
+    recorded_from: "Owner statement in chat, 2026-12-21"
+    array_changes_intended_for_main: true
+    precedence_over_core_01_exclusions: "ARRAY_V02_SCOPE_ONLY"
+    applies_to: "Content of PR 94 only"
+    extends_to_other_language_changes: false
+    changes_core_01_status: false
+    other_language_semantics_changes_require_new_owner_approval: true
   merge_authorized: false
 
 preserved_workstreams:
