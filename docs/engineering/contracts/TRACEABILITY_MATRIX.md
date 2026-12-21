@@ -88,8 +88,8 @@ Format: **Contract → Decision → Acceptance Test → Implementation Status �
 | Nested arrays | OD-ARR-006 | AT-ARR-003 | BLOCKED | NOT_TESTED |
 | Empty arrays | OD-ARR-007 | AT-ARR-001 | BLOCKED | NOT_TESTED |
 | Trailing comma | OD-ARR-008 | AT-ARR-004 | BLOCKED | NOT_TESTED |
-| Heterogeneous | OD-ARR-003 | AT-ARR-006 | BLOCKED | NOT_TESTED |
-| Value/reference | OD-ARR-005 | AT-ARR-007, AT-ARR-010, AT-DS-004 | BLOCKED | NOT_TESTED |
+| Heterogeneous | OD-ARR-003 (CLOSED: homogeneous) | AT-ARR-006 | IMPLEMENTED in PR #94 (unmerged) | OBSERVED (local, PR #94 branch): `ArraySemanticTests.test_mixed_literal_rejected` in `tests/test_array_v02.py`, `test_array_rejects_heterogeneous_construction` and `test_array_rejects_bool_in_int` in `tests/test_audit_fixes.py`. Remote CI: NOT_TESTED |
+| Value/reference | OD-ARR-005 (CLOSED: value semantics) | AT-ARR-007, AT-ARR-010, AT-DS-004 | IMPLEMENTED in PR #94 (unmerged) | OBSERVED (local, PR #94 branch): `IndexWriteTests.test_value_semantics_alias_unchanged` in `tests/test_array_v02_ops.py`. Remote CI: NOT_TESTED |
 | Growable | OD-ARR-004 | AT-ARR-008 | BLOCKED | NOT_TESTED |
 | S-IDX-000 (no index syntax) | — | AT-IDX-* current syntax reject | ESTABLISHED absence | NOT_TESTED |
 | Index form | OD-IDX-001 | AT-IDX-001..007 | BLOCKED | NOT_TESTED |

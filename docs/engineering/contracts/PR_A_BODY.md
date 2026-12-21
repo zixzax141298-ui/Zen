@@ -39,9 +39,13 @@ Documentation-only language foundation contracts for Zen, remediated after ZENTY
 | BLOCKED feature specs | 36 |
 | Primary Open Decision IDs | 47 |
 
+## Relationship to PR #94
+
+PR #94 implements Array v0.2 and closes OD-ARR-003 and OD-ARR-005. This PR records those two closures; the remaining OD-ARR-* items stay formally OPEN (see the RFC closure section). Merge order is not required, but merging both leaves the RFC and the implementation consistent.
+
 ## Merge authorization
 
-**None.**
+**None.** Merge remains an explicit Owner action.
 
 ---
 

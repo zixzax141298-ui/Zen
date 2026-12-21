@@ -666,7 +666,7 @@ Companion files:
 - No merge authorization
 - No production runtime change in this PR
 - No silent amendment of `docs/03-language-specification.md` normative text beyond this contracts package
-- No claim that arrays exist in Zen today
+- No claim that arrays exist in Zen `main` today. Array v0.2 is implemented only on the unmerged PR #94 branch; see "Open Decision Closure Status" below
 
 ---
 
@@ -674,15 +674,29 @@ Companion files:
 
 ---
 
-## Status Penutupan Open Decision (PR #94)
+## Open Decision Closure Status (PR #94)
 
-Keputusan berikut mengikuti jawaban Owner yang sudah tercatat pada implementasi Array v0.2 (PR #94).
+The following closures record Owner answers already captured during the Array v0.2
+implementation in PR #94 (Owner comment on PR #94). They take effect for `main`
+only when PR #94 is merged. Implementation status is **IMPLEMENTED on the PR #94 branch,
+not merged**; remote CI for that branch is NOT_TESTED in this document.
 
-| OD | Status | Keputusan | Konsekuensi |
+| OD | Status | Decision | Consequence |
 |---|---|---|---|
-| OD-ARR-003 | CLOSED | Homogen. Semua elemen harus bertipe sama. | `ArrayValue` menolak elemen bertipe berbeda saat konstruksi (`HomogeneousViolation`, subkelas `ZenRuntimeError`). Literal heterogen ditolak. Rekomendasi awal RFC (heterogen) tidak diadopsi. |
-| OD-ARR-005 | CLOSED | Value semantics. Assignment dan parameter menyalin isi. | `append` dan `remove` mengembalikan array baru. Index write menggunakan copy-on-write dan hanya mengganti root. Alias tidak terpengaruh mutasi. |
-| OD-ARR-001, 002, 004, 006 – 010 | OPEN | Menunggu keputusan maintainer. | Tidak ada perubahan. |
-| OD-IDX-*, OD-BND-*, OD-MUT-*, OD-DS-*, OD-RES-* | OPEN | Menunggu keputusan maintainer. | Tidak ada perubahan. |
+| OD-ARR-003 | CLOSED | Homogeneous. All elements must share one type. | `ArrayValue` rejects elements of a different type at construction (`HomogeneousViolation`, a subclass of `ZenRuntimeError`). Heterogeneous literals are rejected. The initial RFC recommendation (heterogeneous) was not adopted. |
+| OD-ARR-005 | CLOSED | Value semantics. Assignment and parameter passing copy the contents. | `append` and `remove` return a new array. Index write uses copy-on-write and only replaces the root variable. Aliases are unaffected by mutation. |
+| OD-ARR-001, 002, 004, 006 – 010 | OPEN (formal record) | Awaiting a recorded Owner decision in this RFC. | See the note below. |
+| OD-IDX-*, OD-BND-*, OD-MUT-*, OD-DS-*, OD-RES-* | OPEN | Awaiting Owner decision. | No change. |
 
-Mutabilitas `const`: reassignment variabel `const` dan index write pada `const` ditolak oleh analyzer (`Cannot assign to constant`). Built-in `length`, `append`, `remove` dan nama yang sama tidak boleh dideklarasikan (`ZSS-S025`).
+**Note on recorded versus implemented behavior.** `docs/engineering/ZSS-06_ARRAY_GRAMMAR_V0_2.md`
+(PR #94) already describes behavior that touches OD-ARR-001, 002, 004, 006, 007 and 008
+(array introduction, literal syntax, `append`/`remove` returning new arrays, nested
+arrays, empty literal requiring a type context, no trailing comma). This RFC does
+**not** close those decisions, because no Owner decision for them is recorded here.
+The Owner should either record them as CLOSED in a follow-up edit or confirm they
+remain OPEN; until then the table above is the authoritative status.
+
+`const` mutability: reassignment of a `const` variable and index write on a `const`
+variable are rejected by the analyzer (`Cannot assign to constant`). The built-ins
+`length`, `append` and `remove` are reserved names and cannot be declared as a variable,
+function, or parameter (`ZSS-S025`).
