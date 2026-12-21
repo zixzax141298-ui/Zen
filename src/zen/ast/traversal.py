@@ -16,6 +16,10 @@ from .nodes import (
     ReturnStmt,
     UnaryExpr,
     VarDecl,
+    ArrayLiteralExpr,
+    IndexAssignExpr,
+    IndexExpr,
+    TypeNode,
     WhileStmt,
 )
 
@@ -33,7 +37,19 @@ def iter_child_nodes(node: Node) -> Iterator[Node]:
         children = (node.body,)
 
     elif isinstance(node, VarDecl):
-        children = (node.initializer,)
+        children = (node.type_annotation, node.initializer)
+
+    elif isinstance(node, TypeNode):
+        children = (node.element,)
+
+    elif isinstance(node, ArrayLiteralExpr):
+        children = node.elements
+
+    elif isinstance(node, IndexExpr):
+        children = (node.target, node.index)
+
+    elif isinstance(node, IndexAssignExpr):
+        children = (node.target, node.value)
 
     elif isinstance(node, IfStmt):
         children = (

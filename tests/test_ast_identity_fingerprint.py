@@ -3,6 +3,8 @@ import re
 import unittest
 from unittest.mock import patch
 
+from zen import parse
+
 from zen.ast.fingerprint import _NODE_SCHEMAS
 from zen.ast.validation import ASTValidationResult
 
@@ -638,6 +640,40 @@ class ASTIdentityFingerprintTests(unittest.TestCase):
                 )
 
 
+
+    def test_v02_type_annotation_is_rejected_by_v1_fingerprint(self):
+        typed_program = parse("let a: Array<Integer> = source")
+        untyped_program = parse("let a = source")
+
+        # Legacy untyped declaration remains fingerprintable under v1.
+        untyped_fingerprint = fingerprint_ast(untyped_program)
+        self.assertRegex(
+            untyped_fingerprint,
+            r"^zen-ast-sha256-v1:[0-9a-f]{64}$",
+        )
+
+        # v1 must not silently omit the new type_annotation field.
+        with self.assertRaises(ASTFingerprintError) as context:
+            fingerprint_ast(typed_program)
+
+        self.assertIn(
+            "type annotation outside fingerprint schema v1",
+            str(context.exception),
+        )
+
+    def test_v02_array_nodes_are_rejected_by_v1_fingerprint(self):
+        sources = (
+            "let a = [1]",
+            "let a = source[0]",
+            "let a = [1]\na[0] = 2",
+        )
+
+        for source in sources:
+            with self.subTest(source=source):
+                program = parse(source)
+
+                with self.assertRaises(ASTFingerprintError):
+                    fingerprint_ast(program)
 
     def test_invalid_root_type_is_rejected(self):
         with self.assertRaises(ASTFingerprintError) as context:
