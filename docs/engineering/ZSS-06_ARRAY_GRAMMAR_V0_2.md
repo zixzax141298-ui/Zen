@@ -33,6 +33,9 @@ postfix       := primary { "(" args ")" | "[" expression "]" }
 ## 3. Static and runtime checking
 
 - Static (semantic analyzer): diagnostics ZSS-S020..S024 where types are statically known.
+- Array type keys (`Array<T>`) are validated, not sliced blindly: a malformed key
+  is a semantic internal error (`ValueError`) or a `ZenRuntimeError` at runtime
+  (fail closed).
 - Runtime (interpreter): every element and every value flowing into a typed Array is
   checked against its element type. This covers dynamically typed values such as
   function results, which the analyzer cannot type (dynamic typing, Owner model).
@@ -48,7 +51,9 @@ Implemented (value semantics: no operation changes an Array object in place):
 | `append(a, x)` | Returns a new Array with `x` at the end. `x` must match the element type. |
 | `remove(a, i)` | Returns a new Array without element `i`. `i` must be an in-bounds Integer. |
 
-`length`, `append`, `remove` are reserved names (ZSS-S025). Declaring them is an error.
+`length`, `append`, `remove` are reserved names (ZSS-S025). Using one as a variable,
+function, or parameter name is an error. A reserved name is never bound as a user
+symbol; the initializer or function body is still analyzed so other diagnostics stay visible.
 Negative indexes are runtime errors (Owner decision: keep).
 
 ## 4a. Still blocked (fail closed)
@@ -72,5 +77,5 @@ Negative indexes are runtime errors (Owner decision: keep).
 | ZSS-S022 | Declaration or assignment type mismatch for an Array variable |
 | ZSS-S023 | Indexing a statically known non-array |
 | ZSS-S024 | Statically known non-Integer index |
-| ZSS-S025 | Declaration uses a reserved built-in name |
+| ZSS-S025 | Variable, function, or parameter uses a reserved built-in name. The message is English, states that the name is reserved, and includes the symbol |
 | ZSS-S026 | Built-in argument type mismatch |
