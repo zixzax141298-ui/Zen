@@ -745,6 +745,28 @@ class SandboxBoundaryConsistencyTests(unittest.TestCase):
         self.assertEqual(backend.calls, ["probe", "execute"])
         self.assertEqual(result.stdout, b"ok")
 
+    def test_backend_result_metadata_is_preserved(self):
+        class MetadataBackend(FakeBackend):
+            def execute(self, request, policy, output):
+                output.write_stdout(b"ok")
+                return SandboxResult(
+                    0,
+                    stop_verified=True,
+                    evidence_lines=(
+                        "OBSERVED backend_stop=confirmed",
+                    ),
+                )
+
+        result = SandboxRuntime(
+            self.policy, MetadataBackend()
+        ).run(["echo"], cwd=self.root)
+
+        self.assertTrue(result.stop_verified)
+        self.assertEqual(
+            result.evidence_lines,
+            ("OBSERVED backend_stop=confirmed",),
+        )
+
     def test_capability_report_subclass_is_rejected(self):
         class DerivedReport(CapabilityReport):
             pass
@@ -826,6 +848,22 @@ class SandboxBoundaryConsistencyTests(unittest.TestCase):
             SandboxRuntime(
                 self.policy, SwallowingBackend()
             ).run(["echo"], cwd=self.root)
+
+
+
+class SandboxResultEvidenceContractTests(unittest.TestCase):
+    def test_default_stop_verified_is_false(self):
+        result = SandboxResult(0)
+        self.assertFalse(result.stop_verified)
+        self.assertEqual(result.evidence_lines, ())
+
+    def test_invalid_evidence_lines_rejected(self):
+        with self.assertRaises(ValueError):
+            SandboxResult(0, evidence_lines=["not-a-tuple"])  # type: ignore[arg-type]
+
+    def test_evidence_lines_must_be_strings(self):
+        with self.assertRaises(ValueError):
+            SandboxResult(0, evidence_lines=(1,))  # type: ignore[arg-type]
 
 
 

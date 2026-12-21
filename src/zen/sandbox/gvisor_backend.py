@@ -691,19 +691,12 @@ class GVisorBackend:
                     ) from exc
 
             if timed_out:
-                return SandboxResult(
-                    exit_code=-1,
-                    stdout=b"",
-                    stderr=b"",
-                    timed_out=True,
+                evidence.extend(
+                    (
+                        "ATTEMPTED stop_action=kill_process_group",
+                        "OBSERVED stop_reason=timeout",
+                    )
                 )
-
-            return SandboxResult(
-                exit_code=exit_code,
-                stdout=b"",
-                stderr=b"",
-                timed_out=False,
-            )
 
         finally:
             cleanup = self._cleanup(
@@ -745,3 +738,12 @@ class GVisorBackend:
                 )
 
             self.last_evidence_lines = list(evidence)
+
+        return SandboxResult(
+            exit_code=-1 if timed_out else exit_code,
+            stdout=b"",
+            stderr=b"",
+            timed_out=timed_out,
+            stop_verified=False,
+            evidence_lines=tuple(evidence),
+        )
