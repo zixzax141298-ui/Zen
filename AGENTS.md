@@ -220,6 +220,27 @@ Core-First prioritization does not delete, invalidate, or silently close ZSS,
 ZB-07, ZIIF-01, or other preserved workstreams. Their history and artifacts
 must remain available and accurately classified.
 
+### Array v0.2 (ZSS-06) — Status Record
+
+**Status:** IMPLEMENTED ON DEVELOPMENT BRANCH (PR #94) — NOT MERGED.
+
+- Authority cited by `docs/engineering/ZSS-06_ARRAY_GRAMMAR_V0_2.md`: an
+  Owner-authorized engineering mandate ("ZEN ARRAY ENGINEERING"). This record
+  does not create, extend, or confirm that authority.
+- Companion contract documents (PR #93) are DRAFT awaiting Owner review.
+  OD-ARR-003 (homogeneous) and OD-ARR-005 (value semantics) are recorded as
+  CLOSED there; other OD-ARR items remain formally OPEN.
+- Array v0.2 is separate from the CORE-01 audit scope and does not change
+  CORE-01's status or its "implementation not authorized" statement.
+- **Owner decision (stated in chat, 2026-12-21):** Array changes are explicitly
+  intended for `main`. For the **Array v0.2 scope only** (the content of PR #94),
+  this takes precedence over the CORE-01 exclusions on language semantics and
+  production implementation. The exception is narrow: it does not apply to any
+  other language change, and CORE-01's own status and "implementation not
+  authorized" statement are unchanged. Any other language-semantics change needs
+  its own explicit Owner approval.
+- This status becomes "merged into main" only when the Owner merges PR #94.
+
 ## 9. Evidence and Documentation
 
 Use these evidence labels consistently:

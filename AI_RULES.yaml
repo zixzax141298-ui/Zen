@@ -233,6 +233,30 @@ governance_alignment:
   governance_document_changes_authorized: true
   merge_authorized: false
 
+array_v02:
+  id: "ZSS-06"
+  name: "Array Grammar v0.2"
+  status: "IMPLEMENTED_ON_DEVELOPMENT_BRANCH_NOT_MERGED"
+  pull_request: 94
+  document: "docs/engineering/ZSS-06_ARRAY_GRAMMAR_V0_2.md"
+  authority_cited_by_document: "Owner-authorized engineering mandate (ZEN ARRAY ENGINEERING)"
+  status_record_grants_authority: false
+  contracts_pull_request: 93
+  contracts_status: "DRAFT_AWAITING_OWNER_REVIEW"
+  closed_open_decisions:
+    - "OD-ARR-003"
+    - "OD-ARR-005"
+  other_array_open_decisions_status: "OPEN"
+  owner_decision:
+    recorded_from: "Owner statement in chat, 2026-12-21"
+    array_changes_intended_for_main: true
+    precedence_over_core_01_exclusions: "ARRAY_V02_SCOPE_ONLY"
+    applies_to: "Content of PR 94 only"
+    extends_to_other_language_changes: false
+    changes_core_01_status: false
+    other_language_semantics_changes_require_new_owner_approval: true
+  merge_authorized: false
+
 preserved_workstreams:
   ZSS:
     id: "ZSS"
