@@ -350,7 +350,9 @@ class GVisorBackendTests(unittest.TestCase):
                 self.assertIn("test-1.0", report.evidence)
 
 
-    def _make_execute_cleanup_failure_fixture(self, run_side_effect=None):
+    def _make_execute_cleanup_failure_fixture(
+        self, run_side_effect=None, cleanup_succeeds=False
+    ):
         runtime = RunscRuntimeInfo(
             path="/usr/bin/runsc",
             version="test",
@@ -361,13 +363,15 @@ class GVisorBackendTests(unittest.TestCase):
         backend._resolve_runtime = mock.Mock(return_value=runtime)
 
         cleanup_report = mock.Mock()
-        cleanup_report.security_relevant_failure = True
+        cleanup_report.security_relevant_failure = not cleanup_succeeds
         cleanup_report.delete_attempted = True
-        cleanup_report.delete_succeeded = False
-        cleanup_report.delete_error = "delete denied"
+        cleanup_report.delete_succeeded = cleanup_succeeds
+        cleanup_report.delete_error = (
+            "" if cleanup_succeeds else "delete denied"
+        )
         cleanup_report.state_dir_error = ""
         cleanup_report.to_evidence_lines.return_value = [
-            "OBSERVED cleanup_delete_succeeded=False"
+            f"OBSERVED cleanup_delete_succeeded={cleanup_succeeds}"
         ]
 
         cleanup_calls = []
@@ -413,6 +417,48 @@ class GVisorBackendTests(unittest.TestCase):
                 return backend.execute(request, self.policy, output)
 
         return backend, invoke, cleanup_report, cleanup_calls
+
+    def test_execute_timeout_returns_attempt_and_cleanup_evidence(self):
+        backend, invoke, report, cleanup_calls = (
+            self._make_execute_cleanup_failure_fixture(
+                run_side_effect=SandboxUnavailableError(
+                    "command timed out after 1 seconds"
+                ),
+                cleanup_succeeds=True,
+            )
+        )
+
+        result = invoke()
+
+        self.assertTrue(result.timed_out)
+        self.assertEqual(result.exit_code, -1)
+        self.assertFalse(result.stop_verified)
+
+        self.assertIn(
+            "ATTEMPTED stop_action=kill_process_group",
+            result.evidence_lines,
+        )
+        self.assertIn(
+            "OBSERVED stop_reason=timeout",
+            result.evidence_lines,
+        )
+        self.assertIn(
+            "OBSERVED cleanup_delete_succeeded=True",
+            result.evidence_lines,
+        )
+
+        self.assertFalse(
+            any(
+                line.startswith("OBSERVED stop_action=")
+                for line in result.evidence_lines
+            )
+        )
+
+        self.assertEqual(
+            tuple(backend.last_evidence_lines),
+            result.evidence_lines,
+        )
+        self.assertEqual(len(cleanup_calls), 1)
 
     def test_execute_success_is_cancelled_when_cleanup_fails(self):
         backend, invoke, report, cleanup_calls = (

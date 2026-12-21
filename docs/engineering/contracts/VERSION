@@ -1,0 +1,14 @@
+Contract set version: 0.2.1-draft
+Documents in this set:
+  - ZEN_SANDBOX_ARCHITECTURE.md
+  - ZEN_SANDBOX_EXECUTION_CONTRACT.md
+  - ZEN_SANDBOX_FAILURE_RECOVERY.md
+  - ZEN_SANDBOX_EVIDENCE_CONTRACT.md
+  - ZEN_SANDBOX_THREAT_MODEL.md
+
+Change control:
+  - Normative changes increment the contract-set version.
+  - Open decisions and non-normative notes do not.
+  - All five documents must declare the same contract-set version.
+
+This file is documentation metadata only. It is not implementation evidence.
