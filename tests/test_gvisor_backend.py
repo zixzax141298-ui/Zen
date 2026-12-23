@@ -9,6 +9,8 @@ are skipped when the runtime is absent.
 from __future__ import annotations
 
 import os
+import sys
+import time
 import subprocess
 import tempfile
 import unittest
@@ -29,11 +31,124 @@ from zen.sandbox.contracts import (
     SandboxRequest,
 )
 from zen.sandbox.gvisor_backend import (
+    CleanupReport,
     RunscDiscoveryError,
     RunscRuntimeInfo,
     discover_runsc,
     _make_container_id,
+    _bounded_run,
 )
+
+
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "Linux process-group test")
+class GVisorProcessGroupLifecycleTests(unittest.TestCase):
+    def _pid_state(self, pid):
+        stat_path = Path(f"/proc/{pid}/stat")
+        if not stat_path.exists():
+            return None
+        try:
+            content = stat_path.read_text(encoding="utf-8")
+            return content[content.rfind(")") + 2:].split()[0]
+        except (OSError, IndexError):
+            return None
+
+    def _wait_until_stopped(self, pid, timeout=3.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            state = self._pid_state(pid)
+            if state is None or state == "Z":
+                return True
+            time.sleep(0.02)
+        return False
+
+    def test_leader_exit_terminates_inherited_process_group(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pid_file = Path(directory) / "child.pid"
+
+            child_code = (
+                "import subprocess,sys,time,pathlib;"
+                "p=subprocess.Popen([sys.executable,'-c',"
+                "'import time; time.sleep(60)']);"
+                f"pathlib.Path({str(pid_file)!r}).write_text(str(p.pid));"
+            )
+
+            result = _bounded_run(
+                [sys.executable, "-c", child_code],
+                timeout=5.0,
+                max_output_bytes=4096,
+            )
+
+            self.assertEqual(result.returncode, 0)
+            self.assertTrue(pid_file.exists())
+
+            child_pid = int(pid_file.read_text(encoding="utf-8"))
+
+            try:
+                self.assertTrue(
+                    self._wait_until_stopped(child_pid),
+                    f"Descendant masih berjalan: PID {child_pid}",
+                )
+            finally:
+                if self._pid_state(child_pid) not in (None, "Z"):
+                    try:
+                        os.kill(child_pid, 9)
+                    except ProcessLookupError:
+                        pass
+
+    def test_stdin_delivery_is_covered_by_timeout(self):
+        payload = b"x" * (4 * 1024 * 1024)
+
+        with self.assertRaisesRegex(
+            SandboxUnavailableError,
+            "timed out",
+        ):
+            _bounded_run(
+                [
+                    sys.executable,
+                    "-c",
+                    "import time; time.sleep(60)",
+                ],
+                timeout=0.25,
+                max_output_bytes=4096,
+                stdin_data=payload,
+            )
+
+    def test_stdout_and_stderr_are_captured(self):
+        result = _bounded_run(
+            [
+                sys.executable,
+                "-c",
+                "import sys;"
+                "sys.stdout.buffer.write(b'OUT');"
+                "sys.stderr.buffer.write(b'ERR')",
+            ],
+            timeout=3.0,
+            max_output_bytes=4096,
+        )
+
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, b"OUT")
+        self.assertEqual(result.stderr, b"ERR")
+
+    def test_output_limit_terminates_command(self):
+        with self.assertRaisesRegex(
+            SandboxUnavailableError,
+            "output exceeded bound",
+        ):
+            _bounded_run(
+                [
+                    sys.executable,
+                    "-c",
+                    "import sys,time;"
+                    "sys.stdout.write('x'*100000);"
+                    "sys.stdout.flush();"
+                    "time.sleep(60)",
+                ],
+                timeout=5.0,
+                max_output_bytes=128,
+            )
 
 
 class GVisorHostProbeTests(unittest.TestCase):
@@ -364,6 +479,9 @@ class GVisorBackendTests(unittest.TestCase):
 
         cleanup_report = mock.Mock()
         cleanup_report.security_relevant_failure = not cleanup_succeeds
+        cleanup_report.termination_attempted = False
+        cleanup_report.termination_command_succeeded = False
+        cleanup_report.termination_error = ""
         cleanup_report.delete_attempted = True
         cleanup_report.delete_succeeded = cleanup_succeeds
         cleanup_report.delete_error = (
@@ -376,10 +494,11 @@ class GVisorBackendTests(unittest.TestCase):
 
         cleanup_calls = []
 
-        def cleanup(runtime_arg, container_id, state_dir, *,
-                    container_was_registered):
-            cleanup_calls.append(container_id)
-            state_dir.cleanup()
+        def cleanup(
+            runtime_arg, container_id, state_dir, *,
+            container_was_registered, termination_required=False,
+        ):
+            cleanup_calls.append((container_id, termination_required))
             return cleanup_report
 
         backend._cleanup = mock.Mock(side_effect=cleanup)
@@ -434,7 +553,7 @@ class GVisorBackendTests(unittest.TestCase):
         self.assertEqual(result.exit_code, -1)
         self.assertFalse(result.stop_verified)
 
-        self.assertIn(
+        self.assertNotIn(
             "ATTEMPTED stop_action=kill_process_group",
             result.evidence_lines,
         )
@@ -459,6 +578,57 @@ class GVisorBackendTests(unittest.TestCase):
             result.evidence_lines,
         )
         self.assertEqual(len(cleanup_calls), 1)
+        self.assertTrue(cleanup_calls[0][1])
+
+    def test_execute_success_does_not_require_guest_termination(self):
+        backend, invoke, report, cleanup_calls = (
+            self._make_execute_cleanup_failure_fixture(
+                cleanup_succeeds=True,
+            )
+        )
+
+        result = invoke()
+
+        self.assertEqual(result.exit_code, 0)
+        self.assertEqual(len(cleanup_calls), 1)
+        self.assertFalse(cleanup_calls[0][1])
+
+    def test_execute_nonzero_exit_requires_guest_termination(self):
+        backend, invoke, report, cleanup_calls = (
+            self._make_execute_cleanup_failure_fixture(
+                run_side_effect=lambda *args, **kwargs: (
+                    subprocess.CompletedProcess(
+                        args=["runsc", "run"],
+                        returncode=23,
+                        stdout=b"",
+                        stderr=b"workload failed",
+                    )
+                ),
+                cleanup_succeeds=True,
+            )
+        )
+
+        result = invoke()
+
+        self.assertEqual(result.exit_code, 23)
+        self.assertEqual(len(cleanup_calls), 1)
+        self.assertTrue(cleanup_calls[0][1])
+
+    def test_execute_output_overflow_requires_guest_termination(self):
+        backend, invoke, report, cleanup_calls = (
+            self._make_execute_cleanup_failure_fixture(
+                run_side_effect=SandboxUnavailableError(
+                    "output exceeded bound"
+                ),
+                cleanup_succeeds=True,
+            )
+        )
+
+        with self.assertRaises(SandboxExecutionError):
+            invoke()
+
+        self.assertEqual(len(cleanup_calls), 1)
+        self.assertTrue(cleanup_calls[0][1])
 
     def test_execute_success_is_cancelled_when_cleanup_fails(self):
         backend, invoke, report, cleanup_calls = (
@@ -494,9 +664,146 @@ class GVisorBackendTests(unittest.TestCase):
         self.assertIsInstance(original, SandboxExecutionError)
         self.assertIn("runsc run failed", str(original))
         self.assertIsInstance(original.__cause__, SandboxUnavailableError)
+        self.assertTrue(cleanup_calls[0][1])
         self.assertEqual(len(cleanup_calls), 1)
         backend._cleanup.assert_called_once()
 
+
+    def test_cleanup_reports_retained_state_directory_path(self):
+        import shutil
+        import tempfile
+        from pathlib import Path
+
+        state_dir = Path(
+            tempfile.mkdtemp(prefix="zen-gvisor-retained-test-")
+        ).resolve()
+
+        try:
+            def runner(argv, **kwargs):
+                return subprocess.CompletedProcess(
+                    args=argv,
+                    returncode=1,
+                    stdout=b"",
+                    stderr=b"termination denied",
+                )
+
+            backend = GVisorBackend(command_runner=runner)
+            runtime = RunscRuntimeInfo(
+                path="/usr/bin/runsc",
+                version="test",
+                platform="systrap",
+                raw_version_output="test",
+            )
+
+            report = backend._cleanup(
+                runtime,
+                "zen-retained-state-test",
+                state_dir,
+                container_was_registered=True,
+                termination_required=True,
+            )
+
+            self.assertEqual(report.state_dir_path, str(state_dir))
+            self.assertTrue(report.state_dir_retained)
+            self.assertEqual(report.state_dir_status, "retained")
+            self.assertFalse(report.state_dir_removed)
+            self.assertTrue(state_dir.is_dir())
+
+            evidence = report.to_evidence_lines()
+            self.assertIn(
+                f"OBSERVED cleanup_state_dir_path={state_dir}",
+                evidence,
+            )
+            self.assertIn(
+                "OBSERVED cleanup_state_dir_retained=True",
+                evidence,
+            )
+            self.assertIn(
+                "OBSERVED cleanup_state_dir_status=retained",
+                evidence,
+            )
+        finally:
+            shutil.rmtree(state_dir, ignore_errors=True)
+
+    def test_cleanup_termination_failure_preserves_state_and_skips_delete(self):
+        calls = []
+
+        def runner(argv, **kwargs):
+            calls.append(argv)
+            return subprocess.CompletedProcess(
+                args=argv, returncode=1,
+                stdout=b"", stderr=b"termination denied",
+            )
+
+        backend = GVisorBackend(command_runner=runner)
+        state_dir = mock.Mock()
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        report = backend._cleanup(
+            runtime,
+            "zen-termination-fail",
+            state_dir,
+            container_was_registered=True,
+            termination_required=True,
+        )
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(
+            calls[0][1:],
+            ["kill", "--all", "zen-termination-fail", "KILL"],
+        )
+        self.assertTrue(report.termination_attempted)
+        self.assertFalse(report.termination_command_succeeded)
+        self.assertFalse(report.delete_attempted)
+        self.assertFalse(report.state_dir_removed)
+        state_dir.cleanup.assert_not_called()
+        self.assertTrue(report.security_relevant_failure)
+
+    def test_cleanup_termination_precedes_delete_and_state_removal(self):
+        calls = []
+
+        def runner(argv, **kwargs):
+            calls.append(argv)
+            return subprocess.CompletedProcess(
+                args=argv, returncode=0,
+                stdout=b"", stderr=b"",
+            )
+
+        backend = GVisorBackend(command_runner=runner)
+        state_dir = mock.Mock()
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        report = backend._cleanup(
+            runtime,
+            "zen-termination-success",
+            state_dir,
+            container_was_registered=True,
+            termination_required=True,
+        )
+
+        self.assertEqual(
+            [call[1:] for call in calls],
+            [
+                ["kill", "--all", "zen-termination-success", "KILL"],
+                ["delete", "--force", "zen-termination-success"],
+            ],
+        )
+        self.assertTrue(report.termination_attempted)
+        self.assertTrue(report.termination_command_succeeded)
+        self.assertTrue(report.delete_succeeded)
+        self.assertTrue(report.state_dir_removed)
+        state_dir.cleanup.assert_called_once()
+        self.assertFalse(report.security_relevant_failure)
 
     def test_cleanup_success_records_container_and_state_cleanup(self):
         calls = []
@@ -556,7 +863,8 @@ class GVisorBackendTests(unittest.TestCase):
         self.assertTrue(report.delete_attempted)
         self.assertFalse(report.delete_succeeded)
         self.assertIn("delete denied", report.delete_error)
-        self.assertTrue(report.state_dir_removed)
+        self.assertFalse(report.state_dir_removed)
+        state_dir.cleanup.assert_not_called()
         self.assertTrue(report.security_relevant_failure)
 
     def test_cleanup_state_directory_failure_is_security_relevant(self):
@@ -616,6 +924,70 @@ class GVisorBackendTests(unittest.TestCase):
         self.assertTrue(report.state_dir_removed)
         self.assertFalse(report.security_relevant_failure)
         state_dir.cleanup.assert_called_once()
+
+
+
+
+    def test_diagnostic_evidence_is_isolated_between_threads(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        backend = GVisorBackend()
+        barrier = Barrier(2)
+
+        def worker(label):
+            expected = [f"OBSERVED execution={label}"]
+            backend.last_evidence_lines = expected
+            barrier.wait(timeout=5)
+            return backend.last_evidence_lines
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first = executor.submit(worker, "first")
+            second = executor.submit(worker, "second")
+
+            self.assertEqual(
+                first.result(timeout=10),
+                ["OBSERVED execution=first"],
+            )
+            self.assertEqual(
+                second.result(timeout=10),
+                ["OBSERVED execution=second"],
+            )
+
+    def test_diagnostic_cleanup_is_isolated_between_threads(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        backend = GVisorBackend()
+        barrier = Barrier(2)
+
+        def worker(container_id):
+            backend.last_cleanup = CleanupReport(
+                container_id=container_id
+            )
+            barrier.wait(timeout=5)
+            report = backend.last_cleanup
+            return None if report is None else report.container_id
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first = executor.submit(worker, "zen-first")
+            second = executor.submit(worker, "zen-second")
+
+            self.assertEqual(first.result(timeout=10), "zen-first")
+            self.assertEqual(second.result(timeout=10), "zen-second")
+
+    def test_execute_invalid_request_clears_stale_diagnostics(self):
+        backend = GVisorBackend()
+        backend.last_evidence_lines = ["OBSERVED old_execution=true"]
+        backend.last_cleanup = CleanupReport(container_id="zen-old")
+
+        output = SandboxOutputCollector(1024)
+
+        with self.assertRaises(SandboxExecutionError):
+            backend.execute(None, self.policy, output)
+
+        self.assertEqual(backend.last_evidence_lines, [])
+        self.assertIsNone(backend.last_cleanup)
 
 
 @unittest.skip(

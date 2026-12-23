@@ -24,7 +24,9 @@ import stat
 import subprocess
 import tempfile
 import threading
+from contextvars import ContextVar
 import time
+import selectors
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
@@ -78,18 +80,42 @@ class CleanupReport:
     """Record of cleanup attempts; failures are evidence, not silent."""
 
     container_id: str
+    termination_attempted: bool = False
+    termination_command_succeeded: bool = False
+    termination_error: str = ""
     delete_attempted: bool = False
     delete_succeeded: bool = False
     delete_error: str = ""
     state_dir_removed: bool = False
+    state_dir_path: str = ""
+    state_dir_retained: bool = False
+    state_dir_status: str = "not_created"
     state_dir_error: str = ""
 
     def to_evidence_lines(self) -> list[str]:
         lines = [
             f"OBSERVED cleanup_container_id={self.container_id}",
+            f"OBSERVED cleanup_termination_attempted={self.termination_attempted}",
+            f"OBSERVED cleanup_termination_command_succeeded={self.termination_command_succeeded}",
+        ]
+        if self.state_dir_path:
+            lines.append(
+                f"OBSERVED cleanup_state_dir_path={self.state_dir_path}"
+            )
+        lines.append(
+            f"OBSERVED cleanup_state_dir_retained={self.state_dir_retained}"
+        )
+        lines.append(
+            f"OBSERVED cleanup_state_dir_status={self.state_dir_status}"
+        )
+        if self.termination_error:
+            lines.append(
+                f"OBSERVED cleanup_termination_error={self.termination_error[:256]}"
+            )
+        lines.extend([
             f"OBSERVED cleanup_delete_attempted={self.delete_attempted}",
             f"OBSERVED cleanup_delete_succeeded={self.delete_succeeded}",
-        ]
+        ])
         if self.delete_error:
             lines.append(f"OBSERVED cleanup_delete_error={self.delete_error[:256]}")
         lines.append(f"OBSERVED cleanup_state_dir_removed={self.state_dir_removed}")
@@ -99,32 +125,58 @@ class CleanupReport:
 
     @property
     def security_relevant_failure(self) -> bool:
-        """True when container or temporary state may remain."""
+        """True when guest termination, container deletion, or state cleanup fails."""
+        termination_failed = (
+            self.termination_attempted and not self.termination_command_succeeded
+        )
         container_cleanup_failed = (
             self.delete_attempted and not self.delete_succeeded
         )
         state_cleanup_failed = bool(self.state_dir_error)
-        return container_cleanup_failed or state_cleanup_failed
+        return (
+            termination_failed
+            or container_cleanup_failed
+            or state_cleanup_failed
+        )
 
 
 class RunscDiscoveryError(SandboxUnavailableError):
     """Raised when runsc cannot be located or validated for execution."""
 
 
-def _kill_process_group(proc: subprocess.Popen[bytes]) -> None:
-    """Best-effort termination of the process and its group."""
+
+def _kill_process_group(
+    proc: subprocess.Popen[bytes],
+    process_group_id: int | None = None,
+) -> None:
+    """Terminate the captured process group and reap the direct child.
+
+    A successful killpg call is not proof that every descendant stopped.
+    The caller must retain its independent cleanup evidence.
+    """
+    pgid = process_group_id
+    if pgid is None:
+        pgid = proc.pid
+
     try:
-        if proc.pid:
-            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-    except (OSError, ProcessLookupError):
+        if pgid > 0:
+            os.killpg(pgid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
+
+    try:
+        proc.wait(timeout=2.0)
+    except subprocess.TimeoutExpired:
         try:
             proc.kill()
         except OSError:
             pass
-    try:
-        proc.wait(timeout=2.0)
-    except Exception:
-        pass
+        try:
+            proc.wait(timeout=2.0)
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+
+
 
 
 def _stream_bounded(
@@ -133,35 +185,39 @@ def _stream_bounded(
     limit: int,
     on_chunk: Callable[[bytes], None] | None = None,
 ) -> tuple[bytearray, bool]:
-    """Read from a binary stream with a hard byte limit.
-
-    Returns (data, exceeded). Calls on_chunk for each accepted chunk.
-    Stops reading once the limit would be exceeded.
-    """
+    """Read available binary data while retaining at most limit bytes."""
     buf = bytearray()
     exceeded = False
+
     if stream is None:
         return buf, False
+
+    reader = getattr(stream, "read1", stream.read)
+
     try:
         while True:
-            chunk = stream.read(_STREAM_CHUNK_SIZE)
+            chunk = reader(_STREAM_CHUNK_SIZE)
             if not chunk:
                 break
-            if len(buf) + len(chunk) > limit:
-                remaining = limit - len(buf)
-                if remaining > 0:
-                    part = chunk[:remaining]
-                    buf.extend(part)
-                    if on_chunk is not None:
-                        on_chunk(bytes(part))
+
+            remaining = max(0, limit - len(buf))
+            accepted = chunk[:remaining]
+
+            if accepted:
+                buf.extend(accepted)
+                if on_chunk is not None:
+                    on_chunk(bytes(accepted))
+
+            if len(accepted) != len(chunk):
                 exceeded = True
                 break
-            buf.extend(chunk)
-            if on_chunk is not None:
-                on_chunk(chunk)
+
     except (OSError, ValueError):
         pass
+
     return buf, exceeded
+
+
 
 
 def _bounded_run(
@@ -175,13 +231,24 @@ def _bounded_run(
     stdout_collector: Callable[[bytes], None] | None = None,
     stderr_collector: Callable[[bytes], None] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
-    """Run a command with argument array, timeout, and hard-bounded streaming output.
+    """Run a command with nonblocking bounded I/O and process-group cleanup.
 
-    Never uses shell=True. Output is streamed and truncated at max_output_bytes
-    per stream; the process group is terminated on overflow or timeout.
+    Output limits apply independently to stdout and stderr.
+    Timeout covers stdin delivery as well as process execution.
     """
-    if not argv or any(type(a) is not str for a in argv):
+    import selectors
+
+    if not argv or any(type(arg) is not str for arg in argv):
         raise ValueError("argv must be a non-empty sequence of strings")
+
+    if timeout <= 0:
+        raise ValueError("timeout must be positive")
+
+    if max_output_bytes < 0:
+        raise ValueError("max_output_bytes must not be negative")
+
+    if stdin_data is not None and not isinstance(stdin_data, bytes):
+        raise TypeError("stdin_data must be bytes or None")
 
     try:
         proc = subprocess.Popen(
@@ -192,67 +259,195 @@ def _bounded_run(
             cwd=cwd,
             env=dict(env) if env is not None else None,
             start_new_session=True,
+            bufsize=0,
         )
     except OSError as exc:
         raise SandboxUnavailableError(
             f"failed to spawn process: {argv[0]}"
         ) from exc
 
+    # start_new_session=True makes the child's PID its initial PGID.
+    # Capture this value immediately; getpgid(pid) can fail after leader exit.
+    process_group_id = proc.pid
+
     stdout_buf = bytearray()
     stderr_buf = bytearray()
     exceeded = False
     timed_out = False
 
-    def _reader(stream, target: bytearray, collector: Callable[[bytes], None] | None) -> None:
-        nonlocal exceeded
-        data, over = _stream_bounded(
-            stream, limit=max_output_bytes, on_chunk=collector
-        )
-        target.extend(data)
-        if over:
-            exceeded = True
+    selector = selectors.DefaultSelector()
+    streams = {}
+    stdin_offset = 0
+    deadline = time.monotonic() + timeout
+    cleanup_deadline = None
+    leader_exit_handled = False
+    termination_started = False
+
+    def close_stream(stream):
+        try:
+            selector.unregister(stream)
+        except (KeyError, ValueError, OSError):
+            pass
+        try:
+            stream.close()
+        except (OSError, ValueError):
+            pass
+
+    def terminate_group():
+        nonlocal termination_started, cleanup_deadline
+
+        if termination_started:
+            return
+
+        termination_started = True
+        cleanup_deadline = time.monotonic() + 2.0
+        _kill_process_group(proc, process_group_id)
+
+        if proc.stdin is not None:
+            close_stream(proc.stdin)
 
     try:
-        if stdin_data is not None and proc.stdin is not None:
+        for stream, target, collector in (
+            (proc.stdout, stdout_buf, stdout_collector),
+            (proc.stderr, stderr_buf, stderr_collector),
+        ):
+            if stream is None:
+                continue
+
+            os.set_blocking(stream.fileno(), False)
+            selector.register(stream, selectors.EVENT_READ)
+            streams[stream] = (target, collector)
+
+        if proc.stdin is not None:
+            os.set_blocking(proc.stdin.fileno(), False)
+
+            if stdin_data:
+                selector.register(proc.stdin, selectors.EVENT_WRITE)
+            else:
+                close_stream(proc.stdin)
+
+        while selector.get_map():
+            now = time.monotonic()
+
+            if not termination_started:
+                if now >= deadline and proc.poll() is None:
+                    timed_out = True
+                    terminate_group()
+
+                elif exceeded:
+                    terminate_group()
+
+                elif proc.poll() is not None:
+                    # A successful leader exit does not imply that its
+                    # descendants have exited. Kill the original process group.
+                    leader_exit_handled = True
+                    terminate_group()
+
+            if termination_started and cleanup_deadline is not None:
+                if now >= cleanup_deadline:
+                    for key in list(selector.get_map().values()):
+                        close_stream(key.fileobj)
+                    break
+
+            wait_time = 0.02
+
+            if not termination_started:
+                wait_time = min(wait_time, max(0.0, deadline - now))
+            elif cleanup_deadline is not None:
+                wait_time = min(
+                    wait_time,
+                    max(0.0, cleanup_deadline - now),
+                )
+
+            events = selector.select(wait_time)
+
+            for key, mask in events:
+                stream = key.fileobj
+
+                if proc.stdin is not None and stream is proc.stdin:
+                    try:
+                        remaining = len(stdin_data) - stdin_offset
+
+                        if remaining <= 0:
+                            close_stream(stream)
+                            continue
+
+                        chunk = stdin_data[
+                            stdin_offset:stdin_offset + min(65536, remaining)
+                        ]
+
+                        written = os.write(stream.fileno(), chunk)
+                        stdin_offset += written
+
+                        if stdin_offset >= len(stdin_data):
+                            close_stream(stream)
+
+                    except (BrokenPipeError, OSError, ValueError):
+                        close_stream(stream)
+
+                    continue
+
+                target, collector = streams[stream]
+
+                try:
+                    chunk = os.read(stream.fileno(), _STREAM_CHUNK_SIZE)
+                except BlockingIOError:
+                    continue
+                except (OSError, ValueError):
+                    close_stream(stream)
+                    continue
+
+                if not chunk:
+                    close_stream(stream)
+                    continue
+
+                remaining = max(0, max_output_bytes - len(target))
+                accepted = chunk[:remaining]
+
+                if accepted:
+                    target.extend(accepted)
+
+                    if collector is not None:
+                        collector(bytes(accepted))
+
+                if len(accepted) != len(chunk):
+                    exceeded = True
+
+            if proc.poll() is not None and not leader_exit_handled:
+                leader_exit_handled = True
+                terminate_group()
+
+        # Reap the direct child even when its pipes closed first.
+        try:
+            proc.wait(timeout=2.0)
+        except subprocess.TimeoutExpired:
+            terminate_group()
             try:
-                proc.stdin.write(stdin_data)
-                proc.stdin.close()
-            except OSError:
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
                 pass
 
-        stdout_thread = threading.Thread(
-            target=_reader,
-            args=(proc.stdout, stdout_buf, stdout_collector),
-            daemon=True,
-        )
-        stderr_thread = threading.Thread(
-            target=_reader,
-            args=(proc.stderr, stderr_buf, stderr_collector),
-            daemon=True,
-        )
-        stdout_thread.start()
-        stderr_thread.start()
-
-        deadline = time.monotonic() + timeout
-        while proc.poll() is None:
-            if time.monotonic() >= deadline:
-                timed_out = True
-                _kill_process_group(proc)
-                break
-            if exceeded:
-                _kill_process_group(proc)
-                break
-            time.sleep(0.02)
-
-        stdout_thread.join(timeout=2.0)
-        stderr_thread.join(timeout=2.0)
-
-        if proc.poll() is None:
-            _kill_process_group(proc)
-
     finally:
+        # Always attempt cleanup, including collector/selector exceptions.
+        terminate_group()
+
+        for key in list(selector.get_map().values()):
+            close_stream(key.fileobj)
+
+        selector.close()
+
         if proc.poll() is None:
-            _kill_process_group(proc)
+            try:
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+                try:
+                    proc.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    pass
 
     if timed_out:
         raise SandboxUnavailableError(
@@ -270,6 +465,7 @@ def _bounded_run(
         stdout=bytes(stdout_buf),
         stderr=bytes(stderr_buf),
     )
+
 
 
 def discover_runsc(
@@ -370,7 +566,7 @@ def _prepare_minimal_rootfs(
 
     Strategy (documented and fail-closed):
     - Create the directory skeleton required by OCI/runsc.
-    - Create essential device nodes when the host permits mknod.
+    - Create NO device nodes (P1-03: no device is granted by this backend).
     - Do NOT copy host binaries, interpreters, or libraries into the rootfs.
     - The workload executable must be available via the workspace bind-mount
       (container path under /workspace). Host-path executables are rejected.
@@ -386,22 +582,10 @@ def _prepare_minimal_rootfs(
     for name in ("dev", "proc", "tmp", "workspace"):
         (rootfs / name).mkdir(exist_ok=True)
 
-    devices = (
-        ("null", 0o666, stat.S_IFCHR, os.makedev(1, 3)),
-        ("zero", 0o666, stat.S_IFCHR, os.makedev(1, 5)),
-        ("urandom", 0o666, stat.S_IFCHR, os.makedev(1, 9)),
-    )
-    for name, mode, kind, dev in devices:
-        node = rootfs / "dev" / name
-        try:
-            if not node.exists():
-                os.mknod(node, mode | kind, dev)
-                os.chmod(node, mode)
-            evidence.append(f"OBSERVED rootfs_device_{name}=created")
-        except OSError as exc:
-            evidence.append(
-                f"OBSERVED rootfs_device_{name}=unavailable:{exc.errno}"
-            )
+    # P1-03: no device nodes are created. A failed mknod previously left
+    # execution running without a defined device policy (fail-open). The
+    # guest device set is now defined by the OCI bundle, not by this code.
+    evidence.append("OBSERVED rootfs_device_nodes=none_created_by_policy")
 
     try:
         os.chmod(rootfs, 0o755)
@@ -444,8 +628,36 @@ class GVisorBackend:
         self._executable_lookup = executable_lookup
         self._command_runner = command_runner
         self._cached_runtime: RunscRuntimeInfo | None = None
-        self.last_cleanup: CleanupReport | None = None
-        self.last_evidence_lines: list[str] = []
+        self._last_cleanup_context: ContextVar[CleanupReport | None] = (
+            ContextVar("zen_gvisor_last_cleanup", default=None)
+        )
+        self._last_evidence_context: ContextVar[tuple[str, ...]] = (
+            ContextVar("zen_gvisor_last_evidence", default=())
+        )
+
+    @property
+    def last_cleanup(self) -> CleanupReport | None:
+        """Return cleanup diagnostics for the current execution context."""
+        return self._last_cleanup_context.get()
+
+    @last_cleanup.setter
+    def last_cleanup(self, value: CleanupReport | None) -> None:
+        if value is not None and not isinstance(value, CleanupReport):
+            raise TypeError("last_cleanup must be a CleanupReport or None")
+        self._last_cleanup_context.set(value)
+
+    @property
+    def last_evidence_lines(self) -> list[str]:
+        """Return a copy of evidence for the current execution context."""
+        return list(self._last_evidence_context.get())
+
+    @last_evidence_lines.setter
+    def last_evidence_lines(self, value: Sequence[str]) -> None:
+        if type(value) not in (list, tuple):
+            raise TypeError("last_evidence_lines must be a list or tuple")
+        if any(type(line) is not str for line in value):
+            raise TypeError("evidence lines must contain strings")
+        self._last_evidence_context.set(tuple(value))
 
     def _run(
         self,
@@ -528,46 +740,128 @@ class GVisorBackend:
         self,
         runtime: RunscRuntimeInfo,
         container_id: str,
-        state_dir: tempfile.TemporaryDirectory[str] | None,
+        state_dir: Path | tempfile.TemporaryDirectory[str] | None,
         *,
         container_was_registered: bool,
+        termination_required: bool = False,
     ) -> CleanupReport:
-        """Always attempt cleanup; record failures as evidence."""
+        """Coordinate guest termination, container deletion, and state cleanup."""
         report = CleanupReport(container_id=container_id)
-        env = {"PATH": "/usr/bin:/bin", "HOME": "/tmp"}
 
-        # A delete is necessary only after runsc run was attempted.
-        # The invocation may have partially created a container even if
-        # runsc run subsequently failed.
-        if container_was_registered:
-            report.delete_attempted = True
-            try:
-                result = self._run(
-                    [runtime.path, "delete", "--force", container_id],
-                    timeout=_RUNSC_DELETE_TIMEOUT_SECONDS,
-                    max_output_bytes=8192,
-                    env=env,
-                )
-                report.delete_succeeded = result.returncode == 0
-                if result.returncode != 0:
-                    detail = (result.stderr or result.stdout or b"")[:256]
-                    report.delete_error = detail.decode(
-                        "utf-8", errors="replace"
-                    )
-            except Exception as exc:
-                report.delete_succeeded = False
-                report.delete_error = f"{type(exc).__name__}:{exc}"[:256]
+        if isinstance(state_dir, Path):
+            report.state_dir_path = str(state_dir)
+        elif state_dir is not None:
+            state_dir_name = getattr(state_dir, "name", None)
+            if isinstance(state_dir_name, str):
+                report.state_dir_path = state_dir_name
 
         if state_dir is not None:
+            report.state_dir_retained = True
+            report.state_dir_status = "retained"
+
+        env = {"PATH": "/usr/bin:/bin", "HOME": "/tmp"}
+
+        if container_was_registered:
+            termination_safe = True
+
+            if termination_required:
+                report.termination_attempted = True
+                try:
+                    result = self._run(
+                        [runtime.path, "kill", "--all", container_id, "KILL"],
+                        timeout=_RUNSC_DELETE_TIMEOUT_SECONDS,
+                        max_output_bytes=8192,
+                        env=env,
+                    )
+                    report.termination_command_succeeded = result.returncode == 0
+                    if result.returncode != 0:
+                        detail = (result.stderr or result.stdout or b"")[:256]
+                        report.termination_error = detail.decode(
+                            "utf-8", errors="replace"
+                        ) or f"runsc kill --all exited {result.returncode}"
+                except Exception as exc:
+                    report.termination_command_succeeded = False
+                    report.termination_error = (
+                        f"{type(exc).__name__}:{exc}"
+                    )[:256]
+
+                termination_safe = report.termination_command_succeeded
+
+            # Never delete the container if required guest termination failed.
+            if termination_safe:
+                report.delete_attempted = True
+                try:
+                    result = self._run(
+                        [runtime.path, "delete", "--force", container_id],
+                        timeout=_RUNSC_DELETE_TIMEOUT_SECONDS,
+                        max_output_bytes=8192,
+                        env=env,
+                    )
+                    report.delete_succeeded = result.returncode == 0
+                    if result.returncode != 0:
+                        detail = (result.stderr or result.stdout or b"")[:256]
+                        report.delete_error = detail.decode(
+                            "utf-8", errors="replace"
+                        ) or f"runsc delete exited {result.returncode}"
+                except Exception as exc:
+                    report.delete_succeeded = False
+                    report.delete_error = (
+                        f"{type(exc).__name__}:{exc}"
+                    )[:256]
+
+        # Preserve state whenever a registered container has not been
+        # successfully deleted. A pre-run state directory is safe to remove.
+        state_cleanup_safe = (
+            not container_was_registered
+            or (report.delete_attempted and report.delete_succeeded)
+        )
+
+        if state_dir is not None and state_cleanup_safe:
             try:
-                state_dir.cleanup()
+                if isinstance(state_dir, Path):
+                    shutil.rmtree(state_dir)
+                else:
+                    # Compatibility for existing unit tests using a
+                    # TemporaryDirectory mock/object.
+                    state_dir.cleanup()
                 report.state_dir_removed = True
+                report.state_dir_retained = False
+                report.state_dir_status = "removed"
             except Exception as exc:
                 report.state_dir_removed = False
-                report.state_dir_error = f"{type(exc).__name__}:{exc}"[:256]
+                report.state_dir_retained = True
+                report.state_dir_status = "retained"
+                report.state_dir_error = (
+                    f"{type(exc).__name__}:{exc}"
+                )[:256]
 
         self.last_cleanup = report
         return report
+
+    def _kill_container(
+        self,
+        runtime: RunscRuntimeInfo,
+        container_id: str,
+    ) -> list[str]:
+        """Ask runsc to SIGKILL the guest container and record the outcome.
+
+        P1-04: killing the host-side runsc process is not enough. This sends
+        KILL to the container itself. A zero exit code is recorded as an
+        observation only. It does NOT prove that the guest or its descendants
+        stopped, so callers must keep stop_verified False.
+        """
+        lines: list[str] = []
+        try:
+            result = self._run(
+                [runtime.path, "kill", "--all", container_id, "KILL"],
+                timeout=_RUNSC_DELETE_TIMEOUT_SECONDS,
+                max_output_bytes=8192,
+                env={"PATH": "/usr/bin:/bin", "HOME": "/tmp"},
+            )
+            lines.append(f"OBSERVED guest_kill_exit={result.returncode}")
+        except Exception as exc:
+            lines.append(f"OBSERVED guest_kill_error={type(exc).__name__}")
+        return lines
 
     def execute(
         self,
@@ -575,6 +869,8 @@ class GVisorBackend:
         policy: SandboxPolicy,
         output: object,
     ) -> SandboxResult:
+        self.last_cleanup = None
+        self.last_evidence_lines = []
         if type(request) is not SandboxRequest:
             raise SandboxExecutionError("request must be a SandboxRequest")
         if type(policy) is not SandboxPolicy:
@@ -592,15 +888,18 @@ class GVisorBackend:
             ) from exc
 
         container_id = _make_container_id()
-        state_dir: tempfile.TemporaryDirectory[str] | None = None
+        state_dir: Path | None = None
         container_registered = False
+        termination_required = False
         timed_out = False
         exit_code = -1
         evidence: list[str] = []
 
         try:
-            state_dir = tempfile.TemporaryDirectory(prefix="zen-gvisor-")
-            state_path = Path(state_dir.name).resolve()
+            state_path = Path(
+                tempfile.mkdtemp(prefix="zen-gvisor-")
+            ).resolve()
+            state_dir = state_path
             bundle_dir = state_path / "bundle"
             rootfs_dir = bundle_dir / "rootfs"
             bundle_dir.mkdir(parents=True, exist_ok=False)
@@ -652,6 +951,7 @@ class GVisorBackend:
                 container_id,
             ]
             container_registered = True
+            termination_required = True
             wait_timeout = max(1.0, float(policy.timeout_seconds) + 2.0)
 
             def on_stdout(chunk: bytes) -> None:
@@ -671,6 +971,8 @@ class GVisorBackend:
                     stderr_collector=on_stderr,
                 )
                 exit_code = run_result.returncode
+                if run_result.returncode == 0:
+                    termination_required = False
                 evidence.append("OBSERVED lifecycle=run_completed")
                 evidence.append(f"OBSERVED exit_code={exit_code}")
             except SandboxUnavailableError as exc:
@@ -691,12 +993,7 @@ class GVisorBackend:
                     ) from exc
 
             if timed_out:
-                evidence.extend(
-                    (
-                        "ATTEMPTED stop_action=kill_process_group",
-                        "OBSERVED stop_reason=timeout",
-                    )
-                )
+                evidence.append("OBSERVED stop_reason=timeout")
 
         finally:
             cleanup = self._cleanup(
@@ -704,11 +1001,21 @@ class GVisorBackend:
                 container_id,
                 state_dir,
                 container_was_registered=container_registered,
+                termination_required=termination_required,
             )
             evidence.extend(cleanup.to_evidence_lines())
 
             if cleanup.security_relevant_failure:
                 failures = []
+
+                if (
+                    cleanup.termination_attempted
+                    and not cleanup.termination_command_succeeded
+                ):
+                    failures.append(
+                        "guest termination failed: "
+                        + (cleanup.termination_error or "unknown error")
+                    )
 
                 if cleanup.delete_attempted and not cleanup.delete_succeeded:
                     failures.append(
