@@ -48,14 +48,14 @@ def test_host_path_executable_is_rejected(tmp_path):
 
 # ---- P1-04: lifecycle termination --------------------------------------------
 
-def test_kill_container_invokes_runsc_kill_and_records_success(tmp_path):
+def test_kill_container_invokes_runsc_kill_all_and_records_success(tmp_path):
     runsc, log = _fake_runsc(tmp_path, exit_code=0)
     backend = GVisorBackend(runsc_path=str(runsc))
     runtime = backend._resolve_runtime()
 
     lines = backend._kill_container(runtime, "zen-abc123")
 
-    assert "kill zen-abc123 KILL" in log.read_text()
+    assert log.read_text().splitlines() == ["kill --all zen-abc123 KILL"]
     assert "OBSERVED guest_kill_exit=0" in lines
 
 
