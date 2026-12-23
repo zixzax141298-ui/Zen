@@ -666,7 +666,7 @@ Companion files:
 - No merge authorization
 - No production runtime change in this PR
 - No silent amendment of `docs/03-language-specification.md` normative text beyond this contracts package
-- No claim that arrays exist in Zen `main` today. Array v0.2 is implemented only on the unmerged PR #94 branch; see "Open Decision Closure Status" below
+- Array v0.2 exists in Zen `main` as of PR #94 (merged); see "Open Decision Closure Status" below
 
 ---
 
@@ -678,8 +678,7 @@ Companion files:
 
 The following closures record Owner answers already captured during the Array v0.2
 implementation in PR #94 (Owner comment on PR #94). They take effect for `main`
-only when PR #94 is merged. Implementation status is **IMPLEMENTED on the PR #94 branch,
-not merged**; remote CI for that branch is NOT_TESTED in this document.
+since PR #94 was merged. Implementation status is **MERGED into `main`**; the PR #94 CI run passed on Python 3.10-3.14, LLVM 21 / Rust and real `runsc` validation (observed 2026-12-21).
 
 | OD | Status | Decision | Consequence |
 |---|---|---|---|
