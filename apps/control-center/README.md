@@ -1,36 +1,28 @@
-# ZEN Control Center v0.4 — Full Frontend Preview
+# ZEN Control Center v0.6.0 — Visual Upgrade Preview
 
-## Scope
-Paket ini adalah frontend statis lokal. Fitur yang tersedia:
-- Overview dengan metrik ilustratif, resource allocation, aktivitas, dan workspace summary.
-- Workspace list, pencarian, filter status, dan detail workspace.
-- Terminal simulasi dengan allowlist perintah display-only.
-- Preview file demo, tab output, dan artifacts.
-- Execution activity timeline, template catalog, security center, resources & cost, audit trail, dan settings.
-- Navigasi responsif desktop/mobile.
+## Product direction
+A distinct ZEN developer-infrastructure command center: dark graphite surfaces, controlled lime accent, execution-fabric hero, dense operational cards, and explicit evidence states.
 
-## Batasan penting
-- Semua workspace, event, metrik, resource, dan biaya adalah data demo.
-- Terminal TIDAK menjalankan shell, Python, atau kode pengguna.
-- Tidak ada koneksi runtime, API/control plane, scheduler, autentikasi, API key, persistence, telemetry, metering, atau billing.
-- Kontrol keamanan berstatus UNKNOWN karena tidak ada sumber evidence runtime yang terhubung.
-- UI tidak membuktikan isolasi, cleanup, atau enforcement resource.
-- Tidak ada dependensi JavaScript eksternal. Font menggunakan system font stack; tidak memerlukan Google Fonts atau akses internet.
+## Included
+- 9 product areas and all 4 workspace tools retained.
+- Overview command hero and ZEN execution-fabric visual identity.
+- Responsive desktop/tablet/mobile styling and reduced-motion support.
+- Existing search/filter, simulated terminal allowlist, file preview, demo state controls, CSV exports, and hash navigation retained.
 
-## Menjalankan secara lokal
-Dari direktori hasil ekstrak:
-
+## Run locally
 ```bash
 python -m http.server 4173 --bind 127.0.0.1
 ```
+Open http://127.0.0.1:4173
 
-Buka `http://127.0.0.1:4173`.
+## Truth and security boundaries
+Frontend-only local preview. No shell or user-code execution, runtime API, authentication, API key, persistence, metering, billing, scheduler, telemetry, or verified host controls. Demo values are illustrative; security evidence remains UNKNOWN.
 
-## Validasi
-Validasi struktur dan sintaks dilakukan saat paket dibuat:
-- `node --check app.js`
-- Parse HTML dan pemeriksaan ID duplikat.
-- Pemeriksaan referensi asset lokal.
-- Pemeriksaan ZIP integrity.
-
-Browser rendering lintas perangkat dan integrasi runtime: NOT TESTED.
+## Validation performed
+- Node syntax check: PASS
+- HTML parse: PASS
+- Duplicate IDs: 0
+- JavaScript ID selectors missing in HTML: 0
+- Page sections: 9/9
+- Workspace tools: 4/4
+- Browser automation / visual regression / Android device test: NOT TESTED
