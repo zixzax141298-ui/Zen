@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1020">
+  <meta name="description" content="ZEN Control Center — local frontend preview with illustrative data.">
+  <title>ZEN Control Center</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Navigasi utama">
+      <a class="brand" href="#overview" data-page="overview" aria-label="ZEN Control Center">
+        <span class="brand-mark">Z</span><span><strong>ZEN</strong><small>CONTROL CENTER</small></span>
+      </a>
+      <div class="workspace-switcher">
+        <span class="switcher-dot"></span><span><small>WORKSPACE ORGANIZATION</small><strong>Zen Research Lab</strong></span><span class="chevron">⌄</span>
+      </div>
+      <nav class="nav-groups">
+        <p class="nav-label">WORKSPACE</p>
+        <button class="nav-link active" data-page="overview"><span>◫</span> Overview</button>
+        <button class="nav-link" data-page="workspaces"><span>▦</span> Workspaces <em>3</em></button>
+        <button class="nav-link" data-page="activity"><span>◷</span> Execution activity</button>
+        <button class="nav-link" data-page="templates"><span>▤</span> Templates</button>
+        <p class="nav-label">GOVERNANCE</p>
+        <button class="nav-link" data-page="security"><span>⬡</span> Security center</button>
+        <button class="nav-link" data-page="resources"><span>⌁</span> Resources &amp; cost</button>
+        <button class="nav-link" data-page="audit"><span>≡</span> Audit trail</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="preview-note"><span class="preview-dot"></span><div><strong>Local preview</strong><small>Illustrative data only</small></div></div>
+        <button class="nav-link" data-page="settings"><span>⚙</span> Settings</button>
+        <div class="user-card"><div class="avatar">ZA</div><div><strong>Zen Admin</strong><small>Preview account</small></div><span class="more">•••</span></div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <button class="icon-button menu-toggle" id="menuToggle" aria-label="Buka navigasi" aria-expanded="false">☰</button>
+        <div class="breadcrumbs"><span>ZEN</span><b>/</b><strong id="breadcrumbCurrent">Overview</strong></div>
+        <div class="topbar-actions"><span class="preview-pill">● DEMO ENVIRONMENT</span><button class="icon-button" aria-label="Notifikasi">♧</button><div class="top-avatar">ZA</div></div>
+      </header>
+
+      <div class="content">
+        <section class="page active" id="page-overview">
+          <div class="page-heading"><div><p class="eyebrow">COMMAND CENTER</p><h1>Overview</h1><p class="subheading">Pantau workspace, aktivitas eksekusi, dan penggunaan resource.</p></div><div class="heading-actions"><span class="date-label">◷ &nbsp; Data simulasi · 25 Des 2026</span><button class="button button-primary" data-go="workspaces">＋ New workspace</button></div></div>
+          <div class="notice"><span class="notice-icon">i</span><span><strong>Preview mode.</strong> Seluruh metrik dan aktivitas di halaman ini adalah data ilustratif, bukan telemetry runtime.</span></div>
+          <div class="metric-grid">
+            <article class="metric-card"><div class="metric-top"><span>Active workspaces</span><span class="metric-icon violet">▦</span></div><strong class="metric-value">03</strong><div class="metric-foot"><span class="status-dot green"></span> 2 running <span class="muted">· 1 paused</span></div></article>
+            <article class="metric-card"><div class="metric-top"><span>Executions today</span><span class="metric-icon blue">⌁</span></div><strong class="metric-value">128</strong><div class="metric-foot"><span class="positive">+12.8%</span><span class="muted">vs. previous period · demo</span></div></article>
+            <article class="metric-card"><div class="metric-top"><span>Allocated memory</span><span class="metric-icon cyan">▥</span></div><strong class="metric-value">10 <small>GiB</small></strong><div class="metric-foot"><span class="muted">of 16 GiB illustrative capacity</span></div></article>
+            <article class="metric-card"><div class="metric-top"><span>Estimated usage cost</span><span class="metric-icon amber">$</span></div><strong class="metric-value"> $4.82</strong><div class="metric-foot"><span class="muted">Illustrative amount · not billed</span></div></article>
+          </div>
+          <div class="overview-grid">
+            <article class="panel resource-panel"><div class="panel-heading"><div><h2>Resource allocation</h2><p>Allocated capacity · illustrative</p></div><button class="text-button" data-go="resources">Details ↗</button></div>
+              <div class="allocation-summary"><div><strong>10 <small>GiB</small></strong><span>Allocated memory</span></div><div><strong>16 <small>GiB</small></strong><span>Demo capacity</span></div><div><strong>62.5%</strong><span>Allocation ratio</span></div></div>
+              <div class="progress-track"><span style="width:62.5%"></span></div><div class="legend-row"><span><i class="legend-dot violet"></i>Allocated 10 GiB</span><span><i class="legend-dot"></i>Unallocated 6 GiB</span></div>
+              <div class="resource-mini"><div><span>CPU allocation</span><strong>8 vCPU</strong></div><div class="mini-track"><span style="width:50%"></span></div><div><span>Storage allocation</span><strong>42 / 100 GiB</strong></div><div class="mini-track"><span style="width:42%"></span></div></div>
+            </article>
+            <article class="panel activity-panel"><div class="panel-heading"><div><h2>Recent activity</h2><p>Latest illustrative events</p></div><button class="text-button" data-go="activity">View all ↗</button></div><div class="activity-list" id="overviewActivity"></div></article>
+          </div>
+          <article class="panel table-panel"><div class="panel-heading"><div><h2>Workspace overview</h2><p>Workspace state and resource allocation</p></div><button class="text-button" data-go="workspaces">All workspaces ↗</button></div><div class="table-wrap"><table><thead><tr><th>WORKSPACE</th><th>STATUS</th><th>RUNTIME</th><th>MEMORY</th><th>LAST ACTIVE</th><th></th></tr></thead><tbody id="overviewWorkspaceRows"></tbody></table></div></article>
+        </section>
+
+        <section class="page" id="page-workspaces">
+          <div class="page-heading"><div><p class="eyebrow">WORKSPACE MANAGEMENT</p><h1>Workspaces</h1><p class="subheading">Kelola ruang kerja terisolasi untuk workload AI agent.</p></div><button class="button button-primary" id="newWorkspaceBtn">＋ New workspace</button></div>
+          <div class="filter-bar"><label class="search-box"><span>⌕</span><input id="workspaceSearch" type="search" placeholder="Search workspace..." aria-label="Cari workspace"></label><select id="workspaceStatusFilter" aria-label="Filter status"><option value="all">All statuses</option><option>Running</option><option>Paused</option><option>Stopped</option><option>Unknown</option></select><span class="result-count" id="workspaceCount">3 workspaces</span></div>
+          <div class="workspace-grid" id="workspaceGrid"></div>
+        </section>
+
+        <section class="page" id="page-workspace-detail">
+          <div class="page-heading"><div><p class="eyebrow">WORKSPACE / DETAIL</p><h1 id="detailTitle">Research Workspace</h1><p class="subheading" id="detailSubtitle">Workspace inspection · illustrative data</p></div><button class="button button-secondary" data-go="workspaces">← Back to workspaces</button></div>
+          <div class="detail-status-row"><span id="detailStatus"></span><span class="muted">Preview workspace · no live runtime connection</span><span class="spacer"></span><button class="button button-secondary" id="detailPauseBtn">Pause (demo)</button></div>
+          <div class="detail-grid"><article class="panel"><div class="panel-heading"><div><h2>Workspace console</h2><p>Simulated terminal · allowlisted display commands only</p></div><span class="safe-tag">SIMULATED</span></div><div class="terminal"><div class="terminal-bar"><span></span><span></span><span></span><small>zen-agent / workspace</small></div><div class="terminal-output" id="terminalOutput" aria-live="polite"><p>ZEN local preview terminal</p><p>Commands: help, ls, pwd, whoami, status, cat README.md</p></div><form id="terminalForm" class="terminal-form"><label for="terminalInput">$</label><input id="terminalInput" autocomplete="off" spellcheck="false" placeholder="Enter an allowlisted command..." aria-label="Perintah terminal simulasi"><button type="submit">Run</button></form></div></article>
+          <article class="panel detail-info"><div class="panel-heading"><div><h2>Workspace information</h2><p>Declared demo configuration</p></div></div><dl id="workspaceInfo"></dl></article></div>
+          <article class="panel files-panel"><div class="panel-heading"><div><h2>Workspace files</h2><p>Static demo file preview; no real filesystem</p></div><span class="safe-tag">READ-ONLY DEMO</span></div><div class="file-browser"><div class="file-list" id="demoFileList"></div><div class="file-preview"><div class="file-preview-head"><span id="previewFileName">README.md</span><span>DEMO CONTENT</span></div><pre id="demoFileContent"></pre></div></div></article>
+          <article class="panel"><div class="tabs" role="tablist"><button class="tab active" data-detail-tab="output" role="tab" aria-selected="true">Output</button><button class="tab" data-detail-tab="artifacts" role="tab" aria-selected="false">Artifacts</button></div><div class="tab-content" id="detailTabContent"></div></article>
+        </section>
+
+        <section class="page" id="page-activity">
+          <div class="page-heading"><div><p class="eyebrow">OBSERVABILITY</p><h1>Execution activity</h1><p class="subheading">Timeline aktivitas simulasi dari workspace.</p></div><span class="date-label">● Demo event stream</span></div>
+          <article class="panel"><div class="panel-heading"><div><h2>Event timeline</h2><p>Events below are illustrative and are not runtime logs.</p></div></div><div class="timeline" id="fullActivity"></div></article>
+        </section>
+
+        <section class="page" id="page-templates">
+          <div class="page-heading"><div><p class="eyebrow">ENVIRONMENT CATALOG</p><h1>Templates</h1><p class="subheading">Template workspace untuk kebutuhan workload yang berbeda.</p></div></div>
+          <div class="template-grid" id="templateGrid"></div>
+        </section>
+
+        <section class="page" id="page-security">
+          <div class="page-heading"><div><p class="eyebrow">GOVERNANCE &amp; TRUST</p><h1>Security center</h1><p class="subheading">Status bukti kontrol keamanan pada preview frontend.</p></div><span class="unknown-pill">● EVIDENCE UNKNOWN</span></div>
+          <div class="notice warning"><span class="notice-icon">!</span><span><strong>Belum ada sumber bukti runtime.</strong> Status di bawah tidak menyatakan bahwa kontrol telah diterapkan atau diverifikasi.</span></div>
+          <div class="security-grid" id="securityGrid"></div>
+          <article class="panel"><div class="panel-heading"><div><h2>Evidence policy</h2><p>Interpretasi status dalam dashboard</p></div></div><div class="policy-list"><p><b>PROVEN</b> — didukung bukti yang memenuhi kontrak verifikasi.</p><p><b>FAILED</b> — verifikasi menemukan pelanggaran.</p><p><b>UNKNOWN</b> — belum tersedia bukti yang cukup.</p><p><b>NOT_TESTED / BLOCKED</b> — belum diuji atau prasyarat pengujian tidak terpenuhi.</p></div></article>
+        </section>
+
+        <section class="page" id="page-resources">
+          <div class="page-heading"><div><p class="eyebrow">CAPACITY &amp; ECONOMICS</p><h1>Resources &amp; cost</h1><p class="subheading">Pemisahan alokasi, konsumsi, dan estimasi biaya.</p></div><span class="unknown-pill">ILLUSTRATIVE ONLY</span></div>
+          <div class="metric-grid compact"><article class="metric-card"><div class="metric-top"><span>Memory allocated</span><span class="metric-icon violet">▥</span></div><strong class="metric-value">10 <small>GiB</small></strong><div class="metric-foot">Declared allocation</div></article><article class="metric-card"><div class="metric-top"><span>Memory consumed</span><span class="metric-icon cyan">⌁</span></div><strong class="metric-value">6.4 <small>GiB</small></strong><div class="metric-foot">Simulated consumption</div></article><article class="metric-card"><div class="metric-top"><span>Storage allocated</span><span class="metric-icon blue">▤</span></div><strong class="metric-value">42 <small>GiB</small></strong><div class="metric-foot">Declared allocation</div></article><article class="metric-card"><div class="metric-top"><span>Estimated cost</span><span class="metric-icon amber">$</span></div><strong class="metric-value">$4.82</strong><div class="metric-foot">Not billed · demo</div></article></div>
+          <article class="panel"><div class="panel-heading"><div><h2>Workspace resource breakdown</h2><p>Illustrative allocation and consumption</p></div></div><div class="table-wrap"><table><thead><tr><th>WORKSPACE</th><th>CPU ALLOCATED</th><th>MEMORY ALLOCATED</th><th>MEMORY CONSUMED</th><th>STORAGE</th></tr></thead><tbody id="resourceRows"></tbody></table></div></article>
+          <div class="notice"><span class="notice-icon">i</span><span>Angka ini bukan pengukuran host, bukan invoice, dan tidak dapat digunakan untuk menetapkan harga produksi atau margin.</span></div>
+        </section>
+
+        <section class="page" id="page-audit">
+          <div class="page-heading"><div><p class="eyebrow">ACCOUNTABILITY</p><h1>Audit trail</h1><p class="subheading">Catatan aktivitas ilustratif untuk inspeksi UI.</p></div><span class="unknown-pill">DEMO RECORDS</span></div>
+          <article class="panel"><div class="panel-heading"><div><h2>Audit events</h2><p>No tamper-evident storage or backend audit source is connected.</p></div></div><div class="table-wrap"><table><thead><tr><th>TIME</th><th>ACTOR</th><th>ACTION</th><th>RESOURCE</th><th>RESULT</th></tr></thead><tbody id="auditRows"></tbody></table></div></article>
+        </section>
+
+        <section class="page" id="page-settings">
+          <div class="page-heading"><div><p class="eyebrow">PREFERENCES</p><h1>Settings</h1><p class="subheading">Konfigurasi tampilan lokal untuk preview.</p></div></div>
+          <article class="panel settings-panel"><div><h2>Preview configuration</h2><p>Pengaturan ini hanya mengubah tampilan pada halaman saat ini.</p></div><div class="setting-row"><div><strong>Demo data</strong><small>Gunakan dataset ilustratif yang tertanam di frontend.</small></div><span class="safe-tag">ENABLED</span></div><div class="setting-row"><div><strong>Runtime connection</strong><small>Belum tersedia pada paket frontend ini.</small></div><span class="unknown-pill">NOT CONNECTED</span></div><div class="setting-row"><div><strong>Authentication</strong><small>Tidak ada login atau API key yang diproses.</small></div><span class="unknown-pill">NOT IMPLEMENTED</span></div></article>
+        </section>
+
+        <footer class="footer"><span>ZEN Control Center <b>v0.4</b></span><span>Local frontend preview · No runtime integration</span></footer>
+      </div>
+    </main>
+  </div>
+  <div class="mobile-scrim" id="mobileScrim"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
