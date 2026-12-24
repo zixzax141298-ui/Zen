@@ -26,3 +26,9 @@ Frontend-only local preview. No shell or user-code execution, runtime API, authe
 - Page sections: 9/9
 - Workspace tools: 4/4
 - Browser automation / visual regression / Android device test: NOT TESTED
+
+## Hardening (v0.6.0)
+- `index.html` memuat Content-Security-Policy `<meta>` (tanpa jaringan: `default-src 'none'`, `connect-src 'none'`). OBSERVED: halaman tetap ter-render dan berfungsi di headless Chrome.
+- Label versi UI diselaraskan ke 0.6.0.
+- `@import url('')` kosong dihapus dari `styles.css`.
+- Keterbatasan: CSP via `<meta>` tidak mencakup `frame-ancestors`; gunakan header HTTP bila di-host. Browser lain, screen reader, dan Android: NOT TESTED.
