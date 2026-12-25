@@ -75,6 +75,13 @@ class _RealLifecycleBackend(GVisorBackend):
             evidence="TEST ONLY: controls declared, not proven",
         )
 
+    def execute(self, request, policy, output):
+        try:
+            return super().execute(request, policy, output)
+        finally:
+            if output.stderr:
+                print("runsc/guest stderr:", output.stderr[-2000:])
+
 
 @unittest.skipUnless(_ENABLED, "set ZEN_REAL_RUNSC=1 (root, disposable host)")
 class RealRunscLifecycleTests(unittest.TestCase):
