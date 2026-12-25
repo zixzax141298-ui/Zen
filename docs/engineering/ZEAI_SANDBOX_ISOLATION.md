@@ -3,8 +3,8 @@
 ## 1. Status and Authority
 
 **Orchestration foundation:** present in the inspected repository.
-**Reviewed gVisor `runsc` backend:** NOT IMPLEMENTED.
-**OS-level enforcement:** NOT IMPLEMENTED / NOT VERIFIED.
+**gVisor `runsc` backend:** IMPLEMENTED, GATED OFF, NOT REVIEWED.
+**OS-level enforcement:** NOT VERIFIED.
 **Execution of untrusted workloads:** prohibited until the backend and every mandatory control are independently verified.
 
 Sandbox Isolation is a mandatory ZEAI security foundation, not an optional feature. This contract records requirements; it does not claim that the current repository can safely execute untrusted code.
@@ -68,6 +68,6 @@ Fake-backend tests exercise orchestration and fail-closed behavior only. They do
 
 ## 7. Current Repository Implementation Evidence
 
-The current `src/zen/sandbox/` package contains policy, request/result/capability contracts, and orchestration. `SandboxRuntime` rejects a missing backend, missing required controls, or empty evidence before invoking execution. `SandboxPolicy` rejects network-enabled policy and declares resource defaults. The current sandbox tests use a fake backend.
+The current `src/zen/sandbox/` package contains policy, request/result/capability contracts, and orchestration. `SandboxRuntime` rejects a missing backend, missing required controls, or empty evidence before invoking execution. `SandboxPolicy` rejects network-enabled policy and declares resource defaults. Most sandbox tests use fake or mocked backends.
 
-No reviewed gVisor `runsc` backend or actual host-level enforcement was present in the inspected baseline. Therefore actual OS isolation remains **NOT IMPLEMENTED / NOT TESTED**. Do not market, document, or report this foundation as completed sandbox protection.
+`GVisorBackend` implements the `runsc` lifecycle but declares no enforced controls, so it refuses to execute. It has not been reviewed. Real `runsc` tests in `tests/test_gvisor_real_runsc.py` observe individual behaviors only; they do not verify the mandatory controls or cgroup enforcement. Therefore OS isolation remains **NOT VERIFIED**. Do not market, document, or report this foundation as completed sandbox protection.

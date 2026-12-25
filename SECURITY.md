@@ -90,7 +90,7 @@ Native component security and Sandbox Isolation are separate verification target
 
 ### 11.5 Current implementation status
 
-The repository currently contains a sandbox policy/contract/orchestration foundation and rejects execution when no reviewed backend is configured. The gVisor `runsc` backend and actual host-level enforcement have **NOT BEEN IMPLEMENTED / NOT BEEN VERIFIED** in the inspected baseline. This document must not be read as a claim that untrusted execution is currently safe or available.
+The repository currently contains a sandbox policy/contract/orchestration foundation and rejects execution when no reviewed backend is configured. A gVisor `runsc` backend is implemented but gated off: it declares no enforced controls and refuses to execute. It has not been independently reviewed, and host-level enforcement is **NOT VERIFIED**. This document must not be read as a claim that untrusted execution is currently safe or available.
 
 ## 12. ZEAI, CI, and Event Security
 

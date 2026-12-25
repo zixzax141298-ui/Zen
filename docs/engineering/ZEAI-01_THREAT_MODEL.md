@@ -78,7 +78,7 @@ Before enabling untrusted workload execution, verify actual gVisor `runsc` opera
 
 ## 11. Residual Risk and Status
 
-The sandbox orchestration foundation exists, but the reviewed gVisor backend and OS enforcement are not implemented/verified in the inspected baseline. This is a blocking prerequisite for untrusted workload execution. Residual risks must be recorded and accepted by the Owner before production deployment; critical unresolved risks block the affected stage.
+The sandbox orchestration foundation exists, and a gated-off gVisor backend exists, but it has not been reviewed and OS enforcement is not verified. This is a blocking prerequisite for untrusted workload execution. Residual risks must be recorded and accepted by the Owner before production deployment; critical unresolved risks block the affected stage.
 
 ## 12. Authorization
 
