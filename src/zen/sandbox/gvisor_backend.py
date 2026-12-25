@@ -15,6 +15,7 @@ Design principles:
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import secrets
@@ -48,6 +49,11 @@ _RUNSC_VERSION_TIMEOUT_SECONDS = 5.0
 _RUNSC_VERSION_MAX_OUTPUT_BYTES = 16 * 1024
 _RUNSC_LIFECYCLE_TIMEOUT_SECONDS = 30.0
 _RUNSC_DELETE_TIMEOUT_SECONDS = 10.0
+_RUNSC_STATE_TIMEOUT_SECONDS = 5.0
+_RUNSC_STATE_MAX_OUTPUT_BYTES = 8192
+# Bounded polling for runsc to report the container as stopped after a kill.
+_STOP_VERIFY_ATTEMPTS = 10
+_STOP_VERIFY_INTERVAL_SECONDS = 0.1
 _MAX_CONTAINER_ID_LEN = 64
 _CONTAINER_ID_PREFIX = "zen-"
 _STREAM_CHUNK_SIZE = 4096
@@ -91,6 +97,10 @@ class CleanupReport:
     state_dir_retained: bool = False
     state_dir_status: str = "not_created"
     state_dir_error: str = ""
+    # Stop verification is a runsc state observation, not kernel cgroup proof.
+    stop_verification_attempted: bool = False
+    stop_verified: bool = False
+    stop_verification_error: str = ""
 
     def to_evidence_lines(self) -> list[str]:
         lines = [
@@ -98,6 +108,12 @@ class CleanupReport:
             f"OBSERVED cleanup_termination_attempted={self.termination_attempted}",
             f"OBSERVED cleanup_termination_command_succeeded={self.termination_command_succeeded}",
         ]
+        if self.stop_verification_attempted:
+            lines.append(f"OBSERVED cleanup_stop_verified={self.stop_verified}")
+        if self.stop_verification_error:
+            lines.append(
+                f"OBSERVED cleanup_stop_verification_error={self.stop_verification_error[:256]}"
+            )
         if self.state_dir_path:
             lines.append(
                 f"OBSERVED cleanup_state_dir_path={self.state_dir_path}"
@@ -133,10 +149,14 @@ class CleanupReport:
             self.delete_attempted and not self.delete_succeeded
         )
         state_cleanup_failed = bool(self.state_dir_error)
+        stop_unverified = (
+            self.stop_verification_attempted and not self.stop_verified
+        )
         return (
             termination_failed
             or container_cleanup_failed
             or state_cleanup_failed
+            or stop_unverified
         )
 
 
@@ -787,7 +807,19 @@ class GVisorBackend:
 
                 termination_safe = report.termination_command_succeeded
 
-            # Never delete the container if required guest termination failed.
+            # Verify the stop before any deletion. A zero kill exit code is
+            # only a request outcome; the container must report "stopped".
+            if termination_safe:
+                report.stop_verification_attempted = True
+                verified, detail = self._verify_stopped(
+                    runtime, container_id, env
+                )
+                report.stop_verified = verified
+                if not verified:
+                    report.stop_verification_error = detail[:256]
+                termination_safe = verified
+
+            # Never delete the container unless guest stop is verified.
             if termination_safe:
                 report.delete_attempted = True
                 try:
@@ -838,6 +870,55 @@ class GVisorBackend:
         self.last_cleanup = report
         return report
 
+    @staticmethod
+    def _parse_runsc_status(stdout: bytes) -> str | None:
+        """Return the top-level "status" string from `runsc state` JSON, if any."""
+        try:
+            data = json.loads(stdout.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        status = data.get("status")
+        return status if isinstance(status, str) else None
+
+    def _verify_stopped(
+        self,
+        runtime: RunscRuntimeInfo,
+        container_id: str,
+        env: Mapping[str, str],
+    ) -> tuple[bool, str]:
+        """Return (True, "stopped") only when runsc reports the container stopped.
+
+        Polls `runsc state` for a bounded number of attempts. Non-zero exit,
+        unparseable output, any other status, or an exception is NOT verified
+        (fail closed). This method never raises.
+        """
+        last_detail = "no state observation"
+        for attempt in range(_STOP_VERIFY_ATTEMPTS):
+            if attempt:
+                time.sleep(_STOP_VERIFY_INTERVAL_SECONDS)
+            try:
+                result = self._run(
+                    [runtime.path, "state", container_id],
+                    timeout=_RUNSC_STATE_TIMEOUT_SECONDS,
+                    max_output_bytes=_RUNSC_STATE_MAX_OUTPUT_BYTES,
+                    env=dict(env),
+                )
+            except Exception as exc:
+                last_detail = f"state query error:{type(exc).__name__}"
+                continue
+            if result.returncode != 0:
+                last_detail = f"runsc state exited {result.returncode}"
+                continue
+            status = self._parse_runsc_status(result.stdout or b"")
+            if status == "stopped":
+                return True, "stopped"
+            last_detail = (
+                "status unparseable" if status is None else f"status={status}"
+            )
+        return False, last_detail
+
     def _kill_container(
         self,
         runtime: RunscRuntimeInfo,
@@ -848,7 +929,8 @@ class GVisorBackend:
         P1-04: killing the host-side runsc process is not enough. This sends
         KILL to the container itself. A zero exit code is recorded as an
         observation only. It does NOT prove that the guest or its descendants
-        stopped, so callers must keep stop_verified False.
+        stopped. Stop is verified separately by _verify_stopped(), and the
+        container is deleted only after that verification succeeds.
         """
         lines: list[str] = []
         try:
@@ -892,6 +974,7 @@ class GVisorBackend:
         container_registered = False
         termination_required = False
         timed_out = False
+        stop_verified = False
         exit_code = -1
         evidence: list[str] = []
 
@@ -1003,6 +1086,7 @@ class GVisorBackend:
                 container_was_registered=container_registered,
                 termination_required=termination_required,
             )
+            stop_verified = cleanup.stop_verified
             evidence.extend(cleanup.to_evidence_lines())
 
             if cleanup.security_relevant_failure:
@@ -1029,6 +1113,15 @@ class GVisorBackend:
                         + cleanup.state_dir_error
                     )
 
+                if (
+                    cleanup.stop_verification_attempted
+                    and not cleanup.stop_verified
+                ):
+                    failures.append(
+                        "workload stop not verified: "
+                        + (cleanup.stop_verification_error or "unknown")
+                    )
+
                 evidence.append(
                     "FAIL cleanup_security_relevant_failure="
                     + "; ".join(failures)
@@ -1051,6 +1144,6 @@ class GVisorBackend:
             stdout=b"",
             stderr=b"",
             timed_out=timed_out,
-            stop_verified=False,
+            stop_verified=stop_verified,
             evidence_lines=tuple(evidence),
         )
