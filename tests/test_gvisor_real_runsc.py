@@ -23,7 +23,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from zen.sandbox import SandboxExecutionError, SandboxPolicy, SandboxRuntime
+from zen.sandbox import SandboxPolicy, SandboxRuntime
 from zen.sandbox.contracts import REQUIRED_CONTROLS, CapabilityReport
 from zen.sandbox.gvisor_backend import GVisorBackend
 
@@ -153,9 +153,12 @@ class RealRunscLifecycleTests(unittest.TestCase):
             raise
 
     def test_production_bundle_cannot_execute_workspace_binaries(self):
-        # Documents the current limitation; update when a runtime is staged.
-        with self.assertRaises(SandboxExecutionError):
-            self._run("hello", allow_workspace_exec=False)
+        # The guest's exec denial is a workload failure, not a backend error.
+        # Preserve the production noexec mount and assert its observable result.
+        result = self._run("hello", allow_workspace_exec=False)
+        self.assertNotEqual(result.exit_code, 0)
+        self.assertIn(b"permission denied", result.stderr.lower())
+        self.assertIs(result.stop_verified, True)
 
     def test_success_returns_output_with_verified_stop(self):
         result = self._run("hello")
