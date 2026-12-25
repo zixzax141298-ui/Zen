@@ -1,0 +1,154 @@
+"""Real runsc tests for the GVisorBackend lifecycle.
+
+Opt in with ZEN_REAL_RUNSC=1 on a disposable Linux host, as root, with runsc
+and a static-capable gcc installed. When opted in, a missing prerequisite is a
+FAILURE, never a skip.
+
+Scope: each test observes one concrete behavior under real runsc. Together they
+do NOT prove the five isolation controls, cgroup enforcement, or cleanup of
+host processes. The test-only backend declares controls so the lifecycle can
+run; production GVisorBackend still refuses to execute.
+"""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from zen.sandbox import SandboxPolicy, SandboxRuntime
+from zen.sandbox.contracts import REQUIRED_CONTROLS, CapabilityReport
+from zen.sandbox.gvisor_backend import GVisorBackend
+
+_ENABLED = os.environ.get("ZEN_REAL_RUNSC") == "1"
+
+_PROBE_SOURCE = r"""
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netinet/in.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+int main(int argc, char **argv) {
+    const char *mode = argc > 1 ? argv[1] : "";
+    if (!strcmp(mode, "hello")) { puts("hello-from-guest"); return 0; }
+    if (!strcmp(mode, "exit7")) { return 7; }
+    if (!strcmp(mode, "sleep")) { sleep(60); return 0; }
+    if (!strcmp(mode, "exists")) {
+        puts(access(argv[2], F_OK) == 0 ? "PRESENT" : "ABSENT");
+        return 0;
+    }
+    if (!strcmp(mode, "write")) {
+        FILE *f = fopen(argv[2], "w");
+        puts(f ? "WRITTEN" : "DENIED");
+        if (f) fclose(f);
+        return 0;
+    }
+    if (!strcmp(mode, "connect")) {
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        struct sockaddr_in a;
+        memset(&a, 0, sizeof a);
+        a.sin_family = AF_INET;
+        a.sin_port = htons(443);
+        inet_pton(AF_INET, "1.1.1.1", &a.sin_addr);
+        if (fd < 0 || connect(fd, (struct sockaddr *)&a, sizeof a) != 0) {
+            puts("BLOCKED");
+        } else {
+            puts("CONNECTED");
+        }
+        return 0;
+    }
+    return 64;
+}
+"""
+
+
+class _RealLifecycleBackend(GVisorBackend):
+    """TEST ONLY: opens the control gate on a disposable host."""
+
+    def probe(self, policy):
+        return CapabilityReport(
+            enforced_controls=REQUIRED_CONTROLS,
+            evidence="TEST ONLY: controls declared, not proven",
+        )
+
+
+@unittest.skipUnless(_ENABLED, "set ZEN_REAL_RUNSC=1 (root, disposable host)")
+class RealRunscLifecycleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if os.geteuid() != 0:
+            raise AssertionError("ZEN_REAL_RUNSC=1 requires root")
+        for tool in ("runsc", "gcc"):
+            if shutil.which(tool) is None:
+                raise AssertionError(f"ZEN_REAL_RUNSC=1 requires {tool}")
+
+        cls._tmp = tempfile.TemporaryDirectory()
+        base = Path(cls._tmp.name).resolve()
+        base.chmod(0o755)
+        cls.workspace = base / "workspace"
+        cls.workspace.mkdir(mode=0o755)
+        cls.sentinel = base / "host-sentinel"
+        cls.sentinel.write_text("host-only")
+
+        source = base / "probe.c"
+        source.write_text(_PROBE_SOURCE)
+        binary = cls.workspace / "probe"
+        subprocess.run(
+            ["gcc", "-static", "-O1", "-o", str(binary), str(source)],
+            check=True,
+        )
+        binary.chmod(0o755)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def _run(self, *args, timeout_seconds=10):
+        backend = _RealLifecycleBackend()
+        runtime = SandboxRuntime(
+            SandboxPolicy(
+                workspace_root=self.workspace,
+                timeout_seconds=timeout_seconds,
+            ),
+            backend,
+        )
+        try:
+            return runtime.run(["/workspace/probe", *args], cwd=self.workspace)
+        except Exception:
+            # Surface the backend's own observations in the CI log.
+            print("\n".join(backend.last_evidence_lines))
+            raise
+
+    def test_success_returns_output_with_verified_stop(self):
+        result = self._run("hello")
+        self.assertEqual(result.exit_code, 0)
+        self.assertEqual(result.stdout.strip(), b"hello-from-guest")
+        self.assertIs(result.stop_verified, True)
+
+    def test_nonzero_exit_is_reported(self):
+        self.assertEqual(self._run("exit7").exit_code, 7)
+
+    def test_timeout_is_reported_with_verified_stop(self):
+        result = self._run("sleep", timeout_seconds=2)
+        self.assertTrue(result.timed_out)
+        self.assertIs(result.stop_verified, True)
+
+    def test_host_file_outside_workspace_is_absent(self):
+        result = self._run("exists", str(self.sentinel))
+        self.assertEqual(result.stdout.strip(), b"ABSENT")
+
+    def test_root_filesystem_is_not_writable(self):
+        result = self._run("write", "/should-not-exist")
+        self.assertEqual(result.stdout.strip(), b"DENIED")
+
+    def test_outbound_tcp_is_blocked(self):
+        result = self._run("connect")
+        self.assertEqual(result.stdout.strip(), b"BLOCKED")
+
+
+if __name__ == "__main__":
+    unittest.main()

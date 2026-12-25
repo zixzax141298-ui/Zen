@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 from .contracts import (
+    REQUIRED_CONTROLS,
     CapabilityReport,
     SandboxExecutionError,
     SandboxOutputCollector,
@@ -960,6 +961,15 @@ class GVisorBackend:
         if not isinstance(output, SandboxOutputCollector):
             raise SandboxExecutionError(
                 "output must be a SandboxOutputCollector"
+            )
+
+        # Gate on the backend itself, not only in SandboxRuntime: a direct
+        # caller must not run a workload while any required control is unproven.
+        missing = REQUIRED_CONTROLS - self.probe(policy).enforced_controls
+        if missing:
+            raise SandboxUnavailableError(
+                "required isolation controls are unproven: "
+                + ", ".join(sorted(missing))
             )
 
         try:

@@ -2,8 +2,8 @@
 
 These tests exercise orchestration, discovery, fail-closed behavior, and
 lifecycle error paths. They do NOT prove that gVisor isolation controls
-are enforced on any host. Integration tests that require a real runsc
-are skipped when the runtime is absent.
+are enforced on any host. Real runsc tests live in
+test_gvisor_real_runsc.py.
 """
 
 from __future__ import annotations
@@ -27,6 +27,8 @@ from zen.sandbox import (
     SandboxUnavailableError,
 )
 from zen.sandbox.contracts import (
+    REQUIRED_CONTROLS,
+    CapabilityReport,
     SandboxOutputCollector,
     SandboxRequest,
 )
@@ -47,6 +49,20 @@ STATE_RUNNING = b'{"id": "zen-test", "status": "running"}'
 
 def _is_state_call(argv):
     return len(argv) > 1 and argv[1] == "state"
+
+
+class _LifecycleTestBackend(GVisorBackend):
+    """TEST ONLY: declares every control so lifecycle code can be exercised.
+
+    Production GVisorBackend declares no controls and refuses to execute.
+    Nothing here is evidence that any isolation control is enforced.
+    """
+
+    def probe(self, policy):
+        return CapabilityReport(
+            enforced_controls=REQUIRED_CONTROLS,
+            evidence="TEST ONLY: controls declared, not proven",
+        )
 
 
 
@@ -413,7 +429,35 @@ class GVisorBackendTests(unittest.TestCase):
         with self.assertRaises(SandboxUnavailableError) as ctx:
             backend.execute(request, self.policy, output)
 
-        self.assertIn("runsc unavailable", str(ctx.exception).lower())
+        self.assertIn("unproven", str(ctx.exception).lower())
+
+    def test_direct_execute_refuses_unproven_controls_with_runsc_present(self):
+        # S-01: a discoverable runsc must not be enough to run a workload.
+        runner = mock.Mock()
+        backend = GVisorBackend(command_runner=runner)
+        backend._resolve_runtime = mock.Mock(
+            return_value=RunscRuntimeInfo(
+                path="/usr/bin/runsc",
+                version="test",
+                platform="systrap",
+                raw_version_output="test",
+            )
+        )
+        request = SandboxRequest(argv=("/workspace/x",), cwd=self.root)
+        output = SandboxOutputCollector(self.policy.max_output_bytes)
+
+        with self.assertRaisesRegex(SandboxUnavailableError, "unproven"):
+            backend.execute(request, self.policy, output)
+
+        runner.assert_not_called()
+
+    def test_gated_lifecycle_still_refuses_when_runsc_missing(self):
+        backend = _LifecycleTestBackend(executable_lookup=lambda name: None)
+        request = SandboxRequest(argv=("/workspace/x",), cwd=self.root)
+        output = SandboxOutputCollector(self.policy.max_output_bytes)
+
+        with self.assertRaisesRegex(SandboxUnavailableError, "runsc unavailable"):
+            backend.execute(request, self.policy, output)
 
     def test_execute_rejects_invalid_request_type(self):
         backend = GVisorBackend(executable_lookup=lambda name: None)
@@ -483,7 +527,7 @@ class GVisorBackendTests(unittest.TestCase):
             platform="systrap",
             raw_version_output="test",
         )
-        backend = GVisorBackend()
+        backend = _LifecycleTestBackend()
         backend._resolve_runtime = mock.Mock(return_value=runtime)
 
         cleanup_report = mock.Mock()
@@ -1098,22 +1142,6 @@ class GVisorBackendTests(unittest.TestCase):
 
         self.assertEqual(backend.last_evidence_lines, [])
         self.assertIsNone(backend.last_cleanup)
-
-
-@unittest.skip(
-    "real runsc integration tests require a validated host and runsc binary; "
-    "not executed in this environment (enforcement remains NOT_TESTED)"
-)
-class GVisorRunscIntegrationTests(unittest.TestCase):
-    """Conditional integration tests.
-
-    These tests are intentionally skipped unless a real, independently
-    validated runsc environment is present. They must never be treated as
-    proof of the five isolation controls.
-    """
-
-    def test_real_runsc_lifecycle_placeholder(self):
-        self.fail("integration tests are not enabled on this host")
 
 
 if __name__ == "__main__":
