@@ -8,8 +8,14 @@ Scope: each test observes one concrete behavior under real runsc. Together they
 do NOT prove the five isolation controls, cgroup enforcement, or cleanup of
 host processes. The test-only backend declares controls so the lifecycle can
 run; production GVisorBackend still refuses to execute.
+
+KNOWN DEVIATION: the production bundle mounts /workspace noexec and ships no
+binaries, so it cannot execute anything. To exercise the lifecycle, the test
+harness removes noexec from the written bundle. One test runs the unmodified
+bundle and asserts that execution fails.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -17,7 +23,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from zen.sandbox import SandboxPolicy, SandboxRuntime
+from zen.sandbox import SandboxExecutionError, SandboxPolicy, SandboxRuntime
 from zen.sandbox.contracts import REQUIRED_CONTROLS, CapabilityReport
 from zen.sandbox.gvisor_backend import GVisorBackend
 
@@ -75,6 +81,20 @@ class _RealLifecycleBackend(GVisorBackend):
             evidence="TEST ONLY: controls declared, not proven",
         )
 
+    def __init__(self, *, allow_workspace_exec):
+        super().__init__()
+        self.allow_workspace_exec = allow_workspace_exec
+
+    def _run(self, argv, **kwargs):
+        if self.allow_workspace_exec and argv[1:2] == ["run"]:
+            bundle = Path(argv[2].removeprefix("--bundle="))
+            config = json.loads((bundle / "config.json").read_text())
+            for mount in config["mounts"]:
+                if mount["destination"] == "/workspace":
+                    mount["options"].remove("noexec")
+            (bundle / "config.json").write_text(json.dumps(config))
+        return super()._run(argv, **kwargs)
+
     def execute(self, request, policy, output):
         try:
             return super().execute(request, policy, output)
@@ -114,8 +134,10 @@ class RealRunscLifecycleTests(unittest.TestCase):
     def tearDownClass(cls):
         cls._tmp.cleanup()
 
-    def _run(self, *args, timeout_seconds=10):
-        backend = _RealLifecycleBackend()
+    def _run(self, *args, timeout_seconds=10, allow_workspace_exec=True):
+        backend = _RealLifecycleBackend(
+            allow_workspace_exec=allow_workspace_exec
+        )
         runtime = SandboxRuntime(
             SandboxPolicy(
                 workspace_root=self.workspace,
@@ -129,6 +151,11 @@ class RealRunscLifecycleTests(unittest.TestCase):
             # Surface the backend's own observations in the CI log.
             print("\n".join(backend.last_evidence_lines))
             raise
+
+    def test_production_bundle_cannot_execute_workspace_binaries(self):
+        # Documents the current limitation; update when a runtime is staged.
+        with self.assertRaises(SandboxExecutionError):
+            self._run("hello", allow_workspace_exec=False)
 
     def test_success_returns_output_with_verified_stop(self):
         result = self._run("hello")
