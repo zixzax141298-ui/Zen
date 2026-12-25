@@ -144,7 +144,9 @@ class CleanupReport:
     def security_relevant_failure(self) -> bool:
         """True when guest termination, container deletion, or state cleanup fails."""
         termination_failed = (
-            self.termination_attempted and not self.termination_command_succeeded
+            self.termination_attempted
+            and not self.termination_command_succeeded
+            and not self.stop_verified
         )
         container_cleanup_failed = (
             self.delete_attempted and not self.delete_succeeded
@@ -781,12 +783,12 @@ class GVisorBackend:
             report.state_dir_status = "retained"
 
         env = {"PATH": "/usr/bin:/bin", "HOME": "/tmp"}
+        stop_detail = ""
 
         if container_was_registered:
-            termination_safe = True
-
             if termination_required:
                 report.termination_attempted = True
+
                 try:
                     result = self._run(
                         [runtime.path, "kill", "--all", container_id, "KILL"],
@@ -794,35 +796,41 @@ class GVisorBackend:
                         max_output_bytes=8192,
                         env=env,
                     )
-                    report.termination_command_succeeded = result.returncode == 0
+                    report.termination_command_succeeded = (
+                        result.returncode == 0
+                    )
+
                     if result.returncode != 0:
-                        detail = (result.stderr or result.stdout or b"")[:256]
-                        report.termination_error = detail.decode(
-                            "utf-8", errors="replace"
-                        ) or f"runsc kill --all exited {result.returncode}"
+                        detail = (
+                            result.stderr or result.stdout or b""
+                        )[:256]
+                        report.termination_error = (
+                            detail.decode("utf-8", errors="replace")
+                            or f"runsc kill --all exited {result.returncode}"
+                        )
+
                 except Exception as exc:
                     report.termination_command_succeeded = False
                     report.termination_error = (
                         f"{type(exc).__name__}:{exc}"
                     )[:256]
 
-                termination_safe = report.termination_command_succeeded
+            # A kill command's exit code is not proof of termination.
+            # Verify independently, even when kill returned an error.
+            report.stop_verification_attempted = True
+            verified, stop_detail = self._verify_stopped(
+                runtime, container_id, env
+            )
+            report.stop_verified = verified
 
-            # Verify the stop before any deletion. A zero kill exit code is
-            # only a request outcome; the container must report "stopped".
-            if termination_safe:
-                report.stop_verification_attempted = True
-                verified, detail = self._verify_stopped(
-                    runtime, container_id, env
-                )
-                report.stop_verified = verified
-                if not verified:
-                    report.stop_verification_error = detail[:256]
-                termination_safe = verified
+            if not verified:
+                report.stop_verification_error = stop_detail[:256]
 
-            # Never delete the container unless guest stop is verified.
-            if termination_safe:
+            # A stopped container can be deleted. An already-absent
+            # container must not receive a redundant delete command.
+            if verified and stop_detail == "stopped":
                 report.delete_attempted = True
+
                 try:
                     result = self._run(
                         [runtime.path, "delete", "--force", container_id],
@@ -831,22 +839,38 @@ class GVisorBackend:
                         env=env,
                     )
                     report.delete_succeeded = result.returncode == 0
+
                     if result.returncode != 0:
-                        detail = (result.stderr or result.stdout or b"")[:256]
-                        report.delete_error = detail.decode(
-                            "utf-8", errors="replace"
-                        ) or f"runsc delete exited {result.returncode}"
+                        detail = (
+                            result.stderr or result.stdout or b""
+                        )[:256]
+                        report.delete_error = (
+                            detail.decode("utf-8", errors="replace")
+                            or f"runsc delete exited {result.returncode}"
+                        )
+
                 except Exception as exc:
                     report.delete_succeeded = False
                     report.delete_error = (
                         f"{type(exc).__name__}:{exc}"
                     )[:256]
 
-        # Preserve state whenever a registered container has not been
-        # successfully deleted. A pre-run state directory is safe to remove.
+        # A state directory is removable only when:
+        # - no container was registered; or
+        # - the container is verified stopped and successfully deleted; or
+        # - runsc explicitly reports that its state no longer exists.
         state_cleanup_safe = (
             not container_was_registered
-            or (report.delete_attempted and report.delete_succeeded)
+            or (
+                report.stop_verified
+                and (
+                    stop_detail == "absent"
+                    or (
+                        report.delete_attempted
+                        and report.delete_succeeded
+                    )
+                )
+            )
         )
 
         if state_dir is not None and state_cleanup_safe:
@@ -854,12 +878,12 @@ class GVisorBackend:
                 if isinstance(state_dir, Path):
                     shutil.rmtree(state_dir)
                 else:
-                    # Compatibility for existing unit tests using a
-                    # TemporaryDirectory mock/object.
                     state_dir.cleanup()
+
                 report.state_dir_removed = True
                 report.state_dir_retained = False
                 report.state_dir_status = "removed"
+
             except Exception as exc:
                 report.state_dir_removed = False
                 report.state_dir_retained = True
@@ -889,16 +913,17 @@ class GVisorBackend:
         container_id: str,
         env: Mapping[str, str],
     ) -> tuple[bool, str]:
-        """Return (True, "stopped") only when runsc reports the container stopped.
+        """Return verified stopped/absent state using bounded runsc queries.
 
-        Polls `runsc state` for a bounded number of attempts. Non-zero exit,
-        unparseable output, any other status, or an exception is NOT verified
-        (fail closed). This method never raises.
+        "absent" is accepted only for runsc's specific FetchSpec
+        file-not-found response. Other command failures remain unverified.
         """
         last_detail = "no state observation"
+
         for attempt in range(_STOP_VERIFY_ATTEMPTS):
             if attempt:
                 time.sleep(_STOP_VERIFY_INTERVAL_SECONDS)
+
             try:
                 result = self._run(
                     [runtime.path, "state", container_id],
@@ -906,18 +931,46 @@ class GVisorBackend:
                     max_output_bytes=_RUNSC_STATE_MAX_OUTPUT_BYTES,
                     env=dict(env),
                 )
+
             except Exception as exc:
                 last_detail = f"state query error:{type(exc).__name__}"
                 continue
+
             if result.returncode != 0:
-                last_detail = f"runsc state exited {result.returncode}"
+                output = (
+                    (result.stderr or b"")
+                    + b"\n"
+                    + (result.stdout or b"")
+                )
+                detail = output.decode(
+                    "utf-8", errors="replace"
+                ).strip()
+
+                expected_absent_message = (
+                    f'FetchSpec failed: loading container "{container_id}": '
+                    "file does not exist"
+                )
+
+                if expected_absent_message in detail:
+                    return True, "absent"
+
+                last_detail = (
+                    f"runsc state exited {result.returncode}"
+                    + (f": {detail[:192]}" if detail else "")
+                )
                 continue
+
             status = self._parse_runsc_status(result.stdout or b"")
+
             if status == "stopped":
                 return True, "stopped"
+
             last_detail = (
-                "status unparseable" if status is None else f"status={status}"
+                "status unparseable"
+                if status is None
+                else f"status={status}"
             )
+
         return False, last_detail
 
     def _kill_container(
@@ -1064,8 +1117,7 @@ class GVisorBackend:
                     stderr_collector=on_stderr,
                 )
                 exit_code = run_result.returncode
-                if run_result.returncode == 0:
-                    termination_required = False
+                termination_required = False
                 evidence.append("OBSERVED lifecycle=run_completed")
                 evidence.append(f"OBSERVED exit_code={exit_code}")
             except SandboxUnavailableError as exc:
@@ -1105,6 +1157,7 @@ class GVisorBackend:
                 if (
                     cleanup.termination_attempted
                     and not cleanup.termination_command_succeeded
+                    and not cleanup.stop_verified
                 ):
                     failures.append(
                         "guest termination failed: "
