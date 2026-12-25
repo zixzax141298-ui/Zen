@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1020">
+<meta name="description" content="ZEN Control Center — AI workspace operations preview">
+<title>ZEN Control Center · v0.4</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+    <a class="brand" href="#" data-page="overview"><span class="brand-mark">Z</span><span class="brand-copy"><strong>ZEN</strong><small>CONTROL CENTER</small></span></a>
+    <div class="tenant-switch"><span class="tenant-avatar">Z</span><span class="tenant-copy"><strong>Zen Workspace</strong><small>Personal environment</small></span><span class="chevron">⌄</span></div>
+    <nav class="nav-groups">
+      <p class="nav-label">OPERATIONS</p>
+      <button class="nav-item active" data-page="overview"><span class="nav-icon">◫</span>Overview</button>
+      <button class="nav-item" data-page="workspaces"><span class="nav-icon">▦</span>Workspaces<span class="nav-count">3</span></button>
+      <button class="nav-item" data-page="activity"><span class="nav-icon">◷</span>Execution activity</button>
+      <p class="nav-label">CONFIGURATION</p>
+      <button class="nav-item" data-page="templates"><span class="nav-icon">▤</span>Templates</button>
+      <button class="nav-item" data-page="security"><span class="nav-icon">⬡</span>Security center</button>
+      <button class="nav-item" data-page="resources"><span class="nav-icon">⌁</span>Resources & cost</button>
+      <button class="nav-item" data-page="audit"><span class="nav-icon">≋</span>Audit trail</button>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="connection"><i></i><span>Local preview mode</span></div>
+      <div class="profile"><span class="profile-avatar">ZA</span><span><strong>Zen Admin</strong><small>Demo account</small></span><span class="more">···</span></div>
+    </div>
+  </aside>
+  <main class="main-area">
+    <header class="topbar">
+      <button class="icon-button menu-button" id="menuButton" aria-label="Open navigation">☰</button>
+      <div class="breadcrumbs"><span>ZEN</span><b>/</b><strong id="breadcrumb">Overview</strong></div>
+      <div class="topbar-right"><span class="environment-pill"><i></i> DEMO ENVIRONMENT</span><button class="icon-button notification" aria-label="Notifications">♧</button><span class="top-avatar">ZA</span></div>
+    </header>
+    <div class="page-wrap">
+      <section class="page active" id="overview">
+        <div class="page-heading">
+          <div><p class="eyebrow">WORKSPACE CONTROL PLANE</p><h1>Good work starts with visibility.</h1><p class="subheading">A clear view of your AI workspaces, execution activity, and resource posture.</p></div>
+          <div class="heading-actions"><span class="date-chip">◷ <span id="localDate">Local preview</span></span><button class="button button-primary" data-go="workspaces">Explore workspaces <span>→</span></button></div>
+        </div>
+        <div class="demo-banner"><span class="banner-icon">i</span><div><strong>Preview environment</strong><p>All metrics and events are illustrative. No production runtime, billing, or security telemetry is connected.</p></div><span class="banner-tag">DEMO DATA</span></div>
+        <div class="section-title"><div><h2>Platform overview</h2><p>Illustrative environment snapshot</p></div><span class="live-indicator"><i></i> PREVIEW SNAPSHOT</span></div>
+        <div class="stat-grid">
+          <article class="stat-card"><div class="stat-top"><span>Workspaces</span><span class="stat-icon blue">▦</span></div><strong>03</strong><div class="stat-foot"><span class="status-dot green"></span> 1 running <span class="separator">·</span> 1 paused <span class="separator">·</span> 1 stopped</div></article>
+          <article class="stat-card"><div class="stat-top"><span>Executions today</span><span class="stat-icon violet">⌁</span></div><strong>12</strong><div class="stat-foot">Illustrative activity count</div></article>
+          <article class="stat-card"><div class="stat-top"><span>Resource allocation</span><span class="stat-icon cyan">▥</span></div><strong>6.5 <small>vCPU</small></strong><div class="stat-foot">14 GiB allocated memory · demo</div></article>
+          <article class="stat-card"><div class="stat-top"><span>Security posture</span><span class="stat-icon amber">⬡</span></div><strong class="unknown-value">UNKNOWN</strong><div class="stat-foot">Runtime controls not verified</div></article>
+        </div>
+        <div class="overview-grid">
+          <section class="surface workspace-surface"><div class="surface-heading"><div><h2>Recent workspaces</h2><p>Environments in this preview</p></div><button class="text-button" data-go="workspaces">View all →</button></div><div class="workspace-list" id="overviewWorkspaceList"></div></section>
+          <section class="surface resource-surface"><div class="surface-heading"><div><h2>Resource allocation</h2><p>Illustrative provisioned capacity</p></div><span class="mini-label">DEMO</span></div>
+            <div class="resource-item"><div class="resource-label"><span>CPU allocation</span><b>6.5 / 8 vCPU</b></div><div class="meter"><i style="width:81%"></i></div></div>
+            <div class="resource-item"><div class="resource-label"><span>Memory allocation</span><b>10 / 16 GiB</b></div><div class="meter purple"><i style="width:63%"></i></div></div>
+            <div class="resource-item"><div class="resource-label"><span>Storage</span><b>— Not connected</b></div><div class="meter muted-meter"><i style="width:0%"></i></div></div>
+            <div class="resource-note">ⓘ Allocation is not the same as measured consumption.</div>
+          </section>
+        </div>
+        <section class="surface activity-surface"><div class="surface-heading"><div><h2>Recent activity</h2><p>Illustrative lifecycle events</p></div><button class="text-button" data-go="activity">Open activity →</button></div><div class="activity-list" id="overviewActivityList"></div></section>
+      </section>
+      <section class="page" id="workspaces">
+        <div class="page-heading compact"><div><p class="eyebrow">WORKSPACE MANAGEMENT</p><h1>Workspaces</h1><p class="subheading">Inspect environments and their current lifecycle state.</p></div><button class="button button-primary" id="createWorkspace">＋ Create workspace</button></div>
+        <div class="demo-banner"><span class="banner-icon">i</span><div><strong>Demonstration records</strong><p>Workspace controls are read-only in this frontend preview.</p></div><span class="banner-tag">NOT CONNECTED</span></div>
+        <section class="surface table-surface"><div class="table-toolbar"><div class="search-box"><span>⌕</span><input id="workspaceSearch" type="search" placeholder="Search by name, runtime, or ID" aria-label="Search workspaces"></div><span class="result-count" id="resultCount">3 workspaces</span></div><div class="table-scroll"><table><thead><tr><th>WORKSPACE</th><th>RUNTIME</th><th>STATUS</th><th>RESOURCES</th><th>UPDATED</th><th></th></tr></thead><tbody id="workspaceTable"></tbody></table></div></section>
+        <p class="footnote">Workspace lifecycle actions remain unavailable until an authenticated control-plane API is implemented.</p>
+      </section>
+      <section class="page" id="workspace-detail">
+        <div class="page-heading compact"><div><p class="eyebrow">WORKSPACE / DETAIL</p><h1 id="detailName">agent-analysis-01</h1><p class="subheading" id="detailMeta">Demo workspace · Python 3.12</p></div><button class="button button-secondary" data-go="workspaces">← Back to workspaces</button></div>
+        <div class="demo-banner warning-banner"><span class="banner-icon">!</span><div><strong>Local workspace simulation</strong><p>Terminal commands, files, output, and artifacts are local demonstration data. No host shell or code execution is available.</p></div><span class="banner-tag">SIMULATED</span></div>
+        <div class="detail-stats"><article class="detail-stat"><span>Lifecycle</span><strong id="detailStatus">Running</strong><small>Demo state</small></article><article class="detail-stat"><span>CPU allocation</span><strong id="detailCpu">2 vCPU</strong><small>Illustrative allocation</small></article><article class="detail-stat"><span>Memory allocation</span><strong id="detailMemory">4 GiB</strong><small>Illustrative allocation</small></article><article class="detail-stat"><span>Runtime</span><strong id="detailRuntime">Python 3.12</strong><small>Demo template</small></article></div>
+        <section class="surface workspace-console"><div class="tab-bar" role="tablist" aria-label="Workspace tools"><button class="tab active" data-tab="terminal" role="tab" aria-selected="true">Terminal</button><button class="tab" data-tab="files" role="tab" aria-selected="false">Files</button><button class="tab" data-tab="output" role="tab" aria-selected="false">Execution output</button><button class="tab" data-tab="artifacts" role="tab" aria-selected="false">Artifacts</button></div>
+          <div class="tab-panel" id="tab-terminal"><div class="terminal-window"><div class="terminal-heading"><div class="window-dots"><i></i><i></i><i></i></div><span>workspace-terminal</span><b>SIMULATED</b></div><div class="terminal-screen" id="terminalOutput"><p class="terminal-muted">ZEN Workspace Terminal Preview</p><p class="terminal-muted">Type <b>help</b> to see available demonstration commands.</p></div><form class="terminal-input" id="terminalForm"><label>demo@zen:~$</label><input id="terminalCommand" autocomplete="off" placeholder="Enter preview command…" aria-label="Demo terminal command"><button type="submit">Run <span>↵</span></button></form></div><p class="footnote">Allowlisted display commands only: <code>help</code>, <code>pwd</code>, <code>ls</code>, <code>whoami</code>, <code>runtime</code>, <code>status</code>, <code>clear</code>.</p></div>
+          <div class="tab-panel hidden" id="tab-files"><div class="file-browser"><div class="file-tree"><div class="file-tree-title">WORKSPACE FILES</div><button class="file-button selected" data-file="README.md">▤ README.md</button><button class="file-button" data-file="main.py">◇ main.py</button><button class="file-button" data-file="requirements.txt">◇ requirements.txt</button><button class="file-button" data-file="output/result.json">▤ output/result.json</button></div><div class="file-preview"><div class="file-preview-head"><span id="fileTitle">README.md</span><span>READ ONLY · DEMO</span></div><pre id="fileContent"></pre></div></div></div>
+          <div class="tab-panel hidden" id="tab-output"><div class="panel-inner-heading"><h3>Execution output</h3><span class="mini-label">DEMO EVENTS</span></div><div class="log-row"><span>INFO</span><p>Workspace initialized <small>Illustrative event</small></p></div><div class="log-row"><span>INFO</span><p>Runtime profile selected: Python 3.12 <small>Illustrative event</small></p></div><div class="log-row unknown-log"><span>UNKNOWN</span><p>Actual process execution is not connected <small>Not runtime evidence</small></p></div></div>
+          <div class="tab-panel hidden" id="tab-artifacts"><div class="panel-inner-heading"><h3>Artifacts</h3><span class="mini-label">ILLUSTRATIVE</span></div><div class="artifact-row"><span class="artifact-icon">▤</span><div><b>result.json</b><small>Example output · 1.2 KB</small></div><span class="artifact-state">DEMO</span></div><div class="artifact-row"><span class="artifact-icon">▤</span><div><b>execution-report.txt</b><small>Example report · 2.4 KB</small></div><span class="artifact-state">DEMO</span></div></div>
+        </section>
+      </section>
+      <section class="page" id="activity"><div class="page-heading compact"><div><p class="eyebrow">OBSERVABILITY</p><h1>Execution activity</h1><p class="subheading">A chronological view of workspace lifecycle events.</p></div><span class="date-chip">DEMO EVENT STREAM</span></div><div class="surface timeline-surface"><div class="surface-heading"><div><h2>Activity timeline</h2><p>Events are illustrative and are not sourced from a runtime.</p></div></div><div id="fullActivityList" class="timeline-list"></div></div></section>
+      <section class="page" id="templates"><div class="page-heading compact"><div><p class="eyebrow">ENVIRONMENT CONFIGURATION</p><h1>Templates</h1><p class="subheading">Reusable runtime profiles for different workload types.</p></div></div><div class="demo-banner"><span class="banner-icon">i</span><div><strong>Template catalog preview</strong><p>These templates are examples only. They are not provisionable yet.</p></div><span class="banner-tag">DEMO</span></div><div class="template-grid">
+        <article class="template-card"><div class="template-symbol blue">Py</div><span class="mini-label">GENERAL PURPOSE</span><h2>Python Agent</h2><p>Python 3.12 · Data processing, scripting, and agent tool workloads.</p><div class="template-meta"><span>2 vCPU suggested</span><span>4 GiB suggested</span></div></article>
+        <article class="template-card"><div class="template-symbol violet">JS</div><span class="mini-label">APPLICATION</span><h2>Node.js Worker</h2><p>Node.js 22 · JavaScript tasks and service-side workloads.</p><div class="template-meta"><span>2 vCPU suggested</span><span>2 GiB suggested</span></div></article>
+        <article class="template-card"><div class="template-symbol amber">Rs</div><span class="mini-label">BUILD</span><h2>Rust Builder</h2><p>Rust stable · Compilation and CPU-oriented build tasks.</p><div class="template-meta"><span>4 vCPU suggested</span><span>8 GiB suggested</span></div></article>
+      </div></section>
+      <section class="page" id="security"><div class="page-heading compact"><div><p class="eyebrow">GOVERNANCE & ASSURANCE</p><h1>Security center</h1><p class="subheading">Review control evidence and the current verification state.</p></div><span class="state-pill unknown">UNKNOWN · NOT VERIFIED</span></div><div class="demo-banner warning-banner"><span class="banner-icon">!</span><div><strong>No runtime evidence source connected</strong><p>This page does not prove that any isolation control is active or enforced.</p></div><span class="banner-tag">NO EVIDENCE</span></div><section class="surface evidence-surface"><div class="surface-heading"><div><h2>Isolation control evidence</h2><p>Required controls for an untrusted workload boundary</p></div><span class="mini-label">5 CONTROL AREAS</span></div>
+        <div class="evidence-row"><div><b>Process isolation</b><small>Workload process boundary and lifecycle enforcement</small></div><span class="state-pill unknown">UNKNOWN</span></div><div class="evidence-row"><div><b>Filesystem isolation</b><small>Workspace scope, mount policy, and host path protection</small></div><span class="state-pill unknown">UNKNOWN</span></div><div class="evidence-row"><div><b>Network isolation</b><small>Egress policy and access boundary</small></div><span class="state-pill unknown">UNKNOWN</span></div><div class="evidence-row"><div><b>Resource enforcement</b><small>CPU, memory, process, and storage limits</small></div><span class="state-pill unknown">UNKNOWN</span></div><div class="evidence-row"><div><b>Secret isolation</b><small>Credential exposure and secret delivery controls</small></div><span class="state-pill unknown">UNKNOWN</span></div>
+      </section><p class="footnote">Evidence vocabulary: PROVEN, FAILED, UNKNOWN, NOT_TESTED, BLOCKED. UNKNOWN must never be interpreted as PROVEN.</p></section>
+      <section class="page" id="resources"><div class="page-heading compact"><div><p class="eyebrow">USAGE & ECONOMICS</p><h1>Resources & cost</h1><p class="subheading">Understand allocation, consumption, and cost without conflating them.</p></div></div><div class="demo-banner"><span class="banner-icon">i</span><div><strong>Metering is not connected</strong><p>No actual host telemetry, usage records, or billing calculations are available.</p></div><span class="banner-tag">NOT CONNECTED</span></div><div class="stat-grid resource-stats"><article class="stat-card"><div class="stat-top"><span>CPU consumed</span><span class="stat-icon blue">⌁</span></div><strong>—</strong><div class="stat-foot">No measurement</div></article><article class="stat-card"><div class="stat-top"><span>Memory consumed</span><span class="stat-icon violet">▥</span></div><strong>—</strong><div class="stat-foot">No measurement</div></article><article class="stat-card"><div class="stat-top"><span>Persistent storage</span><span class="stat-icon cyan">▤</span></div><strong>—</strong><div class="stat-foot">No measurement</div></article><article class="stat-card"><div class="stat-top"><span>Estimated cost</span><span class="stat-icon amber">Rp</span></div><strong>—</strong><div class="stat-foot">No billing engine</div></article></div><section class="surface economics-surface"><h2>Usage accounting model</h2><div class="accounting-grid"><div><span>Allocated</span><b>Reserved capacity</b><p>Resources assigned to a workspace.</p></div><div><span>Consumed</span><b>Measured usage</b><p>Actual CPU and memory usage over time.</p></div><div><span>Billable</span><b>Contract-defined usage</b><p>Usage eligible for billing under an explicit policy.</p></div></div></section></section>
+      <section class="page" id="audit"><div class="page-heading compact"><div><p class="eyebrow">GOVERNANCE</p><h1>Audit trail</h1><p class="subheading">Trace actions to an actor, target, decision, and evidence.</p></div></div><div class="demo-banner warning-banner"><span class="banner-icon">!</span><div><strong>Audit source unavailable</strong><p>Records shown here are explanatory examples, not immutable audit records.</p></div><span class="banner-tag">DEMO</span></div><section class="surface table-surface"><div class="surface-heading"><div><h2>Example audit records</h2><p>Illustrative schema for future API integration</p></div></div><div class="audit-schema"><div><span>ACTOR</span><b>demo-agent</b></div><div><span>ACTION</span><b>workspace.read</b></div><div><span>TARGET</span><b>ws_demo_8f21</b></div><div><span>DECISION</span><b class="unknown-text">UNKNOWN</b></div><div><span>EVIDENCE</span><b>Not connected</b></div></div></section></section>
+    </div>
+    <footer class="app-footer"><span>ZEN CONTROL CENTER <b>v0.4</b></span><span>Maximum capability. Intelligent control.</span></footer>
+  </main>
+</div>
+<div class="mobile-scrim" id="mobileScrim"></div><div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body></html>

@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1020">
+  <title>ZEN Control Center</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <aside class="sidebar" id="sidebar">
+    <div class="brand"><span class="brand-icon">Z</span><div><b>ZEN</b><small>CONTROL CENTER</small></div></div>
+
+    <div class="workspace">
+      <div class="avatar">Z</div>
+      <div><b>Zen Workspace</b><small>Personal environment</small></div>
+    </div>
+
+    <p class="nav-label">WORKSPACE</p>
+    <nav>
+      <button class="nav active" data-page="overview">▦ Overview</button>
+      <button class="nav" data-page="workspaces">▣ Workspaces</button>
+      <button class="nav" data-page="activity">⌁ Execution activity</button>
+      <button class="nav" data-page="templates">◫ Templates</button>
+      <button class="nav" data-page="agent-control">⬡ Agent Control</button>
+      <button class="nav" data-page="planner">✧ Adaptive Planner</button>
+    </nav>
+
+    <p class="nav-label">GOVERNANCE</p>
+    <nav>
+      <button class="nav" data-page="security">⬡ Security center</button>
+      <button class="nav" data-page="resources">◴ Resource & cost</button>
+      <button class="nav" data-page="audit">≡ Audit trail</button>
+      <button class="nav" data-page="settings">⚙ Settings</button>
+    </nav>
+
+    <div class="sidebar-bottom">
+      <span class="demo-dot"></span>
+      <div><b>Preview environment</b><small>Demo data · Not connected</small></div>
+    </div>
+  </aside>
+
+  <main>
+    <header class="topbar">
+      <button id="menu" class="menu">☰</button>
+      <div>ZEN <span>/</span> <b id="breadcrumb">Overview</b></div>
+      <span class="demo-label">DEMO DATA</span>
+    </header>
+
+    <section class="content" id="overview">
+      <div class="heading">
+        <div>
+          <p class="eyebrow">CONTROL PLANE / OVERVIEW</p>
+          <h1>Good to see you.</h1>
+          <p class="muted">Monitor your AI workspaces and execution environment.</p>
+        </div>
+        <button class="primary" data-demo>Create workspace</button>
+      </div>
+
+      <div class="notice">
+        <b>ⓘ Preview environment</b>
+        <p>All values are illustrative demo data. No runtime, security, or billing system is connected.</p>
+      </div>
+
+      <div class="section-heading"><div><h2>Workspace overview</h2><p class="muted">Your environment at a glance</p></div><small>LAST 24 HOURS</small></div>
+
+      <div class="metrics">
+        <article class="metric"><span>Active workspaces</span><strong>03</strong><small>Demo snapshot</small></article>
+        <article class="metric"><span>Executions</span><strong>128</strong><small>Demo snapshot</small></article>
+        <article class="metric"><span>Resource allocation</span><strong>6.5 <i>vCPU</i></strong><small>Illustrative allocation</small></article>
+        <article class="metric"><span>Estimated cost</span><strong>Rp 0</strong><small>Not connected to billing</small></article>
+      </div>
+
+      <div class="panel">
+        <div class="panel-heading"><div><h2>Recent workspaces</h2><p class="muted">Illustrative workspace records</p></div><button class="link" data-goto="workspaces">View all →</button></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>WORKSPACE</th><th>RUNTIME</th><th>STATUS</th><th>RESOURCES</th></tr></thead>
+            <tbody>
+              <tr><td><b>agent-analysis-01</b><small>ws_demo_8f21</small></td><td>Python 3.12</td><td><span class="status running">Running</span></td><td>2 vCPU · 4 GiB</td></tr>
+              <tr><td><b>code-interpreter</b><small>ws_demo_4a92</small></td><td>Node.js 22</td><td><span class="status paused">Paused</span></td><td>2 vCPU · 2 GiB</td></tr>
+              <tr><td><b>build-worker-03</b><small>ws_demo_1c73</small></td><td>Rust stable</td><td><span class="status stopped">Stopped</span></td><td>2.5 vCPU · 4 GiB</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="columns">
+        <div class="panel">
+          <h2>Security posture</h2>
+          <p class="muted">Security verification has not been connected.</p>
+          <div class="security-status">UNKNOWN</div>
+          <p class="muted">No security control is claimed as verified by this preview.</p>
+          <button class="link" data-goto="security">Open security center →</button>
+        </div>
+        <div class="panel">
+          <h2>Execution activity</h2>
+          <div class="event"><span class="event-dot"></span><div><b>Demo execution completed</b><small>agent-analysis-01 · Illustrative event</small></div></div>
+          <div class="event"><span class="event-dot yellow"></span><div><b>Demo workspace paused</b><small>code-interpreter · Illustrative event</small></div></div>
+          <button class="link" data-goto="activity">View activity →</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="content hidden" id="workspaces">
+      <div class="heading"><div><p class="eyebrow">WORKSPACE MANAGEMENT</p><h1>Workspaces</h1><p class="muted">Inspect your execution environments.</p></div><button class="primary" data-demo>Create workspace</button></div>
+      <div class="panel">
+        <input id="search" class="search" placeholder="Search workspace...">
+        <div class="table-scroll">
+          <table><thead><tr><th>NAME</th><th>RUNTIME</th><th>STATUS</th><th>RESOURCES</th></tr></thead>
+          <tbody id="workspaceRows">
+            <tr><td><b>agent-analysis-01</b><small>ws_demo_8f21</small></td><td>Python 3.12</td><td><span class="status running">Running</span></td><td>2 vCPU · 4 GiB</td></tr>
+            <tr><td><b>code-interpreter</b><small>ws_demo_4a92</small></td><td>Node.js 22</td><td><span class="status paused">Paused</span></td><td>2 vCPU · 2 GiB</td></tr>
+            <tr><td><b>build-worker-03</b><small>ws_demo_1c73</small></td><td>Rust stable</td><td><span class="status stopped">Stopped</span></td><td>2.5 vCPU · 4 GiB</td></tr>
+          </tbody></table>
+        </div>
+      </div>
+    </section>
+
+
+    <section class="content hidden" id="workspace-detail">
+      <div class="heading">
+        <div>
+          <p class="eyebrow">WORKSPACE / DETAIL</p>
+          <h1 id="workspace-title">agent-analysis-01</h1>
+          <p class="muted" id="workspace-subtitle">Demo workspace · Python 3.12</p>
+        </div>
+        <button class="secondary" data-goto="workspaces">← Back to workspaces</button>
+      </div>
+
+      <div class="notice warning">
+        <b>LOCAL PREVIEW — NO REAL EXECUTION</b>
+        <p>Terminal, filesystem, process output, and artifacts below use local demonstration data only.</p>
+      </div>
+
+      <div class="metrics">
+        <article class="metric"><span>Workspace status</span><strong id="detail-status">Running</strong><small>Demo lifecycle</small></article>
+        <article class="metric"><span>CPU allocation</span><strong id="detail-cpu">2 vCPU</strong><small>Illustrative allocation</small></article>
+        <article class="metric"><span>Memory allocation</span><strong id="detail-memory">4 GiB</strong><small>Illustrative allocation</small></article>
+        <article class="metric"><span>Runtime</span><strong id="detail-runtime">Python</strong><small>Demo template</small></article>
+      </div>
+
+      <div class="panel live-panel">
+        <div class="live-tabs" role="tablist" aria-label="Workspace tools">
+          <button class="live-tab active" data-tab="terminal">Terminal</button>
+          <button class="live-tab" data-tab="files">Files</button>
+          <button class="live-tab" data-tab="output">Execution output</button>
+          <button class="live-tab" data-tab="artifacts">Artifacts</button>
+        </div>
+
+        <div class="live-view" id="tab-terminal">
+          <div class="terminal-top"><span>●</span> Local terminal preview <span class="terminal-demo">SIMULATED</span></div>
+          <div class="terminal-output" id="terminal-output">
+            <p>ZEN Workspace Terminal Preview</p>
+            <p>Type <b>help</b> to see available demonstration commands.</p>
+          </div>
+          <form id="terminal-form" class="terminal-form">
+            <label for="terminal-command">demo@zen:~$</label>
+            <input id="terminal-command" autocomplete="off" placeholder="help" aria-label="Demo terminal command">
+            <button type="submit">Run</button>
+          </form>
+          <p class="muted">Only predefined display commands are supported. No host shell or code execution.</p>
+        </div>
+
+        <div class="live-view hidden" id="tab-files">
+          <div class="file-layout">
+            <div class="file-list">
+              <b>WORKSPACE FILES</b>
+              <button class="file-entry active" data-file="README.md">📄 README.md</button>
+              <button class="file-entry" data-file="main.py">📄 main.py</button>
+              <button class="file-entry" data-file="requirements.txt">📄 requirements.txt</button>
+              <button class="file-entry" data-file="output/result.json">📄 output/result.json</button>
+            </div>
+            <div class="file-content">
+              <div class="file-content-title" id="file-title">README.md</div>
+              <pre id="file-body"></pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="live-view hidden" id="tab-output">
+          <h2>Execution output</h2>
+          <div class="output-line"><span>DEMO</span> Workspace initialized (illustrative event)</div>
+          <div class="output-line"><span>DEMO</span> Runtime profile: Python 3.12</div>
+          <div class="output-line"><span>UNKNOWN</span> Actual process execution is not connected.</div>
+        </div>
+
+        <div class="live-view hidden" id="tab-artifacts">
+          <h2>Artifacts</h2>
+          <p class="muted">Illustrative output files. These are not generated by a real execution.</p>
+          <div class="artifact"><span>📄</span><b>result.json</b><small>DEMO · 1.2 KB</small></div>
+          <div class="artifact"><span>📄</span><b>execution-report.txt</b><small>DEMO · 2.4 KB</small></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="content hidden" id="agent-control">
+      <div class="heading">
+        <div>
+          <p class="eyebrow">GOVERNANCE / AGENT</p>
+          <h1>Agent Control</h1>
+          <p class="muted">Inspect capabilities, permissions, and authorization boundaries.</p>
+        </div>
+      </div>
+      <div class="notice warning">
+        <b>POLICY ENGINE NOT CONNECTED</b>
+        <p>All capability information below is illustrative. No permission is actually granted or enforced.</p>
+      </div>
+      <div class="panel">
+        <h2>Capability registry</h2>
+        <div class="control"><span>Workspace filesystem</span><b>DEMO ALLOW</b></div>
+        <div class="control"><span>Terminal access</span><b>DEMO LIMITED</b></div>
+        <div class="control"><span>External network</span><b>UNKNOWN</b></div>
+        <div class="control"><span>Secret access</span><b>DENY · DEMO POLICY</b></div>
+        <div class="control"><span>Production deployment</span><b>REQUIRE APPROVAL · DEMO</b></div>
+      </div>
+      <div class="panel">
+        <h2>Action authorization</h2>
+        <p class="muted">A future integration will evaluate action, target, impact, policy, and approval requirements.</p>
+        <button class="primary" data-demo-action>Preview approval workflow</button>
+      </div>
+    </section>
+
+    <section class="content hidden" id="planner">
+      <div class="heading">
+        <div>
+          <p class="eyebrow">WORK INTELLIGENCE</p>
+          <h1>Adaptive Workspace Planner</h1>
+          <p class="muted">Preview environment recommendations based on workload type.</p>
+        </div>
+      </div>
+      <div class="notice warning">
+        <b>RECOMMENDATION PREVIEW</b>
+        <p>These profiles are illustrative defaults, not measured capacity or an actual provisioning decision.</p>
+      </div>
+      <div class="panel">
+        <label for="task-type">Workload type</label>
+        <select id="task-type" class="search">
+          <option value="general">General coding</option>
+          <option value="data">Data processing</option>
+          <option value="build">Build and compilation</option>
+          <option value="agent">Multi-step AI agent task</option>
+        </select>
+        <div class="planner-result">
+          <div><span>Suggested runtime</span><b id="plan-runtime">Python 3.12</b></div>
+          <div><span>Suggested CPU</span><b id="plan-cpu">2 vCPU</b></div>
+          <div><span>Suggested memory</span><b id="plan-memory">4 GiB</b></div>
+          <div><span>Network profile</span><b id="plan-network">Restricted</b></div>
+          <div><span>Security profile</span><b>Least privilege</b></div>
+        </div>
+        <p class="muted" id="plan-reason">Balanced profile for ordinary coding and testing.</p>
+      </div>
+    </section>
+
+    <section class="content hidden" id="activity">
+      <div class="heading"><div><p class="eyebrow">OBSERVABILITY</p><h1>Execution activity</h1><p class="muted">Execution events and lifecycle history.</p></div></div>
+      <div class="panel"><h2>Activity timeline</h2><div class="event"><span class="event-dot"></span><div><b>Execution completed</b><small>Demo event · agent-analysis-01</small></div></div><div class="event"><span class="event-dot yellow"></span><div><b>Workspace paused</b><small>Demo event · code-interpreter</small></div></div><div class="event"><span class="event-dot"></span><div><b>Workspace initialized</b><small>Demo event · build-worker-03</small></div></div></div>
+    </section>
+
+    <section class="content hidden" id="templates">
+      <div class="heading"><div><p class="eyebrow">ENVIRONMENT CONFIGURATION</p><h1>Templates</h1><p class="muted">Illustrative workspace templates.</p></div></div>
+      <div class="cards"><article class="panel"><h2>Python Agent</h2><p class="muted">Python 3.12 · General-purpose execution</p><span class="tag">DEMO TEMPLATE</span></article><article class="panel"><h2>Node.js Worker</h2><p class="muted">Node.js 22 · JavaScript workloads</p><span class="tag">DEMO TEMPLATE</span></article><article class="panel"><h2>Rust Builder</h2><p class="muted">Rust stable · Build workloads</p><span class="tag">DEMO TEMPLATE</span></article></div>
+    </section>
+
+    <section class="content hidden" id="security">
+      <div class="heading"><div><p class="eyebrow">GOVERNANCE</p><h1>Security center</h1><p class="muted">Control verification and security evidence.</p></div></div>
+      <div class="notice warning"><b>UNKNOWN — NOT VERIFIED</b><p>This dashboard has no connection to the actual runtime. These controls must not be considered enforced.</p></div>
+      <div class="panel"><h2>Security control evidence</h2><div class="control"><span>Process isolation</span><b>UNKNOWN</b></div><div class="control"><span>Filesystem isolation</span><b>UNKNOWN</b></div><div class="control"><span>Network isolation</span><b>UNKNOWN</b></div><div class="control"><span>Resource enforcement</span><b>UNKNOWN</b></div><div class="control"><span>Secret isolation</span><b>UNKNOWN</b></div></div>
+    </section>
+
+    <section class="content hidden" id="resources">
+      <div class="heading"><div><p class="eyebrow">USAGE & ECONOMICS</p><h1>Resource & cost</h1><p class="muted">Usage metering and cost visibility.</p></div></div>
+      <div class="metrics"><article class="metric"><span>CPU usage</span><strong>—</strong><small>Not connected</small></article><article class="metric"><span>Memory usage</span><strong>—</strong><small>Not connected</small></article><article class="metric"><span>Storage usage</span><strong>—</strong><small>Not connected</small></article><article class="metric"><span>Actual cost</span><strong>—</strong><small>Not connected</small></article></div>
+      <div class="panel"><h2>Metering status</h2><p class="muted">No real resource telemetry or billing data is available in this preview.</p></div>
+    </section>
+
+    <section class="content hidden" id="audit">
+      <div class="heading"><div><p class="eyebrow">GOVERNANCE</p><h1>Audit trail</h1><p class="muted">Traceable actions and evidence.</p></div></div>
+      <div class="panel"><h2>Audit records</h2><p class="muted">No real audit source is connected. Demo events are not security evidence.</p></div>
+    </section>
+
+    <section class="content hidden" id="settings">
+      <div class="heading"><div><p class="eyebrow">CONFIGURATION</p><h1>Settings</h1><p class="muted">Workspace preferences.</p></div></div>
+      <div class="panel"><h2>Environment</h2><div class="control"><span>Environment</span><b>LOCAL PREVIEW</b></div><div class="control"><span>Authentication</span><b>NOT CONNECTED</b></div><div class="control"><span>API endpoint</span><b>NOT CONFIGURED</b></div></div>
+    </section>
+
+    <footer>ZEN Control Center · Preview v0.1 <span>Not connected to production</span></footer>
+  </main>
+
+  <div id="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
