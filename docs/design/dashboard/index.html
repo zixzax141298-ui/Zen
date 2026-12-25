@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Zen Run Dashboard (design prototype)</title>
+<style>
+:root{
+  --bg:#0a0c0b; --panel:#0f1311; --panel2:#131815; --line:#242d28; --line2:#34413a;
+  --text:#e8efe9; --muted:#a3aea7; --dim:#8a958e; --accent:#4be3a1;
+  --done:#e8efe9; --fail:#ff8a6b; --timeout:#f5c451; --boot:#9aa59e;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.5 var(--mono);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+.wrap{max-width:1200px;margin:0 auto;padding:0 24px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+header.top{border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;background:rgba(10,12,11,.92);backdrop-filter:blur(6px)}
+header.top .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;padding-top:14px;padding-bottom:14px}
+.brand{display:flex;align-items:center;gap:12px;font:700 22px/1 var(--sans);letter-spacing:.16em}
+nav{display:flex;flex-wrap:wrap;gap:22px;color:var(--muted);letter-spacing:.1em;font-size:12px}
+nav span{padding:6px 0;border-bottom:2px solid transparent}
+nav .on{color:var(--text);border-color:var(--accent)}
+.btn{min-height:44px;padding:0 18px;display:inline-flex;align-items:center;border:1px solid var(--line2);color:var(--muted);letter-spacing:.12em;font-size:12px;background:transparent}
+.btn[aria-disabled=true]{cursor:not-allowed}
+
+.hero{position:relative;overflow:hidden;padding:64px 0 40px;border-bottom:1px solid var(--line)}
+.hero svg.art{position:absolute;right:0;top:0;height:100%;width:56%;opacity:.9;pointer-events:none}
+.hero .in{position:relative}
+.eyebrow{color:var(--muted);letter-spacing:.22em;font-size:12px}
+h1{margin:16px 0 0;font:700 clamp(40px,7.2vw,76px)/.98 var(--sans);letter-spacing:-.02em;max-width:800px}
+h1 em{font-style:normal;color:var(--accent)}
+.lede{margin:24px 0 0;max-width:600px;font:500 17px/1.6 var(--sans);color:#b9c4bd}
+
+.sample{margin:28px 0;border:1px solid var(--timeout);color:#ecd9a0;padding:12px 16px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;background:rgba(245,196,81,.06)}
+.sample b{color:var(--timeout);letter-spacing:.16em}
+
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.stat{border:1px solid var(--line);background:var(--panel);padding:18px 20px;position:relative}
+.stat::before{content:"";position:absolute;left:0;top:0;width:28px;height:2px;background:var(--accent)}
+.stat .l{color:var(--muted);letter-spacing:.14em;font-size:11px}
+.stat .v{font:700 42px/1.1 var(--sans);margin-top:10px}
+.stat .n{color:var(--dim);font-size:12px;margin-top:2px}
+
+.board{margin-top:32px;border:1px solid var(--line);background:var(--panel)}
+.bar{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;padding:12px 18px;border-bottom:1px solid var(--line)}
+.bar .t{font-size:15px}.bar .t span{color:var(--dim)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:44px;padding:0 15px;background:transparent;border:1px solid var(--line2);letter-spacing:.1em;font-size:12px}
+.chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#06100b;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;padding:18px}
+.card{text-align:left;background:var(--bg);border:1px solid var(--line);padding:0;display:flex;flex-direction:column;min-height:236px;transition:border-color .15s,transform .15s}
+.card:hover{border-color:var(--line2);transform:translateY(-2px)}
+.card[aria-pressed=true]{border-color:var(--accent);background:var(--panel2);box-shadow:0 0 0 1px var(--accent) inset}
+.card .hd{display:flex;justify-content:space-between;gap:8px;padding:11px 14px;border-bottom:1px solid #1a221e;font-size:12px;letter-spacing:.06em}
+.card .hd .id{color:var(--muted)}
+.st{display:inline-flex;align-items:center;gap:7px;font-weight:700}
+.dot{width:8px;height:8px;background:currentColor;display:inline-block}
+.st.RUNNING .dot{animation:pulse 1.4s steps(2,end) infinite}
+@keyframes pulse{50%{opacity:.2}}
+.card pre{margin:0;padding:14px;flex:1;font:inherit;font-size:12px;line-height:1.65;color:#b9c4bd;white-space:pre-wrap;overflow-wrap:anywhere}
+.card pre .k{color:var(--accent)}.card pre .c{color:var(--dim)}
+.card .mini{height:3px;background:#18201c;margin:0 14px 10px}
+.card .mini i{display:block;height:100%}
+.card .ft{display:flex;justify-content:space-between;gap:8px;padding:10px 14px;border-top:1px solid #1a221e;font-size:11px;letter-spacing:.08em;color:var(--dim)}
+.empty{grid-column:1/-1;color:var(--dim);padding:28px;text-align:center;border:1px dashed var(--line2)}
+
+.detail{margin-top:24px;display:flex;flex-wrap:wrap;gap:18px}
+.detail>section{flex:1 1 420px;min-width:0;border:1px solid var(--line);padding:22px}
+.detail .a{background:var(--panel)}.detail .b{background:var(--bg)}
+.lab{color:var(--muted);letter-spacing:.16em;font-size:11px}
+.title{display:flex;flex-wrap:wrap;align-items:baseline;gap:14px;margin-top:8px}
+.title .id{font:700 32px/1 var(--sans)}
+.meterrow{margin-top:24px;display:flex;justify-content:space-between;gap:12px;font-size:12px;color:var(--muted)}
+.meter{margin-top:8px;height:14px;background:#18201c;border:1px solid var(--line2)}
+.meter i{display:block;height:100%;transition:width .3s}
+dl{margin:26px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:16px}
+dt{color:var(--dim);font-size:11px;letter-spacing:.12em}
+dd{margin:4px 0 0;font-size:22px;font-weight:700}
+.term{margin-top:12px;border:1px solid var(--line);background:#070908;padding:14px 16px;display:flex;flex-direction:column;gap:6px;min-height:120px}
+.term div{display:flex;gap:12px;color:#b9c4bd}
+.term .p{color:var(--accent)}
+.term .cur{display:inline-block;width:8px;height:15px;background:var(--accent);animation:blink 1s steps(1) infinite;vertical-align:middle}
+@keyframes blink{50%{opacity:0}}
+.note{margin-top:16px;color:var(--dim);font-size:12px;border-top:1px solid #1a221e;padding-top:14px}
+footer{margin:40px 0 56px;color:var(--dim);font-size:12px;letter-spacing:.06em;display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;border-top:1px solid var(--line);padding-top:18px}
+@media (prefers-reduced-motion:reduce){.st.RUNNING .dot,.term .cur{animation:none}.card,.meter i{transition:none}}
+@media (max-width:700px){.hero svg.art{width:100%;opacity:.22}}
+@media (max-width:560px){.wrap{padding:0 16px}.hero{padding-top:40px}.lede{font-size:15px}.stat .v{font-size:34px}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div class="brand">
+    <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="2" y="2" width="26" height="26" fill="none" stroke="#4be3a1" stroke-width="2"/><path d="M8 9h14L8 21h14" fill="none" stroke="#4be3a1" stroke-width="2.4"/></svg>
+    <span>ZEN</span>
+  </div>
+  <nav aria-label="Sections"><span class="on">RUNS</span><span>SANDBOXES</span><span>EVIDENCE</span><span>LIMITS</span></nav>
+  <span class="btn" role="button" aria-disabled="true" title="Not connected to a Zen runtime">NEW RUN</span>
+</div></header>
+
+<main>
+<section class="hero"><svg class="art" id="art" viewBox="0 0 560 420" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"></svg>
+<div class="wrap in">
+  <div class="eyebrow">[ RUN DASHBOARD ]</div>
+  <h1>EVERY RUN,<br><em>ACCOUNTED</em> FOR.</h1>
+  <p class="lede">Each Zen program runs inside a sandbox and leaves evidence: exit code, timeout, verified stop, and the steps it used against the limit.</p>
+</div></section>
+
+<div class="wrap">
+  <div class="sample" role="note"><b>SAMPLE DATA</b><span>Design prototype. Zen does not store run history yet, so every run below is invented to show the layout.</span></div>
+  <section class="stats" id="stats" aria-label="Summary"></section>
+
+  <section class="board" aria-label="Runs">
+    <div class="bar">
+      <div class="t"><b>runs</b> <span>@ local-gvisor (sample)</span></div>
+      <div class="chips" id="chips" role="group" aria-label="Filter by status"></div>
+    </div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <div class="detail" aria-live="polite">
+    <section class="a">
+      <div class="lab">SELECTED RUN</div>
+      <div class="title"><span class="id" id="d-id"></span><span class="st" id="d-st"></span><span style="color:var(--dim)" id="d-file"></span></div>
+      <div class="meterrow"><span>STEPS USED</span><span id="d-steps"></span></div>
+      <div class="meter" id="d-meter" role="img"><i id="d-fill"></i></div>
+      <dl>
+        <div><dt>EXIT CODE</dt><dd id="d-exit"></dd></div>
+        <div><dt>TIMED OUT</dt><dd id="d-to"></dd></div>
+        <div><dt>STOP VERIFIED</dt><dd id="d-stop"></dd></div>
+      </dl>
+    </section>
+    <section class="b">
+      <div class="lab">EVIDENCE LINES</div>
+      <div class="term" id="d-ev"></div>
+      <div class="note">Fields mirror Zen's sandbox result: exit_code, timed_out, stop_verified, evidence_lines. Evidence wording here is sample text.</div>
+    </section>
+  </div>
+
+  <footer><span>ZEN · design prototype for Owner review</span><span>Static file. Not connected to any Zen runtime.</span></footer>
+</div>
+</main>
+
+<script>
+(function(){
+"use strict";
+var LIMIT = 50000000;
+var COLORS = {RUNNING:"#4be3a1",DONE:"#e8efe9",FAILED:"#ff8a6b",TIMEOUT:"#f5c451",BOOT:"#9aa59e"};
+var RUNS = [
+ {id:"Z7F2Q",status:"RUNNING",el:"4s",file:"sum_squares.zen",be:"GVISOR",steps:1204331,exit:"-",to:"No",stop:"-",code:"fn sq(n) {\n  return n * n\n}\nlet xs = [1, 2, 3]",ev:["sandbox started","policy loaded","program running"]},
+ {id:"X3N8D",status:"RUNNING",el:"42s",file:"matrix_rows.zen",be:"GVISOR",steps:18730120,exit:"-",to:"No",stop:"-",code:"let rows = [[1, 2], [3, 4]]\nlet i = 0\nwhile (i < 2) {\n  i = i + 1\n}",ev:["sandbox started","policy loaded","program running"]},
+ {id:"K9M1P",status:"DONE",el:"9s",file:"append_loop.zen",be:"GVISOR",steps:402118,exit:"0",to:"No",stop:"Yes",code:"let a = [0]\nlet i = 0\nwhile (i < 100) {\n  a = append(a, i)\n  i = i + 1\n}",ev:["program exited with code 0","stop verified","sandbox released"]},
+ {id:"T2W6R",status:"BOOT",el:"0s",file:"fib.zen",be:"GVISOR",steps:0,exit:"-",to:"No",stop:"-",code:"fn fib(n) {\n  if (n < 2) { return n }\n  return fib(n - 1)\n}",ev:["bundle prepared","waiting for sandbox"]},
+ {id:"E5V0J",status:"DONE",el:"1m04s",file:"bounds_check.zen",be:"LOCAL",steps:9021774,exit:"0",to:"No",stop:"Yes",code:"let xs = [1, 2, 3]\nlet n = length(xs)\nxs[n - 1]",ev:["program exited with code 0","stop verified","sandbox released"]},
+ {id:"Q8C4Y",status:"FAILED",el:"3s",file:"index_error.zen",be:"GVISOR",steps:55,exit:"1",to:"No",stop:"Yes",code:"let xs = [1, 2, 3]\nxs[9]",ev:["runtime error: index out of range","program exited with code 1","stop verified"]},
+ {id:"Z1H7S",status:"TIMEOUT",el:"30s",file:"busy_loop.zen",be:"GVISOR",steps:50000000,exit:"124",to:"Yes",stop:"Yes",code:"let i = 0\nwhile (true) {\n  i = i + 1\n}",ev:["step limit reached","sandbox stopped by supervisor","stop verified"]},
+ {id:"M4R8W",status:"BOOT",el:"0s",file:"strings.zen",be:"LOCAL",steps:0,exit:"-",to:"No",stop:"-",code:"let name = \"zen\"\nname",ev:["bundle prepared","waiting for sandbox"]}
+];
+var STATS = [["RUNS TODAY","128","sample figure"],["VERIFIED STOPS","124","stop_verified = true"],["TIMEOUTS","3","timed_out = true"],["MEDIAN STEPS","0.4M","of 50M step limit"]];
+var FILTERS = ["ALL","RUNNING","DONE","FAILED","TIMEOUT"];
+var state = {filter:"ALL", picked:RUNS[0].id};
+
+function el(tag, cls, text){var e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e;}
+function fmt(n){return n.toLocaleString("en-US");}
+
+/* pixel art for the hero: deterministic, no randomness between loads */
+(function art(){
+  var svg=document.getElementById("art"), ns="http://www.w3.org/2000/svg", s=14, seed=7;
+  function rnd(){seed=(seed*1664525+1013904223)>>>0; return seed/4294967296;}
+  for(var y=0;y<30;y++){for(var x=0;x<40;x++){
+    var d=(x/40)*0.9+(1-y/30)*0.25; var p=Math.pow(d,2.2)*0.9;
+    if(rnd()<p){var r=document.createElementNS(ns,"rect");
+      r.setAttribute("x",x*s);r.setAttribute("y",y*s);r.setAttribute("width",s-2);r.setAttribute("height",s-2);
+      r.setAttribute("fill", rnd()<0.07 ? "#4be3a1" : "#1f2924"); svg.appendChild(r);}
+  }}
+})();
+
+function renderStats(){var host=document.getElementById("stats");STATS.forEach(function(s){
+  var c=el("div","stat"); c.appendChild(el("div","l",s[0])); c.appendChild(el("div","v",s[1])); c.appendChild(el("div","n",s[2])); host.appendChild(c);});}
+
+function highlight(pre, code){
+  code.split("\n").forEach(function(line,i,arr){
+    var re=/\b(fn|let|if|while|return|true|false)\b/g, last=0, m;
+    while((m=re.exec(line))){ if(m.index>last) pre.appendChild(document.createTextNode(line.slice(last,m.index)));
+      pre.appendChild(el("span","k",m[0])); last=m.index+m[0].length; }
+    if(last<line.length) pre.appendChild(document.createTextNode(line.slice(last)));
+    if(i<arr.length-1) pre.appendChild(document.createTextNode("\n"));
+  });
+}
+
+function renderChips(){var host=document.getElementById("chips"); host.textContent="";
+  FILTERS.forEach(function(k){
+    var n = k==="ALL" ? RUNS.length : RUNS.filter(function(r){return r.status===k;}).length;
+    var b=el("button","chip",k+" · "+n); b.type="button"; b.setAttribute("aria-pressed", state.filter===k ? "true":"false");
+    b.addEventListener("click",function(){state.filter=k;
+      var vis=RUNS.filter(function(r){return k==="ALL"||r.status===k;});
+      if(vis.length && !vis.some(function(r){return r.id===state.picked;})) state.picked=vis[0].id;
+      render();}); host.appendChild(b);});}
+
+function renderCards(){var host=document.getElementById("grid"); host.textContent="";
+  var list=RUNS.filter(function(r){return state.filter==="ALL"||r.status===state.filter;});
+  if(!list.length){host.appendChild(el("div","empty","No runs with this status in the sample data."));return;}
+  list.forEach(function(r){
+    var b=el("button","card"); b.type="button"; b.setAttribute("aria-pressed", r.id===state.picked?"true":"false");
+    b.setAttribute("aria-label","Run "+r.id+", "+r.status+", "+r.file);
+    var hd=el("div","hd"); hd.appendChild(el("span","id",r.id));
+    var st=el("span","st "+r.status); st.style.color=COLORS[r.status]; st.appendChild(el("span","dot")); st.appendChild(document.createTextNode(r.status+" · "+r.el)); hd.appendChild(st);
+    var pre=el("pre"); highlight(pre,r.code);
+    var mini=el("div","mini"); var i=el("i"); i.style.width=Math.max(r.steps/LIMIT*100, r.steps>0?2:0)+"%"; i.style.background=COLORS[r.status]; mini.appendChild(i);
+    var ft=el("div","ft"); ft.appendChild(el("span",null,r.file)); ft.appendChild(el("span",null,r.be));
+    b.appendChild(hd); b.appendChild(pre); b.appendChild(mini); b.appendChild(ft);
+    b.addEventListener("click",function(){state.picked=r.id; render();}); host.appendChild(b);});}
+
+function renderDetail(){
+  var r=RUNS.filter(function(x){return x.id===state.picked;})[0]||RUNS[0];
+  document.getElementById("d-id").textContent=r.id; document.getElementById("d-file").textContent=r.file;
+  var st=document.getElementById("d-st"); st.textContent=""; st.className="st "+r.status; st.style.color=COLORS[r.status];
+  st.appendChild(el("span","dot")); st.appendChild(document.createTextNode(r.status));
+  document.getElementById("d-steps").textContent=fmt(r.steps)+" / "+fmt(LIMIT)+" limit";
+  var pct=Math.max(r.steps/LIMIT*100, r.steps>0?1.5:0);
+  var fill=document.getElementById("d-fill"); fill.style.width=pct+"%"; fill.style.background=COLORS[r.status];
+  document.getElementById("d-meter").setAttribute("aria-label", fmt(r.steps)+" of "+fmt(LIMIT)+" steps used");
+  document.getElementById("d-exit").textContent=r.exit; document.getElementById("d-to").textContent=r.to; document.getElementById("d-stop").textContent=r.stop;
+  var ev=document.getElementById("d-ev"); ev.textContent="";
+  r.ev.forEach(function(t){var d=el("div"); d.appendChild(el("span","p",">")); d.appendChild(el("span",null,t)); ev.appendChild(d);});
+  if(r.status==="RUNNING"){var d=el("div"); d.appendChild(el("span","p",">")); d.appendChild(el("span","cur")); ev.appendChild(d);}
+}
+function render(){renderChips();renderCards();renderDetail();}
+renderStats();render();
+})();
+</script>
+</body>
+</html>
