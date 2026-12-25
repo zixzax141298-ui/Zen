@@ -117,6 +117,9 @@ class VarDecl(Statement):
     name: str
     initializer: Expression | None
     is_const: bool
+    # v0.2: optional static type annotation (``let x: Array<T> = ...``).
+    # Defaults to None so v0.1 constructors remain compatible.
+    type_annotation: "TypeNode | None" = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         super(VarDecl, self).__post_init__()
@@ -126,7 +129,13 @@ class VarDecl(Statement):
             raise TypeError("Variable initializer must be an Expression")
         if type(self.is_const) is not bool:
             raise TypeError("is_const must be a boolean")
-        _validate_children(self, tuple(x for x in (self.initializer,) if x is not None), "initializer")
+        if self.type_annotation is not None and not isinstance(self.type_annotation, TypeNode):
+            raise TypeError("Variable type annotation must be a TypeNode")
+        _validate_children(
+            self,
+            tuple(x for x in (self.type_annotation, self.initializer) if x is not None),
+            "initializer",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -351,3 +360,79 @@ class CallExpr(Expression):
         if any(not isinstance(item, Expression) for item in arguments):
             raise TypeError("Call arguments must contain Expression nodes")
         _validate_children(self, (self.callee, *arguments), "callee/arguments")
+
+
+# ---------------------------------------------------------------------------
+# v0.2 Array additions (Grammar Version 0.2). Not part of Grammar v0.1.
+# ---------------------------------------------------------------------------
+
+TYPE_PRIMITIVE_NAMES = ("Integer", "Float", "String", "Boolean")
+
+
+@dataclass(frozen=True, slots=True)
+class TypeNode(Node):
+    """Static type annotation: a primitive name or ``Array<element>``."""
+
+    name: str
+    element: "TypeNode | None" = None
+
+    def __post_init__(self) -> None:
+        super(TypeNode, self).__post_init__()
+        if type(self.name) is not str:
+            raise TypeError("type name must be a string")
+        if self.name == "Array":
+            if not isinstance(self.element, TypeNode):
+                raise TypeError("Array type requires an element TypeNode")
+        elif self.name in TYPE_PRIMITIVE_NAMES:
+            if self.element is not None:
+                raise TypeError("primitive type must not have an element")
+        else:
+            raise ValueError(f"unknown type name: {self.name}")
+        _validate_children(
+            self,
+            (self.element,) if self.element is not None else (),
+            "element",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ArrayLiteralExpr(Expression):
+    elements: tuple[Expression, ...]
+
+    def __post_init__(self) -> None:
+        super(ArrayLiteralExpr, self).__post_init__()
+        elements = _tuple_of(self.elements, "elements")
+        object.__setattr__(self, "elements", elements)
+        if any(not isinstance(item, Expression) for item in elements):
+            raise TypeError("Array literal elements must be Expression nodes")
+        _validate_children(self, elements, "elements")
+
+
+@dataclass(frozen=True, slots=True)
+class IndexExpr(Expression):
+    target: Expression
+    index: Expression
+
+    def __post_init__(self) -> None:
+        super(IndexExpr, self).__post_init__()
+        if not isinstance(self.target, Expression):
+            raise TypeError("Index target must be an Expression")
+        if not isinstance(self.index, Expression):
+            raise TypeError("Index must be an Expression")
+        _validate_children(self, (self.target, self.index), "target/index")
+
+
+@dataclass(frozen=True, slots=True)
+class IndexAssignExpr(Expression):
+    """Index write ``a[i] = x`` (value semantics: the root variable is replaced)."""
+
+    target: "IndexExpr"
+    value: Expression
+
+    def __post_init__(self) -> None:
+        super(IndexAssignExpr, self).__post_init__()
+        if not isinstance(self.target, IndexExpr):
+            raise TypeError("Index assignment target must be an IndexExpr")
+        if not isinstance(self.value, Expression):
+            raise TypeError("Index assignment value must be an Expression")
+        _validate_children(self, (self.target, self.value), "target/value")

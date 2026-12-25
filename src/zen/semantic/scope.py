@@ -23,6 +23,9 @@ class Symbol:
     span: SourceSpan | None = None
     initialized: bool = False
     arity: int | None = None
+    # Grammar v0.2: statically known Array type key, e.g. "Array<Integer>".
+    # None means unknown (dynamic). Fixed at declaration; assignment never changes it.
+    static_type: str | None = None
 
 
 @dataclass

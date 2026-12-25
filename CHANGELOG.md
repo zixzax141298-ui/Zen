@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased] — Array (Grammar v0.2)
+
+### Added
+- Array types `Array<T>`, typed declarations `let x: Array<T> = ...`, array literals `[...]`, and index reads `a[i]`.
+- New AST nodes `TypeNode`, `ArrayLiteralExpr`, `IndexExpr`; `VarDecl.type_annotation` (optional, default None).
+- Semantic diagnostics ZSS-S020..S024 for statically known Array type errors.
+- Runtime element and assignment type checks; out-of-bounds index is an error.
+- Index write `a[i] = x` (value semantics, copy-on-write), built-ins `length`, `append`, `remove` (reserved names, ZSS-S025/S026).
+- Specification: `docs/engineering/ZSS-06_ARRAY_GRAMMAR_V0_2.md`. Tests: `tests/test_array_v02*.py`.
+
+### Fixed
+- ZSS-S025 now has a single English diagnostic that states the name is reserved and includes the symbol; the duplicate Indonesian message path was removed. Reserved names are never bound as user functions, and reserved parameter names are reported.
+- Array element-type keys fail closed on malformed input in both the semantic analyzer and the interpreter.
+- Restored `src/zen/runtime/interpreter.py` and `src/zen/semantic/analyzer.py`, which had been overwritten by placeholder text in two earlier commits on this branch. Tests: `tests/test_reserved_names_and_keys.py`.
+
+### Not changed
+- Iteration and array equality are not implemented. Memory budget is deferred.
+- Grammar v0.1 text, `MAX_RUNTIME_STEPS` (50,000,000), Fuel Budget, C/LLVM backend (Array programs fail closed), ZIIF-01 fingerprint schema v1 (Array programs fail closed).
+
 ## [Unreleased] — NC-1 self-contained binary backend
 
 ### Added
