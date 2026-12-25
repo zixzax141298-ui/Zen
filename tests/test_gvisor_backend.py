@@ -9,6 +9,7 @@ are skipped when the runtime is absent.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -379,7 +380,10 @@ class GVisorBackendTests(unittest.TestCase):
         def cleanup(runtime_arg, container_id, state_dir, *,
                     container_was_registered):
             cleanup_calls.append(container_id)
-            state_dir.cleanup()
+            if isinstance(state_dir, Path):
+                shutil.rmtree(state_dir)
+            else:
+                state_dir.cleanup()
             return cleanup_report
 
         backend._cleanup = mock.Mock(side_effect=cleanup)
@@ -556,8 +560,99 @@ class GVisorBackendTests(unittest.TestCase):
         self.assertTrue(report.delete_attempted)
         self.assertFalse(report.delete_succeeded)
         self.assertIn("delete denied", report.delete_error)
-        self.assertTrue(report.state_dir_removed)
+        self.assertFalse(report.state_dir_removed)
+        self.assertFalse(report.state_dir_preserved)
+        self.assertIn("cannot independently verify", report.state_dir_error)
+        state_dir.cleanup.assert_not_called()
         self.assertTrue(report.security_relevant_failure)
+
+    def test_cleanup_delete_failure_does_not_claim_missing_state_directory(self):
+        state_path = Path(tempfile.mkdtemp(prefix="zen-gvisor-missing-"))
+        shutil.rmtree(state_path)
+
+        def runner(argv, **kwargs):
+            return subprocess.CompletedProcess(
+                args=argv, returncode=1, stdout=b"", stderr=b"delete denied"
+            )
+
+        backend = GVisorBackend(command_runner=runner)
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+        report = backend._cleanup(
+            runtime,
+            "zen-cleanup-missing-state",
+            state_path,
+            container_was_registered=True,
+        )
+
+        self.assertFalse(report.state_dir_preserved)
+        self.assertFalse(report.state_dir_removed)
+        self.assertTrue(report.state_dir_error)
+
+    def test_cleanup_success_removes_real_state_directory(self):
+        state_path = Path(tempfile.mkdtemp(prefix="zen-gvisor-delete-"))
+        marker = state_path / "evidence.txt"
+        marker.write_text("temporary evidence")
+
+        def runner(argv, **kwargs):
+            return subprocess.CompletedProcess(
+                args=argv, returncode=0, stdout=b"", stderr=b""
+            )
+
+        backend = GVisorBackend(command_runner=runner)
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+        report = backend._cleanup(
+            runtime,
+            "zen-cleanup-success-state",
+            state_path,
+            container_was_registered=True,
+        )
+
+        self.assertTrue(report.delete_succeeded)
+        self.assertTrue(report.state_dir_removed)
+        self.assertFalse(report.state_dir_preserved)
+        self.assertFalse(state_path.exists())
+
+    def test_cleanup_delete_failure_preserves_real_state_directory(self):
+        state_path = Path(tempfile.mkdtemp(prefix="zen-gvisor-retained-"))
+        marker = state_path / "evidence.txt"
+        marker.write_text("cleanup evidence")
+
+        def runner(argv, **kwargs):
+            return subprocess.CompletedProcess(
+                args=argv, returncode=1, stdout=b"", stderr=b"delete denied"
+            )
+
+        backend = GVisorBackend(command_runner=runner)
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        report = backend._cleanup(
+            runtime,
+            "zen-cleanup-real-retention",
+            state_path,
+            container_was_registered=True,
+        )
+
+        self.assertTrue(report.state_dir_preserved)
+        self.assertFalse(report.state_dir_removed)
+        self.assertTrue(state_path.is_dir())
+        self.assertEqual(marker.read_text(), "cleanup evidence")
+
+        shutil.rmtree(state_path)
 
     def test_cleanup_state_directory_failure_is_security_relevant(self):
         def runner(argv, **kwargs):

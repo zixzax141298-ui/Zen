@@ -82,6 +82,7 @@ class CleanupReport:
     delete_succeeded: bool = False
     delete_error: str = ""
     state_dir_removed: bool = False
+    state_dir_preserved: bool = False
     state_dir_error: str = ""
 
     def to_evidence_lines(self) -> list[str]:
@@ -93,6 +94,7 @@ class CleanupReport:
         if self.delete_error:
             lines.append(f"OBSERVED cleanup_delete_error={self.delete_error[:256]}")
         lines.append(f"OBSERVED cleanup_state_dir_removed={self.state_dir_removed}")
+        lines.append(f"OBSERVED cleanup_state_dir_preserved={self.state_dir_preserved}")
         if self.state_dir_error:
             lines.append(f"OBSERVED cleanup_state_dir_error={self.state_dir_error[:256]}")
         return lines
@@ -528,7 +530,7 @@ class GVisorBackend:
         self,
         runtime: RunscRuntimeInfo,
         container_id: str,
-        state_dir: tempfile.TemporaryDirectory[str] | None,
+        state_dir: Path | tempfile.TemporaryDirectory[str] | None,
         *,
         container_was_registered: bool,
     ) -> CleanupReport:
@@ -558,9 +560,43 @@ class GVisorBackend:
                 report.delete_succeeded = False
                 report.delete_error = f"{type(exc).__name__}:{exc}"[:256]
 
-        if state_dir is not None:
+        if (
+            state_dir is not None
+            and container_was_registered
+            and not report.delete_succeeded
+        ):
             try:
-                state_dir.cleanup()
+                if isinstance(state_dir, Path):
+                    retained_path = state_dir
+                    report.state_dir_preserved = (
+                        retained_path.is_dir()
+                        and not retained_path.is_symlink()
+                    )
+                else:
+                    # TemporaryDirectory owns the path; its cleanup is
+                    # intentionally withheld when container deletion fails.
+                    report.state_dir_preserved = False
+                    report.state_dir_error = (
+                        "cannot independently verify retained temporary directory"
+                    )
+                if (
+                    not report.state_dir_preserved
+                    and not report.state_dir_error
+                ):
+                    report.state_dir_error = (
+                        "retained state directory missing or not a real directory"
+                    )
+            except OSError as exc:
+                report.state_dir_preserved = False
+                report.state_dir_error = (
+                    f"{type(exc).__name__}:{exc}"
+                )[:256]
+        elif state_dir is not None:
+            try:
+                if isinstance(state_dir, Path):
+                    shutil.rmtree(state_dir)
+                else:
+                    state_dir.cleanup()
                 report.state_dir_removed = True
             except Exception as exc:
                 report.state_dir_removed = False
@@ -592,15 +628,15 @@ class GVisorBackend:
             ) from exc
 
         container_id = _make_container_id()
-        state_dir: tempfile.TemporaryDirectory[str] | None = None
+        state_dir: Path | None = None
         container_registered = False
         timed_out = False
         exit_code = -1
         evidence: list[str] = []
 
         try:
-            state_dir = tempfile.TemporaryDirectory(prefix="zen-gvisor-")
-            state_path = Path(state_dir.name).resolve()
+            state_dir = Path(tempfile.mkdtemp(prefix="zen-gvisor-"))
+            state_path = state_dir.resolve()
             bundle_dir = state_path / "bundle"
             rootfs_dir = bundle_dir / "rootfs"
             bundle_dir.mkdir(parents=True, exist_ok=False)
