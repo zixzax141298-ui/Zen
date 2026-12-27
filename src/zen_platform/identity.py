@@ -1,11 +1,15 @@
 """Tenant and agent identity with hashed, rotatable API keys.
 
-The store is in memory and therefore not durable (open decision OD-P1).
+The store is process-local and in-memory. State is lost on process restart;
+this implementation is not durable or production persistence.
+The pepper protects stored key digests, but does not isolate components
+that share this process and its symmetric secret.
 """
 from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import re
 import secrets
 import threading
@@ -17,6 +21,18 @@ SCOPES = frozenset({"executions:create", "executions:read", "executions:cancel"}
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 _KEY_PATTERN = re.compile(r"zk_([0-9a-f]{16})_([A-Za-z0-9_-]{43})")
 _MIN_PEPPER_BYTES = 32
+
+
+def _require_finite_number(value: object, name: str, *, positive: bool) -> None:
+    if type(value) not in (int, float):
+        raise ValueError(f"{name} must be a finite number")
+    try:
+        finite = math.isfinite(value)
+    except OverflowError:
+        finite = False
+    if not finite or (positive and value <= 0) or (not positive and value < 0):
+        qualifier = "positive" if positive else "non-negative"
+        raise ValueError(f"{name} must be finite and {qualifier}")
 
 
 class AuthenticationError(Exception):
@@ -56,6 +72,8 @@ class IdentityService:
     def __init__(self, pepper: bytes, clock: Callable[[], float] = time.time):
         if type(pepper) is not bytes or len(pepper) < _MIN_PEPPER_BYTES:
             raise ValueError("pepper must be at least 32 bytes")
+        if not callable(clock):
+            raise ValueError("clock must be callable")
         self._pepper = pepper
         self._clock = clock
         self._lock = threading.Lock()
@@ -101,8 +119,7 @@ class IdentityService:
         """Return the plaintext key once; only its keyed hash is retained."""
         if type(scopes) is not frozenset or not scopes or not scopes <= SCOPES:
             raise ValueError("scopes must be a non-empty set of known scopes")
-        if not 0 < ttl_seconds < float("inf"):
-            raise ValueError("ttl_seconds must be finite and positive")
+        _require_finite_number(ttl_seconds, "ttl_seconds", positive=True)
         with self._lock:
             agent = self._agents.get((tenant_id, agent_id))
             if agent is None or not agent[1] or not self._tenants[tenant_id]:
@@ -119,10 +136,10 @@ class IdentityService:
     def rotate_key(
         self, key_id: str, ttl_seconds: float, overlap_seconds: float = 0.0
     ) -> str:
-        if not 0 < ttl_seconds < float("inf"):
-            raise ValueError("ttl_seconds must be finite and positive")
-        if not 0 <= overlap_seconds < float("inf"):
-            raise ValueError("overlap_seconds must be finite and not negative")
+        _require_finite_number(ttl_seconds, "ttl_seconds", positive=True)
+        _require_finite_number(
+            overlap_seconds, "overlap_seconds", positive=False
+        )
 
         # Validation, replacement creation, and lineage update are atomic.
         with self._lock:

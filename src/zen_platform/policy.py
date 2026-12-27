@@ -2,6 +2,11 @@
 
 This module is independent of the gateway, orchestrator and sandbox. It only
 decides; enforcement must re-verify the decision with ``DecisionVerifier``.
+
+The engine stores policies in process-local memory; restart loses that state.
+HMAC authenticates decisions but a shared symmetric key in one process is not
+a security boundary between components. Production isolation needs separately
+protected key custody and durable policy storage.
 """
 from __future__ import annotations
 
@@ -60,10 +65,21 @@ class TenantPolicy:
     ceilings: Limits
 
     def __post_init__(self) -> None:
-        if type(self.version) is not str or not self.version:
+        if type(self.version) is not str or not self.version.strip():
             raise ValueError("version must be a non-empty string")
+        if type(self.allowed_runtimes) is not frozenset:
+            raise ValueError("allowed_runtimes must be a frozenset")
+        for runtime in self.allowed_runtimes:
+            if (
+                type(runtime) is not tuple
+                or len(runtime) != 2
+                or any(type(part) is not str or not part.strip() for part in runtime)
+            ):
+                raise ValueError("each runtime must be a pair of non-empty strings")
         if not self.allowed_runtimes <= SUPPORTED_RUNTIMES:
             raise ValueError("policy names an unsupported runtime")
+        if type(self.ceilings) is not Limits:
+            raise ValueError("ceilings must be a Limits instance")
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +108,17 @@ class Decision:
         return hashlib.sha256(self.payload()).hexdigest()
 
 
+def _require_finite_positive_number(value: object, name: str) -> None:
+    if type(value) not in (int, float):
+        raise ValueError(f"{name} must be a finite positive number")
+    try:
+        finite = math.isfinite(value)
+    except OverflowError:
+        finite = False
+    if not finite or value <= 0:
+        raise ValueError(f"{name} must be a finite positive number")
+
+
 def _mac(key: bytes, decision: Decision) -> str:
     return hmac.new(key, decision.payload(), hashlib.sha256).hexdigest()
 
@@ -105,8 +132,11 @@ class PolicyEngine:
     ):
         if type(signing_key) is not bytes or len(signing_key) < _MIN_KEY_BYTES:
             raise ValueError("signing_key must be at least 32 bytes")
-        if not 0 < decision_ttl_seconds < math.inf:
-            raise ValueError("decision_ttl_seconds must be finite and positive")
+        _require_finite_positive_number(
+            decision_ttl_seconds, "decision_ttl_seconds"
+        )
+        if not callable(clock):
+            raise ValueError("clock must be callable")
         self._key = signing_key
         self._clock = clock
         self._ttl = decision_ttl_seconds
@@ -114,6 +144,10 @@ class PolicyEngine:
         self._lock = threading.Lock()
 
     def set_policy(self, tenant_id: str, policy: TenantPolicy) -> None:
+        if type(tenant_id) is not str or not tenant_id.strip():
+            raise ValueError("tenant_id must be a non-empty string")
+        if type(policy) is not TenantPolicy:
+            raise ValueError("policy must be a TenantPolicy instance")
         with self._lock:
             self._policies[tenant_id] = policy
 
@@ -128,6 +162,25 @@ class PolicyEngine:
         limits: Mapping[str, object],
         egress: tuple[str, ...] = (),
     ) -> Decision:
+        if type(principal) is not Principal:
+            raise ValueError("principal must be a Principal instance")
+        for name, value in (
+            ("execution_id", execution_id),
+            ("request_digest", request_digest),
+            ("runtime", runtime),
+            ("runtime_version", runtime_version),
+        ):
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
+        if type(principal.scopes) is not frozenset:
+            raise ValueError("principal scopes must be a frozenset")
+        if not isinstance(limits, Mapping):
+            raise ValueError("limits must be a mapping")
+        if (
+            type(egress) is not tuple
+            or any(type(host) is not str or not host.strip() for host in egress)
+        ):
+            raise ValueError("egress must be a tuple of non-empty strings")
         if "executions:create" not in principal.scopes:
             raise PolicyDenied("missing scope executions:create")
         with self._lock:
@@ -168,6 +221,8 @@ class DecisionVerifier:
     def __init__(self, signing_key: bytes, clock: Callable[[], float] = time.time):
         if type(signing_key) is not bytes or len(signing_key) < _MIN_KEY_BYTES:
             raise ValueError("signing_key must be at least 32 bytes")
+        if not callable(clock):
+            raise ValueError("clock must be callable")
         self._key = signing_key
         self._clock = clock
 

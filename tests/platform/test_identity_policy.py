@@ -418,3 +418,121 @@ def test_revoking_original_key_revokes_multiple_rotation_generations(identity):
     assert reason(identity, original) == "revoked"
     assert reason(identity, second) == "revoked"
     assert reason(identity, third) == "revoked"
+
+
+# Strict numeric and constructor input validation regressions.
+
+@pytest.mark.parametrize("bad_ttl", [True, False, 0, -1, float("nan"), float("inf"), "10", None])
+def test_issue_key_rejects_invalid_ttl(identity, bad_ttl):
+    with pytest.raises(ValueError):
+        identity.issue_key("acme", "bot", SCOPES, bad_ttl)
+
+
+@pytest.mark.parametrize("bad_ttl", [True, False, 0, -1, float("nan"), float("inf"), "10", None])
+def test_rotate_key_rejects_invalid_ttl(identity, bad_ttl):
+    key = identity.issue_key("acme", "bot", SCOPES, 60)
+    with pytest.raises(ValueError):
+        identity.rotate_key(key.split("_")[1], bad_ttl)
+
+
+@pytest.mark.parametrize("bad_overlap", [True, False, -1, float("nan"), float("inf"), "1", None])
+def test_rotate_key_rejects_invalid_overlap(identity, bad_overlap):
+    key = identity.issue_key("acme", "bot", SCOPES, 60)
+    with pytest.raises(ValueError):
+        identity.rotate_key(key.split("_")[1], 60, bad_overlap)
+
+
+def test_identity_service_rejects_non_callable_clock():
+    with pytest.raises(ValueError):
+        IdentityService(PEPPER, clock=42)
+
+
+@pytest.mark.parametrize("bad_version", ["", "   ", None, 1])
+def test_tenant_policy_rejects_invalid_version(bad_version):
+    with pytest.raises(ValueError):
+        TenantPolicy(
+            bad_version,
+            frozenset({("python", "3.12")}),
+            Limits(**PLATFORM_CEILINGS),
+        )
+
+
+@pytest.mark.parametrize(
+    "bad_runtimes",
+    [
+        {("python", "3.12")},
+        [],
+        frozenset({("python",)}),
+        frozenset({("python", "")}),
+        frozenset({("ruby", "3.3")}),
+    ],
+)
+def test_tenant_policy_rejects_invalid_runtimes(bad_runtimes):
+    with pytest.raises(ValueError):
+        TenantPolicy("1", bad_runtimes, Limits(**PLATFORM_CEILINGS))
+
+
+def test_tenant_policy_rejects_invalid_ceilings():
+    with pytest.raises(ValueError):
+        TenantPolicy("1", frozenset({("python", "3.12")}), object())
+
+
+@pytest.mark.parametrize(
+    "bad_ttl",
+    [True, False, 0, -1, float("nan"), float("inf"), "30", None],
+)
+def test_policy_engine_rejects_invalid_decision_ttl(clock, bad_ttl):
+    with pytest.raises(ValueError):
+        PolicyEngine(KEY, clock, decision_ttl_seconds=bad_ttl)
+
+
+def test_policy_engine_rejects_non_callable_clock():
+    with pytest.raises(ValueError):
+        PolicyEngine(KEY, clock=42)
+
+
+def test_decision_verifier_rejects_non_callable_clock():
+    with pytest.raises(ValueError):
+        DecisionVerifier(KEY, clock=42)
+
+
+@pytest.mark.parametrize("bad_tenant_id", ["", "   ", None, 42])
+def test_set_policy_rejects_invalid_tenant_id(engine, bad_tenant_id):
+    with pytest.raises(ValueError):
+        engine.set_policy(bad_tenant_id, make_policy())
+
+
+def test_set_policy_rejects_wrong_policy_type(engine):
+    with pytest.raises(ValueError):
+        engine.set_policy("acme", object())
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"execution_id": ""},
+        {"request_digest": ""},
+        {"runtime": ""},
+        {"runtime_version": ""},
+        {"limits": None},
+        {"egress": ["example.com"]},
+        {"egress": (None,)},
+    ],
+)
+def test_evaluate_rejects_malformed_input(engine, principal, overrides):
+    engine.set_policy("acme", make_policy())
+    with pytest.raises(ValueError):
+        evaluate(engine, principal, **overrides)
+
+
+def test_evaluate_rejects_non_principal(engine):
+    engine.set_policy("acme", make_policy())
+    with pytest.raises(ValueError):
+        engine.evaluate(
+            object(),
+            execution_id="exec-1",
+            request_digest="d" * 64,
+            runtime="python",
+            runtime_version="3.12",
+            limits={},
+        )
