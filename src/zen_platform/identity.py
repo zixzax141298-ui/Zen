@@ -44,6 +44,7 @@ class _KeyRecord:
     digest: bytes
     expires_at: float
     revoked: bool = False
+    replacement_key_id: str | None = None
 
 
 def _require_id(value: str, name: str) -> None:
@@ -118,29 +119,69 @@ class IdentityService:
     def rotate_key(
         self, key_id: str, ttl_seconds: float, overlap_seconds: float = 0.0
     ) -> str:
+        if not 0 < ttl_seconds < float("inf"):
+            raise ValueError("ttl_seconds must be finite and positive")
         if not 0 <= overlap_seconds < float("inf"):
             raise ValueError("overlap_seconds must be finite and not negative")
+
+        # Validation, replacement creation, and lineage update are atomic.
         with self._lock:
             record = self._keys.get(key_id)
             now = self._clock()
             if record is None or record.revoked or now >= record.expires_at:
                 raise ValueError("only an active key can be rotated")
-        principal = record.principal
-        new_key = self.issue_key(
-            principal.tenant_id, principal.agent_id, principal.scopes, ttl_seconds
-        )
-        with self._lock:
-            # Re-read: a concurrent revocation must survive the rotation.
-            current = self._keys[key_id]
-            self._keys[key_id] = replace(
-                current,
-                expires_at=min(current.expires_at, now + overlap_seconds),
+            if record.replacement_key_id is not None:
+                raise ValueError("key has already been rotated")
+
+            principal = record.principal
+            agent = self._agents.get((principal.tenant_id, principal.agent_id))
+            if (
+                agent is None
+                or not agent[1]
+                or not self._tenants.get(principal.tenant_id, False)
+            ):
+                raise ValueError("unknown or disabled agent")
+
+            new_key_id = secrets.token_hex(8)
+            while new_key_id in self._keys:
+                new_key_id = secrets.token_hex(8)
+
+            secret = secrets.token_urlsafe(32)
+            new_principal = Principal(
+                principal.tenant_id,
+                agent[0],
+                principal.agent_id,
+                new_key_id,
+                principal.scopes,
             )
-        return new_key
+            self._keys[new_key_id] = _KeyRecord(
+                new_principal,
+                self._digest(secret),
+                now + ttl_seconds,
+            )
+            self._keys[key_id] = replace(
+                record,
+                expires_at=min(record.expires_at, now + overlap_seconds),
+                replacement_key_id=new_key_id,
+            )
+
+        return f"zk_{new_key_id}_{secret}"
 
     def revoke_key(self, key_id: str) -> None:
         with self._lock:
-            self._keys[key_id] = replace(self._keys[key_id], revoked=True)
+            if key_id not in self._keys:
+                raise KeyError(key_id)
+
+            # Revoking an ancestor also revokes every replacement descendant.
+            current_id: str | None = key_id
+            visited: set[str] = set()
+            while current_id is not None and current_id not in visited:
+                visited.add(current_id)
+                current = self._keys.get(current_id)
+                if current is None:
+                    break
+                self._keys[current_id] = replace(current, revoked=True)
+                current_id = current.replacement_key_id
 
     def authenticate(self, api_key: object) -> Principal:
         match = _KEY_PATTERN.fullmatch(api_key) if type(api_key) is str else None
