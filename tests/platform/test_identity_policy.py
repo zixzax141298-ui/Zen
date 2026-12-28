@@ -769,3 +769,74 @@ def test_verifier_rejects_unsupported_runtime_in_policy(
             tenant_id=forged.tenant_id,
             request_digest=forged.request_digest,
         )
+
+# F-04/F-05: malformed Decision objects must fail closed with InvalidDecision.
+
+_MISSING_DECISION_ATTRIBUTES = (
+    "execution_id",
+    "tenant_id",
+    "project_id",
+    "agent_id",
+    "request_digest",
+    "runtime",
+    "runtime_version",
+    "limits",
+    "policy_version",
+    "allowed_runtimes",
+    "policy_ceilings",
+    "expires_at",
+    "mac",
+)
+
+
+@pytest.mark.parametrize("field", _MISSING_DECISION_ATTRIBUTES)
+def test_verifier_rejects_decision_with_missing_attribute(
+    engine, principal, clock, field
+):
+    engine.set_policy("acme", make_policy())
+    decision = evaluate(engine, principal)
+    object.__delattr__(decision, field)
+
+    with pytest.raises(InvalidDecision):
+        verify(DecisionVerifier(KEY, clock), decision)
+
+
+@pytest.mark.parametrize(
+    ("container", "field", "bad_value"),
+    [
+        ("limits", "timeout_seconds", "5"),
+        ("limits", "max_memory_bytes", True),
+        ("limits", "max_cpu_seconds", 0),
+        ("limits", "max_output_bytes", PLATFORM_CEILINGS["max_output_bytes"] + 1),
+        ("policy_ceilings", "timeout_seconds", "5"),
+        ("policy_ceilings", "max_memory_bytes", False),
+        ("policy_ceilings", "max_cpu_seconds", 0),
+        (
+            "policy_ceilings",
+            "max_output_bytes",
+            PLATFORM_CEILINGS["max_output_bytes"] + 1,
+        ),
+    ],
+)
+def test_verifier_rejects_malformed_nested_limits(
+    engine, principal, clock, container, field, bad_value
+):
+    engine.set_policy("acme", make_policy())
+    decision = evaluate(engine, principal)
+
+    nested = getattr(decision, container)
+    object.__setattr__(nested, field, bad_value)
+
+    with pytest.raises(InvalidDecision):
+        verify(DecisionVerifier(KEY, clock), decision)
+
+
+def test_verifier_still_accepts_valid_decision_after_hardening(
+    engine, principal, clock
+):
+    engine.set_policy("acme", make_policy())
+    decision = evaluate(engine, principal)
+
+    verified = verify(DecisionVerifier(KEY, clock), decision)
+
+    assert verified is decision

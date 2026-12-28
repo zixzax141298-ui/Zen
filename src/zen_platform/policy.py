@@ -304,90 +304,129 @@ class DecisionVerifier:
         if type(decision) is not Decision:
             raise InvalidDecision("not a valid decision")
 
-        string_fields = (
-            decision.execution_id,
-            decision.tenant_id,
-            decision.project_id,
-            decision.agent_id,
-            decision.request_digest,
-            decision.runtime,
-            decision.runtime_version,
-            decision.policy_version,
-        )
-        if (
-            any(type(value) is not str or not value.strip()
-                for value in string_fields)
-            or type(decision.limits) is not Limits
-            or type(decision.policy_ceilings) is not Limits
-            or type(decision.allowed_runtimes) is not frozenset
-            or any(
+        try:
+            def validated_limits(value: object, name: str) -> dict[str, int]:
+                if type(value) is not Limits:
+                    raise InvalidDecision(f"{name} is invalid")
+
+                fields: dict[str, int] = {}
+                for field, platform_ceiling in PLATFORM_CEILINGS.items():
+                    field_value = getattr(value, field)
+                    if (
+                        type(field_value) is not int
+                        or not 0 < field_value <= platform_ceiling
+                    ):
+                        raise InvalidDecision(f"{name} is invalid")
+                    fields[field] = field_value
+
+                # Reconstruct through the dataclass constructor as an
+                # independent check of the canonical Limits contract.
+                Limits(**fields)
+                return fields
+
+            string_fields = (
+                decision.execution_id,
+                decision.tenant_id,
+                decision.project_id,
+                decision.agent_id,
+                decision.request_digest,
+                decision.runtime,
+                decision.runtime_version,
+                decision.policy_version,
+            )
+            if any(
+                type(value) is not str or not value.strip()
+                for value in string_fields
+            ):
+                raise InvalidDecision("not a valid decision")
+
+            decision_limits = validated_limits(
+                decision.limits, "decision limits"
+            )
+            tenant_ceilings = validated_limits(
+                decision.policy_ceilings, "tenant policy ceilings"
+            )
+
+            allowed_runtimes = decision.allowed_runtimes
+            if type(allowed_runtimes) is not frozenset:
+                raise InvalidDecision("not a valid decision")
+
+            if any(
                 type(runtime) is not tuple
                 or len(runtime) != 2
                 or any(
                     type(part) is not str or not part.strip()
                     for part in runtime
                 )
-                for runtime in decision.allowed_runtimes
+                for runtime in allowed_runtimes
+            ):
+                raise InvalidDecision("not a valid decision")
+
+            if not allowed_runtimes <= SUPPORTED_RUNTIMES:
+                raise InvalidDecision("decision contains an unsupported runtime")
+
+            runtime_binding = (
+                decision.runtime,
+                decision.runtime_version,
             )
-            or not decision.allowed_runtimes <= SUPPORTED_RUNTIMES
-        ):
-            raise InvalidDecision("not a valid decision")
+            if runtime_binding not in allowed_runtimes:
+                raise InvalidDecision(
+                    "decision runtime is not allowed by its policy"
+                )
 
-        if (
-            decision.runtime,
-            decision.runtime_version,
-        ) not in decision.allowed_runtimes:
-            raise InvalidDecision("decision runtime is not allowed by its policy")
+            if any(
+                decision_limits[name] > tenant_ceilings[name]
+                for name in decision_limits
+            ):
+                raise InvalidDecision(
+                    "decision exceeds tenant policy ceilings"
+                )
 
-        try:
             now = _read_clock(self._clock)
             expires_at = _finite_float(
                 decision.expires_at, "decision expires_at"
             )
-        except ValueError as exc:
-            raise InvalidDecision(
-                "decision expiry or verification clock is invalid"
-            ) from exc
+            if now >= expires_at:
+                raise InvalidDecision("decision expired")
 
-        if now >= expires_at:
-            raise InvalidDecision("decision expired")
+            # Validate the stored MAC attribute before payload serialization.
+            supplied_mac = decision.mac
+            if type(supplied_mac) is not str:
+                raise InvalidDecision("decision authentication failed")
 
-        # Validate the tenant ceiling independently of the issuer.
-        decision_limits = asdict(decision.limits)
-        tenant_ceilings = asdict(decision.policy_ceilings)
-        if any(
-            decision_limits[name] > tenant_ceilings[name]
-            for name in decision_limits
-        ):
-            raise InvalidDecision("decision exceeds tenant policy ceilings")
-
-        # Payload serialization must not leak malformed-object exceptions.
-        try:
             expected_mac = _mac(self._key, decision)
-        except (TypeError, ValueError, AttributeError, OverflowError) as exc:
-            raise InvalidDecision("decision payload is invalid") from exc
+            if not hmac.compare_digest(
+                expected_mac.encode("ascii"),
+                supplied_mac.encode("ascii"),
+            ):
+                raise InvalidDecision("decision authentication failed")
 
-        if (
-            type(decision.mac) is not str
-            or not hmac.compare_digest(
-                expected_mac.encode(), decision.mac.encode()
-            )
-        ):
-            raise InvalidDecision("decision authentication failed")
+            for name, value in (
+                ("execution_id", execution_id),
+                ("tenant_id", tenant_id),
+                ("request_digest", request_digest),
+            ):
+                if type(value) is not str or not value.strip():
+                    raise InvalidDecision("request binding is invalid")
 
-        if (
-            decision.execution_id != execution_id
-            or decision.tenant_id != tenant_id
-            or decision.request_digest != request_digest
-        ):
-            raise InvalidDecision("decision belongs to another request")
+            if (
+                decision.execution_id != execution_id
+                or decision.tenant_id != tenant_id
+                or decision.request_digest != request_digest
+            ):
+                raise InvalidDecision(
+                    "decision belongs to another request"
+                )
 
-        # Reconstruct to independently enforce platform ceilings.
-        try:
-            Limits(**decision_limits)
-        except (TypeError, ValueError) as exc:
-            raise InvalidDecision(
-                "decision exceeds platform ceilings"
-            ) from exc
+            return decision
 
-        return decision
+        except InvalidDecision:
+            raise
+        except (
+            AttributeError,
+            TypeError,
+            ValueError,
+            OverflowError,
+            RecursionError,
+        ) as exc:
+            raise InvalidDecision("decision is malformed") from exc
