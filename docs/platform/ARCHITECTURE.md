@@ -46,8 +46,19 @@ graph TD
   never more than the tenant ceiling.
 - Platform ceilings equal the current `SandboxPolicy` defaults. Raising them is
   a resource-limit change that needs Owner approval.
-- The decision is immutable, carries a policy digest, the request digest, the
-  subject and an expiry, and is authenticated with a MAC.
+- The decision is immutable and carries two distinct digests:
+  - `policy_digest`: SHA-256 of canonical effective-policy content:
+    schema version, tenant ID, policy version, the complete allowed-runtime
+    set, tenant policy ceilings, selected runtime identity, and effective
+    limits. It excludes execution ID, request digest, project/agent identity,
+    expiry, and MAC.
+  - `decision_digest`: SHA-256 of the canonical request-bound decision payload,
+    including `policy_digest`, request identity, subject, and expiry, but
+    excluding the MAC itself.
+- The MAC authenticates the canonical decision payload, including the
+  recomputed `policy_digest`. The verifier must reject invalid expiry or clock
+  values and must not treat either digest as proof that runtime enforcement
+  succeeded.
 
 ### Execution request
 Fields: `runtime`, `runtime_version`, `source`, `limits`, `egress`. Unknown

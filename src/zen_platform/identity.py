@@ -23,16 +23,38 @@ _KEY_PATTERN = re.compile(r"zk_([0-9a-f]{16})_([A-Za-z0-9_-]{43})")
 _MIN_PEPPER_BYTES = 32
 
 
-def _require_finite_number(value: object, name: str, *, positive: bool) -> None:
+def _finite_float(value: object, name: str) -> float:
     if type(value) not in (int, float):
         raise ValueError(f"{name} must be a finite number")
     try:
-        finite = math.isfinite(value)
-    except OverflowError:
-        finite = False
-    if not finite or (positive and value <= 0) or (not positive and value < 0):
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(f"{name} must be a finite number") from None
+    if not math.isfinite(number):
+        raise ValueError(f"{name} must be a finite number")
+    return number
+
+
+def _require_finite_number(
+    value: object, name: str, *, positive: bool
+) -> float:
+    number = _finite_float(value, name)
+    if (positive and number <= 0) or (not positive and number < 0):
         qualifier = "positive" if positive else "non-negative"
         raise ValueError(f"{name} must be finite and {qualifier}")
+    return number
+
+
+def _read_clock(clock: Callable[[], float]) -> float:
+    return _finite_float(clock(), "clock value")
+
+
+def _deadline(now: float, duration: float, name: str) -> float:
+    try:
+        result = now + duration
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(f"{name} must be finite") from None
+    return _finite_float(result, name)
 
 
 class AuthenticationError(Exception):
@@ -119,32 +141,40 @@ class IdentityService:
         """Return the plaintext key once; only its keyed hash is retained."""
         if type(scopes) is not frozenset or not scopes or not scopes <= SCOPES:
             raise ValueError("scopes must be a non-empty set of known scopes")
-        _require_finite_number(ttl_seconds, "ttl_seconds", positive=True)
+        ttl_seconds = _require_finite_number(
+            ttl_seconds, "ttl_seconds", positive=True
+        )
         with self._lock:
             agent = self._agents.get((tenant_id, agent_id))
             if agent is None or not agent[1] or not self._tenants[tenant_id]:
                 raise ValueError("unknown or disabled agent")
+
+            expires_at = _deadline(
+                _read_clock(self._clock), ttl_seconds, "expires_at"
+            )
             key_id = secrets.token_hex(8)
             secret = secrets.token_urlsafe(32)
             self._keys[key_id] = _KeyRecord(
                 Principal(tenant_id, agent[0], agent_id, key_id, scopes),
                 self._digest(secret),
-                self._clock() + ttl_seconds,
+                expires_at,
             )
         return f"zk_{key_id}_{secret}"
 
     def rotate_key(
         self, key_id: str, ttl_seconds: float, overlap_seconds: float = 0.0
     ) -> str:
-        _require_finite_number(ttl_seconds, "ttl_seconds", positive=True)
-        _require_finite_number(
+        ttl_seconds = _require_finite_number(
+            ttl_seconds, "ttl_seconds", positive=True
+        )
+        overlap_seconds = _require_finite_number(
             overlap_seconds, "overlap_seconds", positive=False
         )
 
         # Validation, replacement creation, and lineage update are atomic.
         with self._lock:
             record = self._keys.get(key_id)
-            now = self._clock()
+            now = _read_clock(self._clock)
             if record is None or record.revoked or now >= record.expires_at:
                 raise ValueError("only an active key can be rotated")
             if record.replacement_key_id is not None:
@@ -163,6 +193,13 @@ class IdentityService:
             while new_key_id in self._keys:
                 new_key_id = secrets.token_hex(8)
 
+            new_expires_at = _deadline(
+                now, ttl_seconds, "expires_at"
+            )
+            overlap_expires_at = _deadline(
+                now, overlap_seconds, "overlap_expires_at"
+            )
+
             secret = secrets.token_urlsafe(32)
             new_principal = Principal(
                 principal.tenant_id,
@@ -174,11 +211,11 @@ class IdentityService:
             self._keys[new_key_id] = _KeyRecord(
                 new_principal,
                 self._digest(secret),
-                now + ttl_seconds,
+                new_expires_at,
             )
             self._keys[key_id] = replace(
                 record,
-                expires_at=min(record.expires_at, now + overlap_seconds),
+                expires_at=min(record.expires_at, overlap_expires_at),
                 replacement_key_id=new_key_id,
             )
 
@@ -214,7 +251,11 @@ class IdentityService:
             principal = record.principal
             if record.revoked:
                 raise AuthenticationError("revoked")
-            if self._clock() >= record.expires_at:
+            try:
+                now = _read_clock(self._clock)
+            except ValueError as exc:
+                raise AuthenticationError("invalid clock") from exc
+            if now >= record.expires_at:
                 raise AuthenticationError("expired")
             if not self._tenants[principal.tenant_id]:
                 raise AuthenticationError("tenant disabled")

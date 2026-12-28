@@ -17,18 +17,19 @@ import math
 import threading
 import time
 from dataclasses import asdict, dataclass
+from types import MappingProxyType
 from typing import Callable, Mapping
 
 from .identity import Principal
 
 # Equal to the current SandboxPolicy defaults. Raising any of them is a
 # resource-limit change that requires Owner approval.
-PLATFORM_CEILINGS: Mapping[str, int] = {
+PLATFORM_CEILINGS: Mapping[str, int] = MappingProxyType({
     "timeout_seconds": 10,
     "max_memory_bytes": 256 * 1024 * 1024,
     "max_cpu_seconds": 10,
     "max_output_bytes": 1024 * 1024,
-}
+})
 SUPPORTED_RUNTIMES = frozenset({("python", "3.12")})
 _MIN_KEY_BYTES = 32
 
@@ -95,28 +96,87 @@ class Decision:
     runtime_version: str
     limits: Limits
     policy_version: str
+    allowed_runtimes: frozenset[tuple[str, str]]
+    policy_ceilings: Limits
     expires_at: float
     mac: str = ""
 
-    def payload(self) -> bytes:
-        data = asdict(self)
-        del data["mac"]
-        return json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+    def policy_payload(self) -> bytes:
+        """Canonical effective-policy identity, excluding request lifecycle data."""
+        data = {
+            "schema_version": 1,
+            "tenant_id": self.tenant_id,
+            "policy_version": self.policy_version,
+            "allowed_runtimes": sorted(
+                [list(runtime) for runtime in self.allowed_runtimes]
+            ),
+            "policy_ceilings": asdict(self.policy_ceilings),
+            "runtime": self.runtime,
+            "runtime_version": self.runtime_version,
+            "limits": asdict(self.limits),
+        }
+        return json.dumps(
+            data,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
 
     @property
     def policy_digest(self) -> str:
+        """SHA-256 of effective policy content, not the complete decision."""
+        return hashlib.sha256(self.policy_payload()).hexdigest()
+
+    def payload(self) -> bytes:
+        """Canonical decision payload authenticated by the decision MAC."""
+        data = asdict(self)
+        del data["mac"]
+        data["allowed_runtimes"] = sorted(
+            [list(runtime) for runtime in self.allowed_runtimes]
+        )
+        data["policy_digest"] = self.policy_digest
+        return json.dumps(
+            data,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+
+    @property
+    def decision_digest(self) -> str:
+        """SHA-256 of the request-bound decision payload, excluding its MAC."""
         return hashlib.sha256(self.payload()).hexdigest()
 
 
-def _require_finite_positive_number(value: object, name: str) -> None:
+def _finite_float(value: object, name: str) -> float:
     if type(value) not in (int, float):
-        raise ValueError(f"{name} must be a finite positive number")
+        raise ValueError(f"{name} must be a finite number")
     try:
-        finite = math.isfinite(value)
-    except OverflowError:
-        finite = False
-    if not finite or value <= 0:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(f"{name} must be a finite number") from None
+    if not math.isfinite(number):
+        raise ValueError(f"{name} must be a finite number")
+    return number
+
+
+def _read_clock(clock: Callable[[], float]) -> float:
+    return _finite_float(clock(), "clock value")
+
+
+def _deadline(now: float, duration: float, name: str) -> float:
+    try:
+        result = now + duration
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(f"{name} must be finite") from None
+    return _finite_float(result, name)
+
+
+def _require_finite_positive_number(value: object, name: str) -> float:
+    number = _finite_float(value, name)
+    if number <= 0:
         raise ValueError(f"{name} must be a finite positive number")
+    return number
 
 
 def _mac(key: bytes, decision: Decision) -> str:
@@ -132,7 +192,7 @@ class PolicyEngine:
     ):
         if type(signing_key) is not bytes or len(signing_key) < _MIN_KEY_BYTES:
             raise ValueError("signing_key must be at least 32 bytes")
-        _require_finite_positive_number(
+        decision_ttl_seconds = _require_finite_positive_number(
             decision_ttl_seconds, "decision_ttl_seconds"
         )
         if not callable(clock):
@@ -199,6 +259,11 @@ class PolicyEngine:
             if type(value) is not int or not 0 < value <= ceilings[name]:
                 raise PolicyDenied(f"{name} is outside the tenant ceiling")
             effective[name] = value
+        expires_at = _deadline(
+            _read_clock(self._clock),
+            self._ttl,
+            "decision expires_at",
+        )
         decision = Decision(
             execution_id=execution_id,
             tenant_id=principal.tenant_id,
@@ -209,7 +274,9 @@ class PolicyEngine:
             runtime_version=runtime_version,
             limits=Limits(**effective),
             policy_version=policy.version,
-            expires_at=self._clock() + self._ttl,
+            allowed_runtimes=policy.allowed_runtimes,
+            policy_ceilings=policy.ceilings,
+            expires_at=expires_at,
         )
         object.__setattr__(decision, "mac", _mac(self._key, decision))
         return decision
@@ -234,20 +301,93 @@ class DecisionVerifier:
         tenant_id: str,
         request_digest: str,
     ) -> Decision:
-        if type(decision) is not Decision or type(decision.limits) is not Limits:
-            raise InvalidDecision("not a decision")
-        if type(decision.mac) is not str or not hmac.compare_digest(
-            _mac(self._key, decision).encode(), decision.mac.encode()
+        if type(decision) is not Decision:
+            raise InvalidDecision("not a valid decision")
+
+        string_fields = (
+            decision.execution_id,
+            decision.tenant_id,
+            decision.project_id,
+            decision.agent_id,
+            decision.request_digest,
+            decision.runtime,
+            decision.runtime_version,
+            decision.policy_version,
+        )
+        if (
+            any(type(value) is not str or not value.strip()
+                for value in string_fields)
+            or type(decision.limits) is not Limits
+            or type(decision.policy_ceilings) is not Limits
+            or type(decision.allowed_runtimes) is not frozenset
+            or any(
+                type(runtime) is not tuple
+                or len(runtime) != 2
+                or any(
+                    type(part) is not str or not part.strip()
+                    for part in runtime
+                )
+                for runtime in decision.allowed_runtimes
+            )
+            or not decision.allowed_runtimes <= SUPPORTED_RUNTIMES
+        ):
+            raise InvalidDecision("not a valid decision")
+
+        if (
+            decision.runtime,
+            decision.runtime_version,
+        ) not in decision.allowed_runtimes:
+            raise InvalidDecision("decision runtime is not allowed by its policy")
+
+        try:
+            now = _read_clock(self._clock)
+            expires_at = _finite_float(
+                decision.expires_at, "decision expires_at"
+            )
+        except ValueError as exc:
+            raise InvalidDecision(
+                "decision expiry or verification clock is invalid"
+            ) from exc
+
+        if now >= expires_at:
+            raise InvalidDecision("decision expired")
+
+        # Validate the tenant ceiling independently of the issuer.
+        decision_limits = asdict(decision.limits)
+        tenant_ceilings = asdict(decision.policy_ceilings)
+        if any(
+            decision_limits[name] > tenant_ceilings[name]
+            for name in decision_limits
+        ):
+            raise InvalidDecision("decision exceeds tenant policy ceilings")
+
+        # Payload serialization must not leak malformed-object exceptions.
+        try:
+            expected_mac = _mac(self._key, decision)
+        except (TypeError, ValueError, AttributeError, OverflowError) as exc:
+            raise InvalidDecision("decision payload is invalid") from exc
+
+        if (
+            type(decision.mac) is not str
+            or not hmac.compare_digest(
+                expected_mac.encode(), decision.mac.encode()
+            )
         ):
             raise InvalidDecision("decision authentication failed")
+
         if (
             decision.execution_id != execution_id
             or decision.tenant_id != tenant_id
             or decision.request_digest != request_digest
         ):
             raise InvalidDecision("decision belongs to another request")
-        if self._clock() >= decision.expires_at:
-            raise InvalidDecision("decision expired")
-        # Ceilings are checked again, independently of the issuer.
-        Limits(**asdict(decision.limits))
+
+        # Reconstruct to independently enforce platform ceilings.
+        try:
+            Limits(**decision_limits)
+        except (TypeError, ValueError) as exc:
+            raise InvalidDecision(
+                "decision exceeds platform ceilings"
+            ) from exc
+
         return decision

@@ -13,6 +13,8 @@ from zen_platform.policy import (
     PolicyDenied,
     PolicyEngine,
     TenantPolicy,
+    SUPPORTED_RUNTIMES,
+    _mac,
 )
 
 PEPPER = b"p" * 32
@@ -535,4 +537,235 @@ def test_evaluate_rejects_non_principal(engine):
             runtime="python",
             runtime_version="3.12",
             limits={},
+        )
+
+
+# F-01: platform ceilings must be immutable at runtime.
+
+def test_platform_ceilings_are_immutable():
+    with pytest.raises(TypeError):
+        PLATFORM_CEILINGS["timeout_seconds"] = 999
+
+
+# F-02: clock values and computed expiry values must be finite.
+
+@pytest.mark.parametrize(
+    "bad_clock",
+    [True, False, None, "1000", float("nan"), float("inf"), float("-inf")],
+)
+def test_identity_rejects_invalid_clock_before_issuing_key(bad_clock):
+    service = IdentityService(PEPPER, clock=lambda: bad_clock)
+    service.create_tenant("acme")
+    service.create_agent("acme", "proj", "bot")
+
+    with pytest.raises(ValueError):
+        service.issue_key("acme", "bot", SCOPES, 60)
+
+    assert service._keys == {}
+
+
+def test_identity_rejects_overflowing_issue_expiry_without_state_change():
+    service = IdentityService(PEPPER, clock=lambda: 1e308)
+    service.create_tenant("acme")
+    service.create_agent("acme", "proj", "bot")
+
+    with pytest.raises(ValueError):
+        service.issue_key("acme", "bot", SCOPES, 1e308)
+
+    assert service._keys == {}
+
+
+@pytest.mark.parametrize(
+    "bad_clock",
+    [True, None, "1000", float("nan"), float("inf"), float("-inf")],
+)
+def test_identity_rejects_invalid_clock_before_rotation(bad_clock, identity):
+    key = identity.issue_key("acme", "bot", SCOPES, 600)
+    key_id = key.split("_")[1]
+    original = identity._keys[key_id]
+    identity._clock = lambda: bad_clock
+
+    with pytest.raises(ValueError):
+        identity.rotate_key(key_id, 600)
+
+    assert len(identity._keys) == 1
+    assert identity._keys[key_id] == original
+
+
+def test_identity_rejects_overflowing_rotation_expiry_without_state_change(identity):
+    key = identity.issue_key("acme", "bot", SCOPES, 600)
+    key_id = key.split("_")[1]
+    original = identity._keys[key_id]
+    identity._clock = lambda: 1e308
+
+    with pytest.raises(ValueError):
+        identity.rotate_key(key_id, 1e308)
+
+    assert len(identity._keys) == 1
+    assert identity._keys[key_id] == original
+
+
+@pytest.mark.parametrize(
+    "bad_clock",
+    [True, None, "1000", float("nan"), float("inf"), float("-inf")],
+)
+def test_identity_authentication_rejects_invalid_clock(bad_clock, identity):
+    key = identity.issue_key("acme", "bot", SCOPES, 600)
+    identity._clock = lambda: bad_clock
+
+    with pytest.raises(AuthenticationError) as caught:
+        identity.authenticate(key)
+
+    assert caught.value.reason == "invalid clock"
+
+
+@pytest.mark.parametrize(
+    "bad_clock",
+    [True, None, "1000", float("nan"), float("inf"), float("-inf")],
+)
+def test_policy_engine_rejects_invalid_clock_before_decision(
+    bad_clock, engine, principal
+):
+    engine.set_policy("acme", make_policy())
+    engine._clock = lambda: bad_clock
+
+    with pytest.raises(ValueError):
+        evaluate(engine, principal)
+
+
+def test_policy_engine_rejects_overflowing_decision_expiry(principal, clock):
+    engine = PolicyEngine(
+        KEY, clock=lambda: 1e308, decision_ttl_seconds=1e308
+    )
+    engine.set_policy("acme", make_policy())
+
+    with pytest.raises(ValueError):
+        evaluate(engine, principal)
+
+
+@pytest.mark.parametrize(
+    "bad_clock",
+    [True, None, "1000", float("nan"), float("inf"), float("-inf")],
+)
+def test_decision_verifier_rejects_invalid_clock(
+    bad_clock, engine, principal
+):
+    engine.set_policy("acme", make_policy())
+    decision = evaluate(engine, principal)
+    verifier = DecisionVerifier(KEY, clock=lambda: bad_clock)
+
+    with pytest.raises(InvalidDecision):
+        verify(verifier, decision)
+
+
+# F-03: policy digest and decision digest have separate contracts.
+
+def test_policy_digest_excludes_request_specific_decision_fields(
+    engine, principal
+):
+    engine.set_policy("acme", make_policy())
+    first = evaluate(engine, principal)
+    second = evaluate(
+        engine,
+        principal,
+        execution_id="exec-2",
+        request_digest="e" * 64,
+    )
+
+    assert first.policy_digest == second.policy_digest
+    assert first.decision_digest != second.decision_digest
+
+
+def test_policy_digest_changes_when_effective_policy_changes(
+    engine, principal
+):
+    engine.set_policy("acme", make_policy())
+    decision = evaluate(engine, principal)
+
+    assert replace(
+        decision, policy_version="2"
+    ).policy_digest != decision.policy_digest
+
+    assert replace(
+        decision, runtime_version="3.13"
+    ).policy_digest != decision.policy_digest
+
+    assert replace(
+        decision,
+        limits=replace(decision.limits, timeout_seconds=6),
+    ).policy_digest != decision.policy_digest
+
+    assert replace(
+        decision, tenant_id="other"
+    ).policy_digest != decision.policy_digest
+
+
+def test_policy_digest_covers_allowed_runtimes_and_tenant_ceilings(
+    engine, principal
+):
+    engine.set_policy("acme", make_policy())
+    decision = evaluate(engine, principal)
+
+    changed_runtimes = replace(
+        decision,
+        allowed_runtimes=frozenset(
+            set(decision.allowed_runtimes) | {("python", "3.13")}
+        ),
+    )
+    assert changed_runtimes.policy_digest != decision.policy_digest
+
+    changed_ceilings = replace(
+        decision,
+        policy_ceilings=replace(
+            decision.policy_ceilings,
+            timeout_seconds=4,
+        ),
+    )
+    assert changed_ceilings.policy_digest != decision.policy_digest
+
+
+def test_verifier_rejects_validly_signed_decision_above_tenant_ceiling(
+    engine, principal
+):
+    engine.set_policy("acme", make_policy(timeout=5))
+    decision = evaluate(engine, principal)
+
+    forged = replace(
+        decision,
+        limits=replace(decision.limits, timeout_seconds=6),
+    )
+    object.__setattr__(forged, "mac", _mac(KEY, forged))
+
+    verifier = DecisionVerifier(KEY)
+    with pytest.raises(InvalidDecision):
+        verifier.verify(
+            forged,
+            execution_id=forged.execution_id,
+            tenant_id=forged.tenant_id,
+            request_digest=forged.request_digest,
+        )
+
+
+def test_verifier_rejects_unsupported_runtime_in_policy(
+    engine, principal
+):
+    engine.set_policy("acme", make_policy())
+    decision = evaluate(engine, principal)
+
+    unsupported = ("unsupported-runtime", "0")
+    forged = replace(
+        decision,
+        allowed_runtimes=frozenset(
+            set(decision.allowed_runtimes) | {unsupported}
+        ),
+    )
+    object.__setattr__(forged, "mac", _mac(KEY, forged))
+
+    verifier = DecisionVerifier(KEY)
+    with pytest.raises(InvalidDecision):
+        verifier.verify(
+            forged,
+            execution_id=forged.execution_id,
+            tenant_id=forged.tenant_id,
+            request_digest=forged.request_digest,
         )
