@@ -15,6 +15,7 @@ Design principles:
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import secrets
@@ -32,6 +33,7 @@ from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 from .contracts import (
+    REQUIRED_CONTROLS,
     CapabilityReport,
     SandboxExecutionError,
     SandboxOutputCollector,
@@ -48,6 +50,11 @@ _RUNSC_VERSION_TIMEOUT_SECONDS = 5.0
 _RUNSC_VERSION_MAX_OUTPUT_BYTES = 16 * 1024
 _RUNSC_LIFECYCLE_TIMEOUT_SECONDS = 30.0
 _RUNSC_DELETE_TIMEOUT_SECONDS = 10.0
+_RUNSC_STATE_TIMEOUT_SECONDS = 5.0
+_RUNSC_STATE_MAX_OUTPUT_BYTES = 8192
+# Bounded polling for runsc to report the container as stopped after a kill.
+_STOP_VERIFY_ATTEMPTS = 10
+_STOP_VERIFY_INTERVAL_SECONDS = 0.1
 _MAX_CONTAINER_ID_LEN = 64
 _CONTAINER_ID_PREFIX = "zen-"
 _STREAM_CHUNK_SIZE = 4096
@@ -86,9 +93,20 @@ class CleanupReport:
     delete_attempted: bool = False
     delete_succeeded: bool = False
     delete_error: str = ""
+    # Command success and independently verified container absence are distinct.
+    delete_verification_attempted: bool = False
+    delete_verified: bool = False
+    delete_verification_error: str = ""
     state_dir_removed: bool = False
-
+    state_dir_path: str = ""
+    state_dir_retained: bool = False
+    state_dir_status: str = "not_created"
     state_dir_error: str = ""
+    # Stop verification is a runsc state observation, not kernel cgroup proof.
+    stop_verification_attempted: bool = False
+    stop_verified: bool = False
+    stop_verification_result: str = "unknown"
+    stop_verification_error: str = ""
 
     def to_evidence_lines(self) -> list[str]:
         lines = [
@@ -96,6 +114,16 @@ class CleanupReport:
             f"OBSERVED cleanup_termination_attempted={self.termination_attempted}",
             f"OBSERVED cleanup_termination_command_succeeded={self.termination_command_succeeded}",
         ]
+        if self.stop_verification_attempted:
+            lines.append("OBSERVED cleanup_stop_verification_attempted=True")
+            lines.append(f"OBSERVED cleanup_stop_verified={self.stop_verified}")
+            lines.append(
+                f"OBSERVED cleanup_stop_verification_result={self.stop_verification_result}"
+            )
+        if self.stop_verification_error:
+            lines.append(
+                f"OBSERVED cleanup_stop_verification_error={self.stop_verification_error[:256]}"
+            )
         if self.state_dir_path:
             lines.append(
                 f"OBSERVED cleanup_state_dir_path={self.state_dir_path}"
@@ -113,30 +141,53 @@ class CleanupReport:
         lines.extend([
             f"OBSERVED cleanup_delete_attempted={self.delete_attempted}",
             f"OBSERVED cleanup_delete_succeeded={self.delete_succeeded}",
+            f"OBSERVED cleanup_delete_verification_attempted={self.delete_verification_attempted}",
+            f"OBSERVED cleanup_delete_verified={self.delete_verified}",
         ])
         if self.delete_error:
             lines.append(f"OBSERVED cleanup_delete_error={self.delete_error[:256]}")
+        if self.delete_verification_error:
+            lines.append(
+                f"OBSERVED cleanup_delete_verification_error={self.delete_verification_error[:256]}"
+            )
         lines.append(f"OBSERVED cleanup_state_dir_removed={self.state_dir_removed}")
-        lines.append(f"OBSERVED cleanup_state_dir_preserved={self.state_dir_preserved}")
         if self.state_dir_error:
             lines.append(f"OBSERVED cleanup_state_dir_error={self.state_dir_error[:256]}")
+        lines.append(f"OBSERVED cleanup_status={self.cleanup_status}")
         return lines
 
     @property
     def security_relevant_failure(self) -> bool:
         """True when guest termination, container deletion, or state cleanup fails."""
         termination_failed = (
-            self.termination_attempted and not self.termination_command_succeeded
+            self.termination_attempted
+            and not self.termination_command_succeeded
+            and not self.stop_verified
         )
         container_cleanup_failed = (
-            self.delete_attempted and not self.delete_succeeded
+            self.delete_attempted and not self.delete_verified
         )
         state_cleanup_failed = bool(self.state_dir_error)
+        stop_unverified = (
+            self.stop_verification_attempted and not self.stop_verified
+        )
         return (
             termination_failed
             or container_cleanup_failed
             or state_cleanup_failed
+            or stop_unverified
         )
+
+    @property
+    def cleanup_status(self) -> str:
+        """Return PROVEN only when every required cleanup state is verified."""
+        if self.stop_verification_attempted and not self.stop_verified:
+            return "UNKNOWN"
+        if self.delete_verification_attempted and not self.delete_verified:
+            return "UNKNOWN"
+        if self.security_relevant_failure:
+            return "FAILED"
+        return "PROVEN"
 
 
 class RunscDiscoveryError(SandboxUnavailableError):
@@ -759,12 +810,12 @@ class GVisorBackend:
             report.state_dir_status = "retained"
 
         env = {"PATH": "/usr/bin:/bin", "HOME": "/tmp"}
+        stop_detail = ""
 
         if container_was_registered:
-            termination_safe = True
-
             if termination_required:
                 report.termination_attempted = True
+
                 try:
                     result = self._run(
                         [runtime.path, "kill", "--all", container_id, "KILL"],
@@ -772,23 +823,42 @@ class GVisorBackend:
                         max_output_bytes=8192,
                         env=env,
                     )
-                    report.termination_command_succeeded = result.returncode == 0
+                    report.termination_command_succeeded = (
+                        result.returncode == 0
+                    )
+
                     if result.returncode != 0:
-                        detail = (result.stderr or result.stdout or b"")[:256]
-                        report.termination_error = detail.decode(
-                            "utf-8", errors="replace"
-                        ) or f"runsc kill --all exited {result.returncode}"
+                        detail = (
+                            result.stderr or result.stdout or b""
+                        )[:256]
+                        report.termination_error = (
+                            detail.decode("utf-8", errors="replace")
+                            or f"runsc kill --all exited {result.returncode}"
+                        )
+
                 except Exception as exc:
                     report.termination_command_succeeded = False
                     report.termination_error = (
                         f"{type(exc).__name__}:{exc}"
                     )[:256]
 
-                termination_safe = report.termination_command_succeeded
+            # A kill command's exit code is not proof of termination.
+            # Verify independently, even when kill returned an error.
+            report.stop_verification_attempted = True
+            verified, stop_detail = self._verify_stopped(
+                runtime, container_id, env
+            )
+            report.stop_verified = verified
+            report.stop_verification_result = stop_detail
 
-            # Never delete the container if required guest termination failed.
-            if termination_safe:
+            if not verified:
+                report.stop_verification_error = stop_detail[:256]
+
+            # A stopped container can be deleted. An already-absent
+            # container must not receive a redundant delete command.
+            if verified and stop_detail == "stopped":
                 report.delete_attempted = True
+
                 try:
                     result = self._run(
                         [runtime.path, "delete", "--force", container_id],
@@ -797,25 +867,69 @@ class GVisorBackend:
                         env=env,
                     )
                     report.delete_succeeded = result.returncode == 0
+
                     if result.returncode != 0:
-                        detail = (result.stderr or result.stdout or b"")[:256]
-                        report.delete_error = detail.decode(
-                            "utf-8", errors="replace"
-                        ) or f"runsc delete exited {result.returncode}"
+                        detail = (
+                            result.stderr or result.stdout or b""
+                        )[:256]
+                        report.delete_error = (
+                            detail.decode("utf-8", errors="replace")
+                            or f"runsc delete exited {result.returncode}"
+                        )
+
                 except Exception as exc:
                     report.delete_succeeded = False
                     report.delete_error = (
                         f"{type(exc).__name__}:{exc}"
                     )[:256]
 
-        # Preserve state whenever a registered container has not been
-        # successfully deleted. A pre-run state directory is safe to remove.
+                # A zero exit from runsc delete is not proof of absence.
+                # Verify independently; preserve state unless absence is proven.
+                report.delete_verification_attempted = True
+                try:
+                    absent, absence_detail = self._verify_absent(
+                        runtime, container_id, env
+                    )
+                except Exception as exc:
+                    absent = False
+                    absence_detail = (
+                        f"state query error:{type(exc).__name__}"
+                    )
+                report.delete_verified = absent
+                if not absent:
+                    report.delete_verification_error = absence_detail[:256]
+
+        # A state directory is removable only when:
+        # - no container was registered; or
+        # - the container is verified stopped and successfully deleted; or
+        # - runsc explicitly reports that its state no longer exists.
         state_cleanup_safe = (
             not container_was_registered
-            or (report.delete_attempted and report.delete_succeeded)
+            or (
+                report.stop_verified
+                and (
+                    stop_detail == "absent"
+                    or (
+                        report.delete_attempted
+                        and report.delete_verified
+                    )
+                )
+            )
         )
 
+        if state_dir is not None and state_cleanup_safe:
+            try:
+                if isinstance(state_dir, Path):
+                    shutil.rmtree(state_dir)
+                else:
                     state_dir.cleanup()
+
+                report.state_dir_removed = True
+                report.state_dir_retained = False
+                report.state_dir_status = "removed"
+
+            except FileNotFoundError:
+                # Repeated cleanup is idempotent when the directory is already absent.
                 report.state_dir_removed = True
                 report.state_dir_retained = False
                 report.state_dir_status = "removed"
@@ -830,6 +944,142 @@ class GVisorBackend:
         self.last_cleanup = report
         return report
 
+    @staticmethod
+    def _parse_runsc_status(stdout: bytes) -> str | None:
+        """Return the top-level "status" string from `runsc state` JSON, if any."""
+        try:
+            data = json.loads(stdout.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        status = data.get("status")
+        return status if isinstance(status, str) else None
+
+    def _verify_stopped(
+        self,
+        runtime: RunscRuntimeInfo,
+        container_id: str,
+        env: Mapping[str, str],
+    ) -> tuple[bool, str]:
+        """Return verified stopped/absent state using bounded runsc queries.
+
+        "absent" is accepted only for runsc's specific FetchSpec
+        file-not-found response. Other command failures remain unverified.
+        """
+        last_detail = "no state observation"
+
+        for attempt in range(_STOP_VERIFY_ATTEMPTS):
+            if attempt:
+                time.sleep(_STOP_VERIFY_INTERVAL_SECONDS)
+
+            try:
+                result = self._run(
+                    [runtime.path, "state", container_id],
+                    timeout=_RUNSC_STATE_TIMEOUT_SECONDS,
+                    max_output_bytes=_RUNSC_STATE_MAX_OUTPUT_BYTES,
+                    env=dict(env),
+                )
+
+            except Exception as exc:
+                last_detail = f"state query error:{type(exc).__name__}"
+                continue
+
+            if result.returncode != 0:
+                output = (
+                    (result.stderr or b"")
+                    + b"\n"
+                    + (result.stdout or b"")
+                )
+                detail = output.decode(
+                    "utf-8", errors="replace"
+                ).strip()
+
+                expected_absent_message = (
+                    f'FetchSpec failed: loading container "{container_id}": '
+                    "file does not exist"
+                )
+
+                if detail == expected_absent_message:
+                    return True, "absent"
+
+                last_detail = (
+                    f"runsc state exited {result.returncode}"
+                    + (f": {detail[:192]}" if detail else "")
+                )
+                continue
+
+            status = self._parse_runsc_status(result.stdout or b"")
+
+            if status == "stopped":
+                return True, "stopped"
+
+            last_detail = (
+                "status unparseable"
+                if status is None
+                else f"status={status}"
+            )
+
+        return False, last_detail
+
+    def _verify_absent(
+        self,
+        runtime: RunscRuntimeInfo,
+        container_id: str,
+        env: Mapping[str, str],
+    ) -> tuple[bool, str]:
+        """Return true only after runsc reports the exact container as absent.
+
+        A successful delete command or a stopped state is not proof of
+        deletion. All other state responses remain unverified.
+        """
+        last_detail = "no absence observation"
+
+        for attempt in range(_STOP_VERIFY_ATTEMPTS):
+            if attempt:
+                time.sleep(_STOP_VERIFY_INTERVAL_SECONDS)
+
+            try:
+                result = self._run(
+                    [runtime.path, "state", container_id],
+                    timeout=_RUNSC_STATE_TIMEOUT_SECONDS,
+                    max_output_bytes=_RUNSC_STATE_MAX_OUTPUT_BYTES,
+                    env=dict(env),
+                )
+            except Exception as exc:
+                last_detail = f"state query error:{type(exc).__name__}"
+                continue
+
+            if result.returncode != 0:
+                output = (
+                    (result.stderr or b"")
+                    + b"\n"
+                    + (result.stdout or b"")
+                )
+                detail = output.decode(
+                    "utf-8", errors="replace"
+                ).strip()
+                expected_absent_message = (
+                    f'FetchSpec failed: loading container "{container_id}": '
+                    "file does not exist"
+                )
+                if detail == expected_absent_message:
+                    return True, "absent"
+                last_detail = (
+                    f"runsc state exited {result.returncode}"
+                    + (f": {detail[:192]}" if detail else "")
+                )
+                continue
+
+            status = self._parse_runsc_status(result.stdout or b"")
+            last_detail = (
+                "container still present; status unparseable"
+                if status is None
+                else f"container still present; status={status}"
+            )
+
+        return False, last_detail
+
     def _kill_container(
         self,
         runtime: RunscRuntimeInfo,
@@ -840,7 +1090,8 @@ class GVisorBackend:
         P1-04: killing the host-side runsc process is not enough. This sends
         KILL to the container itself. A zero exit code is recorded as an
         observation only. It does NOT prove that the guest or its descendants
-        stopped, so callers must keep stop_verified False.
+        stopped. Stop is verified separately by _verify_stopped(), and the
+        container is deleted only after that verification succeeds.
         """
         lines: list[str] = []
         try:
@@ -872,6 +1123,15 @@ class GVisorBackend:
                 "output must be a SandboxOutputCollector"
             )
 
+        # Gate on the backend itself, not only in SandboxRuntime: a direct
+        # caller must not run a workload while any required control is unproven.
+        missing = REQUIRED_CONTROLS - self.probe(policy).enforced_controls
+        if missing:
+            raise SandboxUnavailableError(
+                "required isolation controls are unproven: "
+                + ", ".join(sorted(missing))
+            )
+
         try:
             runtime = self._resolve_runtime()
         except RunscDiscoveryError as exc:
@@ -884,12 +1144,15 @@ class GVisorBackend:
         container_registered = False
         termination_required = False
         timed_out = False
+        stop_verified = False
         exit_code = -1
         evidence: list[str] = []
 
         try:
-            state_dir = Path(tempfile.mkdtemp(prefix="zen-gvisor-"))
-            state_path = state_dir.resolve()
+            state_path = Path(
+                tempfile.mkdtemp(prefix="zen-gvisor-")
+            ).resolve()
+            state_dir = state_path
             bundle_dir = state_path / "bundle"
             rootfs_dir = bundle_dir / "rootfs"
             bundle_dir.mkdir(parents=True, exist_ok=False)
@@ -961,8 +1224,7 @@ class GVisorBackend:
                     stderr_collector=on_stderr,
                 )
                 exit_code = run_result.returncode
-                if run_result.returncode == 0:
-                    termination_required = False
+                termination_required = False
                 evidence.append("OBSERVED lifecycle=run_completed")
                 evidence.append(f"OBSERVED exit_code={exit_code}")
             except SandboxUnavailableError as exc:
@@ -993,6 +1255,7 @@ class GVisorBackend:
                 container_was_registered=container_registered,
                 termination_required=termination_required,
             )
+            stop_verified = cleanup.stop_verified
             evidence.extend(cleanup.to_evidence_lines())
 
             if cleanup.security_relevant_failure:
@@ -1001,6 +1264,7 @@ class GVisorBackend:
                 if (
                     cleanup.termination_attempted
                     and not cleanup.termination_command_succeeded
+                    and not cleanup.stop_verified
                 ):
                     failures.append(
                         "guest termination failed: "
@@ -1017,6 +1281,15 @@ class GVisorBackend:
                     failures.append(
                         "state directory cleanup failed: "
                         + cleanup.state_dir_error
+                    )
+
+                if (
+                    cleanup.stop_verification_attempted
+                    and not cleanup.stop_verified
+                ):
+                    failures.append(
+                        "workload stop not verified: "
+                        + (cleanup.stop_verification_error or "unknown")
                     )
 
                 evidence.append(
@@ -1041,6 +1314,6 @@ class GVisorBackend:
             stdout=b"",
             stderr=b"",
             timed_out=timed_out,
-            stop_verified=False,
+            stop_verified=stop_verified,
             evidence_lines=tuple(evidence),
         )
