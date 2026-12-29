@@ -205,9 +205,13 @@ A traceability entry should identify:
 
 **OBSERVED:** The sandbox contract defines process, filesystem, network, resource, and secret isolation dimensions. `SECURITY.md` states that gVisor `runsc` is the approved Linux isolation target and that missing or unverifiable controls must fail closed.
 
-**OBSERVED at the PR base:** The current `gvisor_backend.py` contains a stop-verification path that distinguishes the kill command outcome from `runsc state` observation and uses the exact expected-container not-found message. The current backend source and tests must be reviewed together; do not use the stale PR #116 branch snapshot as a description of current `main`.
+**OBSERVED at the PR base:** `main` contains independent stop verification through `runsc state`, including the exact expected-container not-found condition. At this base, however, the backend does not independently verify container absence after `runsc delete`; a successful delete exit code is not itself proof of deletion.
 
-**UNKNOWN / NOT_TESTED by this documentation audit:** No actual host-level five-control enforcement proof is established here.
+**PR #116 candidate snapshot (not yet merged):** At head `a3fdf69a43d16b9f8571fcd4d24f740a45f079af`, the backend adds `CleanupReport.delete_verification_attempted`, `delete_verified`, `delete_verification_error`, `stop_verification_result`, aggregate `cleanup_error`, and `cleanup_status`. Its `_verify_absent()` polls `runsc state` after delete and accepts only the exact not-found response for the expected container. `delete_succeeded` records the command result; `delete_verified` records the independent absence observation. State-directory removal requires either a verified already-absent container or a verified stopped container followed by verified absence. These additions are **IMPLEMENTED on the PR #116 branch only**, not on the PR base until that PR is merged.
+
+**Traceability:** The candidate implementation is in `src/zen/sandbox/gvisor_backend.py`; its failure-path coverage is in `tests/test_gvisor_backend.py`, including tests for successful command without verified absence, non-exact not-found output, repeated cleanup, and evidence serialization. PR #116 does not depend on PR #115 for runtime behavior; this is a one-way documentation note, not a merge dependency.
+
+**UNKNOWN / NOT_TESTED by this documentation audit:** No actual host-level five-control enforcement proof is established by this blueprint. A successful real-runsc smoke/integration workflow is scoped evidence for the tested runner and workload, not proof of all five isolation controls on a VPS or production host.
 
 ### 9.4 Control Center
 
