@@ -2,6 +2,7 @@
 use crate::error::{Result, RuntimeImageError};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashSet,
     ffi::{CStr, CString},
     os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
 };
@@ -216,12 +217,14 @@ fn hash_tree_inner(
     max_bytes: u64,
     depth: u32,
     readonly_profile: bool,
+    seen_dirs: &mut HashSet<(u64, u64)>,
 ) -> Result<()> {
     if depth > 128 {
         return Err(RuntimeImageError::Invalid(
             "rootfs directory depth limit exceeded".into(),
         ));
     }
+    remember_directory(fd, seen_dirs)?;
     for name in names(fd)? {
         *entries += 1;
         if *entries > max_entries {
@@ -248,6 +251,9 @@ fn hash_tree_inner(
                 "setuid/setgid object rejected: {rel}"
             )));
         }
+        if is_regular(st.st_mode) {
+            reject_noncanonical_regular_file(&st, &rel)?;
+        }
         if readonly_profile {
             let expected_mode = if is_dir(st.st_mode) {
                 0o555
@@ -256,7 +262,10 @@ fn hash_tree_inner(
             } else {
                 0o444
             };
-            if st.st_uid != effective_uid() || (st.st_mode as u32 & 0o777) != expected_mode {
+            if st.st_uid != effective_uid()
+                || st.st_gid != effective_gid()
+                || (st.st_mode as u32 & 0o7777) != expected_mode
+            {
                 return Err(RuntimeImageError::Integrity(format!(
                     "published object ownership or immutable mode changed: {rel}"
                 )));
@@ -309,6 +318,7 @@ fn hash_tree_inner(
                 max_bytes,
                 depth + 1,
                 readonly_profile,
+                seen_dirs,
             )?;
         } else if is_regular(st.st_mode) {
             if st.st_nlink != 1 {
@@ -353,6 +363,12 @@ fn hash_tree_inner(
                     "file identity changed: {rel}"
                 )));
             }
+            if opened.st_mode & (libc::S_ISUID | libc::S_ISGID | libc::S_ISVTX) as u32 != 0 {
+                return Err(RuntimeImageError::Integrity(format!(
+                    "file privilege bits changed during hash: {rel}"
+                )));
+            }
+            reject_noncanonical_regular_file(&opened, &rel)?;
             write_len(hash, opened.st_mode as u64 & 0o111);
             let mut content = Sha256::new();
             let mut total = 0u64;
@@ -369,7 +385,9 @@ fn hash_tree_inner(
                 if n == 0 {
                     break;
                 }
-                total += n as u64;
+                total = total
+                    .checked_add(n as u64)
+                    .ok_or_else(|| RuntimeImageError::Invalid("rootfs size overflow".into()))?;
                 content.update(&buf[..n as usize]);
             }
             let mut final_st: libc::stat = unsafe { std::mem::zeroed() };
@@ -418,6 +436,7 @@ fn hash_rootfs_profile(
     hash.update(b"ZEN-ROOTFS-V1\0");
     let mut entries = 0;
     let mut bytes = 0;
+    let mut seen_dirs = HashSet::new();
     hash_tree_inner(
         fd,
         "",
@@ -428,6 +447,7 @@ fn hash_rootfs_profile(
         max_bytes,
         0,
         readonly_profile,
+        &mut seen_dirs,
     )?;
     Ok(format!("{:x}", hash.finalize()))
 }
@@ -490,6 +510,7 @@ fn read_regular_file_at_mode(
     }
     let permissions = st.st_mode as u32 & 0o7777;
     if st.st_uid != effective_uid()
+        || st.st_gid != effective_gid()
         || (if private {
             permissions != 0o400 && permissions != 0o600
         } else {
@@ -539,6 +560,7 @@ fn read_regular_file_at_mode(
 }
 
 pub fn create_file_at(dir: RawFd, name: &str, mode: u32) -> Result<OwnedFd> {
+    validate_component_name(name)?;
     let n = cstring(name)?;
     let fd = unsafe {
         libc::openat(
@@ -555,6 +577,7 @@ pub fn create_file_at(dir: RawFd, name: &str, mode: u32) -> Result<OwnedFd> {
 }
 
 pub fn mkdir_at(dir: RawFd, name: &str, mode: u32) -> Result<()> {
+    validate_component_name(name)?;
     let n = cstring(name)?;
     if unsafe { libc::mkdirat(dir, n.as_ptr(), mode as libc::mode_t) } != 0 {
         return Err(std::io::Error::last_os_error().into());
@@ -610,7 +633,8 @@ pub fn create_dir_at(dir: RawFd, name: &str, mode: u32) -> Result<OwnedFd> {
 }
 
 pub fn copy_tree(src: RawFd, dst: RawFd, entries: &mut u64, bytes: &mut u64) -> Result<()> {
-    copy_tree_inner(src, dst, entries, bytes, 0)
+    let mut seen_dirs = HashSet::new();
+    copy_tree_inner(src, dst, entries, bytes, 0, &mut seen_dirs)
 }
 
 fn copy_tree_inner(
@@ -619,12 +643,14 @@ fn copy_tree_inner(
     entries: &mut u64,
     bytes: &mut u64,
     depth: u32,
+    seen_dirs: &mut HashSet<(u64, u64)>,
 ) -> Result<()> {
     if depth > 128 {
         return Err(RuntimeImageError::Invalid(
             "rootfs directory depth limit exceeded".into(),
         ));
     }
+    remember_directory(src, seen_dirs)?;
     for name in names(src)? {
         *entries += 1;
         if *entries > 100_000 {
@@ -637,6 +663,9 @@ fn copy_tree_inner(
             return Err(RuntimeImageError::Invalid(
                 "setuid/setgid object rejected".into(),
             ));
+        }
+        if is_regular(st.st_mode) {
+            reject_noncanonical_regular_file(&st, name.to_string_lossy().as_ref())?;
         }
         if is_dir(st.st_mode) {
             let directory_name = name.to_str().map_err(|_| {
@@ -684,7 +713,14 @@ fn copy_tree_inner(
                     "source directory identity changed during copy".into(),
                 ));
             }
-            copy_tree_inner(s.as_raw_fd(), d.as_raw_fd(), entries, bytes, depth + 1)?;
+            copy_tree_inner(
+                s.as_raw_fd(),
+                d.as_raw_fd(),
+                entries,
+                bytes,
+                depth + 1,
+                seen_dirs,
+            )?;
             if unsafe { libc::fchmod(d.as_raw_fd(), 0o555) } != 0 {
                 return Err(std::io::Error::last_os_error().into());
             }
@@ -728,6 +764,14 @@ fn copy_tree_inner(
                     "source file identity changed during copy".into(),
                 ));
             }
+            if source_file_stat.st_mode & (libc::S_ISUID | libc::S_ISGID | libc::S_ISVTX) as u32
+                != 0
+            {
+                return Err(RuntimeImageError::Integrity(
+                    "source file privilege bits changed during copy".into(),
+                ));
+            }
+            reject_noncanonical_regular_file(&source_file_stat, name.to_string_lossy().as_ref())?;
             let mode = if source_file_stat.st_mode & 0o111 != 0 {
                 0o555
             } else {
@@ -823,12 +867,22 @@ pub fn rename_noreplace(old_dir: RawFd, old: &str, new_dir: RawFd, new: &str) ->
 pub fn effective_uid() -> u32 {
     unsafe { libc::geteuid() }
 }
-pub fn mode_owner(fd: RawFd) -> Result<(u32, u32, u32)> {
+
+pub fn effective_gid() -> u32 {
+    unsafe { libc::getegid() }
+}
+
+pub fn mode_owner(fd: RawFd) -> Result<(u32, u32, u32, u32)> {
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
     if unsafe { libc::fstat(fd, &mut st) } != 0 {
         return Err(std::io::Error::last_os_error().into());
     }
-    Ok((st.st_uid, st.st_mode as u32 & 0o7777, st.st_nlink as u32))
+    Ok((
+        st.st_uid,
+        st.st_gid,
+        st.st_mode as u32 & 0o7777,
+        st.st_nlink as u32,
+    ))
 }
 
 pub fn open_regular_at(dir: RawFd, path: &str) -> Result<OwnedFd> {
@@ -901,6 +955,7 @@ pub fn write_all_fd(fd: RawFd, data: &[u8]) -> Result<()> {
 }
 
 pub fn open_dir_at(dir: RawFd, name: &str) -> Result<OwnedFd> {
+    validate_component_name(name)?;
     let n = cstring(name)?;
     let fd = unsafe {
         libc::openat(
@@ -931,6 +986,138 @@ pub fn validate_runtime_rootfs_layout(fd: RawFd) -> Result<()> {
                 "OCI rootfs mountpoint must be empty: {mountpoint}"
             )));
         }
+    }
+    Ok(())
+}
+
+fn validate_component_name(name: &str) -> Result<()> {
+    if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\0') {
+        return Err(RuntimeImageError::Invalid(
+            "path component must be a single safe name".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn reject_noncanonical_regular_file(st: &libc::stat, rel: &str) -> Result<()> {
+    if st.st_mode & libc::S_ISVTX as u32 != 0 {
+        return Err(RuntimeImageError::Invalid(format!(
+            "sticky regular file rejected: {rel}"
+        )));
+    }
+    let exec = st.st_mode & 0o111;
+    if exec != 0 && exec != 0o111 {
+        return Err(RuntimeImageError::Invalid(format!(
+            "regular file executable bits must be none or rwx for user, group, and other: {rel}"
+        )));
+    }
+    Ok(())
+}
+
+fn remember_directory(fd: RawFd, seen_dirs: &mut HashSet<(u64, u64)>) -> Result<()> {
+    let id = dev_ino(fd)?;
+    if !seen_dirs.insert(id) {
+        return Err(RuntimeImageError::Invalid(
+            "directory inode cycle or repeated directory rejected".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn dev_ino(fd: RawFd) -> Result<(u64, u64)> {
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstat(fd, &mut st) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if !is_dir(st.st_mode) {
+        return Err(RuntimeImageError::Invalid(
+            "directory walk expected a directory".into(),
+        ));
+    }
+    Ok((st.st_dev as u64, st.st_ino as u64))
+}
+
+fn open_parent(fd: RawFd) -> Result<OwnedFd> {
+    let parent = unsafe {
+        libc::openat(
+            fd,
+            c"..".as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
+        )
+    };
+    if parent < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(unsafe { OwnedFd::from_raw_fd(parent) })
+}
+
+pub fn directory_contains(ancestor: RawFd, descendant: RawFd) -> Result<bool> {
+    let ancestor_id = dev_ino(ancestor)?;
+    let mut current = dup_fd(descendant)?;
+    for _ in 0..4096 {
+        let here = dev_ino(current.as_raw_fd())?;
+        if here == ancestor_id {
+            return Ok(true);
+        }
+        let parent = open_parent(current.as_raw_fd())?;
+        let parent_id = dev_ino(parent.as_raw_fd())?;
+        if parent_id == here {
+            return Ok(false);
+        }
+        current = parent;
+    }
+    Err(RuntimeImageError::Invalid(
+        "directory parent walk limit exceeded".into(),
+    ))
+}
+
+pub fn remove_tree_at(parent: RawFd, name: &str) -> Result<()> {
+    remove_tree_at_depth(parent, name, 0)
+}
+
+fn remove_tree_at_depth(parent: RawFd, name: &str, depth: u32) -> Result<()> {
+    if depth > 128 {
+        return Err(RuntimeImageError::Invalid(
+            "rootfs directory depth limit exceeded".into(),
+        ));
+    }
+    validate_component_name(name)?;
+    let cname = cstring(name)?;
+    let st = stat_at(parent, &cname)?;
+    if is_dir(st.st_mode) {
+        let dir = open_dir_at(parent, name)?;
+        let mut opened: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(dir.as_raw_fd(), &mut opened) } != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        if opened.st_dev != st.st_dev || opened.st_ino != st.st_ino || !is_dir(opened.st_mode) {
+            return Err(RuntimeImageError::Integrity(
+                "directory changed during cleanup".into(),
+            ));
+        }
+        chmod_fd(dir.as_raw_fd(), 0o700)?;
+        for child in names(dir.as_raw_fd())? {
+            let child_name = child
+                .to_str()
+                .map_err(|_| RuntimeImageError::Invalid("non-UTF-8 directory entry".into()))?;
+            remove_tree_at_depth(dir.as_raw_fd(), child_name, depth + 1)?;
+        }
+        if unsafe { libc::unlinkat(parent, cname.as_ptr(), libc::AT_REMOVEDIR) } != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+    } else if unsafe { libc::unlinkat(parent, cname.as_ptr(), 0) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+pub fn clear_directory(fd: RawFd) -> Result<()> {
+    chmod_fd(fd, 0o700)?;
+    for child in names(fd)? {
+        let child_name = child
+            .to_str()
+            .map_err(|_| RuntimeImageError::Invalid("non-UTF-8 directory entry".into()))?;
+        remove_tree_at(fd, child_name)?;
     }
     Ok(())
 }

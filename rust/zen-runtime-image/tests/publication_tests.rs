@@ -1,4 +1,8 @@
-use std::{fs, os::fd::AsRawFd, os::unix::fs::PermissionsExt};
+use std::{
+    fs,
+    os::fd::AsRawFd,
+    os::unix::fs::{PermissionsExt, symlink},
+};
 use zen_runtime_image::{
     filesystem::{hash_rootfs_fd, open_absolute_dir},
     publish::{materialize, publish, verify_published},
@@ -19,10 +23,10 @@ fn temp_dir(label: &str) -> std::path::PathBuf {
 
 fn remove_tree(path: &std::path::Path) {
     if path.is_dir() {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
         for entry in fs::read_dir(path).unwrap() {
             remove_tree(&entry.unwrap().path());
         }
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
     }
 }
 
@@ -240,6 +244,129 @@ fn rejects_permission_tampering_even_when_content_is_unchanged() {
     .unwrap();
     let file = store.join("test-runtime-1.0.0/rootfs/usr/bin/tool");
     fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(verify_published(store.to_str().unwrap(), "test-runtime", "1.0.0").is_err());
+    cleanup(&base);
+}
+
+#[test]
+fn failed_republish_removes_staging_directory() {
+    let (base, source, trust, _) = setup();
+    let store = base.join("store");
+    publish(
+        source.to_str().unwrap(),
+        trust.to_str().unwrap(),
+        "runtime.json",
+        store.to_str().unwrap(),
+    )
+    .unwrap();
+    assert!(
+        publish(
+            source.to_str().unwrap(),
+            trust.to_str().unwrap(),
+            "runtime.json",
+            store.to_str().unwrap()
+        )
+        .is_err()
+    );
+    let leftovers: Vec<String> = fs::read_dir(&store)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with('.'))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+    cleanup(&base);
+}
+
+#[test]
+fn rejects_symlink_entrypoint() {
+    let (base, source, trust, _) = setup();
+    fs::remove_file(source.join("usr/bin/tool")).unwrap();
+    symlink("missing", source.join("usr/bin/tool")).unwrap();
+    let error = publish(
+        source.to_str().unwrap(),
+        trust.to_str().unwrap(),
+        "runtime.json",
+        base.join("store").to_str().unwrap(),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("unsupported"), "{error}");
+    cleanup(&base);
+}
+
+#[test]
+fn rejects_untrusted_directory_mode() {
+    let (base, source, trust, _) = setup();
+    fs::set_permissions(&trust, fs::Permissions::from_mode(0o755)).unwrap();
+    let error = publish(
+        source.to_str().unwrap(),
+        trust.to_str().unwrap(),
+        "runtime.json",
+        base.join("store").to_str().unwrap(),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("trust directory"), "{error}");
+    cleanup(&base);
+}
+
+#[test]
+fn materialize_rejects_overlap_and_nonempty_target() {
+    let (base, source, trust, _) = setup();
+    let store = base.join("store");
+    publish(
+        source.to_str().unwrap(),
+        trust.to_str().unwrap(),
+        "runtime.json",
+        store.to_str().unwrap(),
+    )
+    .unwrap();
+    assert!(
+        materialize(
+            store.to_str().unwrap(),
+            "test-runtime",
+            "1.0.0",
+            store.to_str().unwrap()
+        )
+        .is_err()
+    );
+    assert!(
+        materialize(
+            store.to_str().unwrap(),
+            "test-runtime",
+            "1.0.0",
+            base.to_str().unwrap()
+        )
+        .is_err()
+    );
+    let target = base.join("bundle-rootfs");
+    fs::create_dir(&target).unwrap();
+    fs::write(target.join("preexisting"), b"keep").unwrap();
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(
+        materialize(
+            store.to_str().unwrap(),
+            "test-runtime",
+            "1.0.0",
+            target.to_str().unwrap()
+        )
+        .is_err()
+    );
+    assert!(target.join("preexisting").is_file());
+    cleanup(&base);
+}
+
+#[test]
+fn detects_sticky_bit_added_after_publication() {
+    let (base, source, trust, _) = setup();
+    let store = base.join("store");
+    publish(
+        source.to_str().unwrap(),
+        trust.to_str().unwrap(),
+        "runtime.json",
+        store.to_str().unwrap(),
+    )
+    .unwrap();
+    let file = store.join("test-runtime-1.0.0/rootfs/usr/bin/tool");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o1555)).unwrap();
     assert!(verify_published(store.to_str().unwrap(), "test-runtime", "1.0.0").is_err());
     cleanup(&base);
 }

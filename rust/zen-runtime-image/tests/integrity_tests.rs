@@ -64,6 +64,43 @@ fn rejects_hardlinked_files_when_filesystem_allows_creation() {
 }
 
 #[test]
+fn rejects_partial_executable_mode() {
+    let root = temp_dir("partial-exec");
+    fs::write(root.join("tool"), b"#!/bin/sh\n").unwrap();
+    fs::set_permissions(root.join("tool"), fs::Permissions::from_mode(0o700)).unwrap();
+    let fd = open_absolute_dir(root.to_str().unwrap()).unwrap();
+    let error = hash_rootfs_fd(fd.as_raw_fd(), 100, 1024).unwrap_err();
+    assert!(error.to_string().contains("executable bits"), "{error}");
+    drop(fd);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn rejects_setuid_and_sticky_regular_files() {
+    let root = temp_dir("privilege");
+    fs::write(root.join("setuid"), b"x").unwrap();
+    fs::write(root.join("sticky"), b"y").unwrap();
+    fs::set_permissions(root.join("setuid"), fs::Permissions::from_mode(0o4755)).unwrap();
+    let fd = open_absolute_dir(root.to_str().unwrap()).unwrap();
+    let error = hash_rootfs_fd(fd.as_raw_fd(), 100, 1024).unwrap_err();
+    assert!(error.to_string().contains("setuid"), "{error}");
+    drop(fd);
+    fs::set_permissions(root.join("setuid"), fs::Permissions::from_mode(0o644)).unwrap();
+    fs::set_permissions(root.join("sticky"), fs::Permissions::from_mode(0o1644)).unwrap();
+    let fd = open_absolute_dir(root.to_str().unwrap()).unwrap();
+    let error = hash_rootfs_fd(fd.as_raw_fd(), 100, 1024).unwrap_err();
+    assert!(error.to_string().contains("sticky"), "{error}");
+    drop(fd);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn rejects_dot_components_in_absolute_directory() {
+    assert!(open_absolute_dir("/tmp/../tmp").is_err());
+    assert!(open_absolute_dir("relative/path").is_err());
+}
+
+#[test]
 fn rejects_special_files() {
     let root = temp_dir("special");
     use std::ffi::CString;
