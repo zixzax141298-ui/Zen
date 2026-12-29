@@ -16,6 +16,7 @@ Use each document's own status, baseline, scope, and evidence before treating it
 ## 1. Product and strategy
 
 - [ZEN AI Execution Platform document set](platform/README.md)
+- [Platform threat model (draft)](platform/THREAT_MODEL.md)
 
 The platform direction extends the product strategy; it does not silently replace the existing ZEN language/package identity. The platform documents are drafts and must be read with their stated baselines and limitations.
 

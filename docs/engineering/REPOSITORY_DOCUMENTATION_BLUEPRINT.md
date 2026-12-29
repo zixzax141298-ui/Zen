@@ -30,7 +30,7 @@ The repository has an established identity and an expanding strategic direction.
 |---|---|---|
 | Historical documentation audit | `a3d3dbd907eec33fead884a1a7aa209ff3d0fd54` | The tree and selected files used for the original inventory and observations |
 | PR #115 base | `7320fd7335d9e8c07e0b026ff18e0f737d234f66` | The exact `main` commit from which the documentation PR branch was created |
-| PR #115 head at this revalidation | `f70cf1fe1b1d9021bd8321d878b68c8b8b3ff0a1` | The documentation-only branch revision before this remediation update |
+| Earlier PR #115 branch revision | `f70cf1fe1b1d9021bd8321d878b68c8b8b3ff0a1` | `HISTORICAL`: an intermediate commit of this branch, not its current head. Read the current head from the PR itself |
 
 **OBSERVED:** GitHub's commit comparison reports that the PR base and historical audit commit have diverged: 22 commits are on the PR-base side and 2 commits are on the historical-audit side of their common ancestor `75aab9ada46980cd03b406db358416dd77443357`. Therefore the historical audit is not a current inventory of the PR base.
 
@@ -87,6 +87,15 @@ The following files were re-read at `main` / PR base or the corresponding PR bra
 | ZEAI | Engineering intelligence, verification, and orchestration architecture | Describe as an architecture/subsystem; stage-gate implementation claims |
 | ZEN AI Execution Infrastructure Platform | Owner-approved strategic direction | Describe as the platform direction around the existing project; do not imply end-to-end completion |
 | AI Execution Trust | Intended assurance standard for the platform | Treat as PLANNED / strategic until requirements, controls, evidence, and independent acceptance are defined and met |
+| AI Execution Trust Platform | Owner-stated positioning for the platform with that assurance goal | Use as positioning, never as a certification claim |
+
+The Owner states three architectural directions. They are a way to group documentation, not evidence that a subsystem of that name exists:
+
+| Direction | Scope | Current documentation entry point | Status |
+|---|---|---|---|
+| ZEN Intelligence | Engineering intelligence and verification orchestration | `ZEAI-01_ARCHITECTURE.md` | `SPECIFIED` in part |
+| ZEN Execution | Isolated workload execution | Sandbox contracts and `src/zen/sandbox/` | `IMPLEMENTED` in part; enforcement `UNKNOWN` |
+| ZEN Governance | Authority, policy, evidence, and change control | Root governance files and `docs/engineering/governance/` | `SPECIFIED` |
 
 ### 4.2 Current platform-document status
 
@@ -166,6 +175,31 @@ Rules:
 
 Maintain a short revision record in this blueprint when its scope changes. Preserve the original audit commit and the PR-base revalidation as separate historical facts. Do not overwrite older evidence to make it appear that it was collected on a newer commit.
 
+### 7.3 Coverage of the documentation direction
+
+This table records what was found by file name and keyword search, plus a read of the platform drafts. It is not a full content audit, and "partial" does not mean accepted or verified.
+
+| Topic | Coverage | Existing source | Dependency or next step |
+|---|---|---|---|
+| Product requirements | Gap | Platform roadmap holds milestones only | Owner-approved requirements with stable IDs |
+| System architecture | Partial (draft) | `docs/platform/ARCHITECTURE.md` | Owner review; refresh its baseline |
+| Runtime architecture | Partial | `ZEN_SANDBOX_ARCHITECTURE.md`, `docs/sandbox/` | Runtime image decision (OD-P2) |
+| Security and threat model | Partial (drafts) | `SECURITY.md`, sandbox and platform threat models | Independent review |
+| API contract | Partial | `ZSS_PUBLIC_API_CONTRACT.md` covers the language API only | Platform HTTP API contract (OD-P3) |
+| Python and TypeScript SDK | Gap, `PLANNED` | Roadmap M9 | Platform API contract first |
+| MCP and A2A | Gap, `PLANNED` | Roadmap M10 | M9 |
+| Dashboard / Control Center | Partial (static demo) | `docs/design/dashboard/` | Backend contract before an operator guide |
+| Data model | Gap | Contract fields in the platform architecture draft | Durable store decision (OD-P1) |
+| Billing and usage metering | Partial (draft contract) | Platform architecture "Billing events", roadmap M11 | OD-P6 |
+| Feature acceptance matrix | Gap (platform-wide) | Roadmap verification matrix covers early milestones | Capability and requirement registry |
+| Runtime assurance | Partial | Sandbox evidence contract, five-control enforcement matrix | Host evidence |
+| Operations and SRE | Gap | None identified | Deployment model (OD-P3) |
+| Observability | Gap | Evidence contract is not an operational observability design | Deployment model |
+| Incident response | Gap | None identified; `SECURITY.md` covers reporting and exposure handling | Named operating roles |
+| Release and change management | Partial | Governance guides, `CHANGELOG.md` | Release procedure |
+
+Fill a gap when its dependency is decided. Do not add empty placeholder files.
+
 ## 8. Source, tests, contracts, and evidence traceability
 
 For every significant capability, maintain this chain:
@@ -207,7 +241,7 @@ A traceability entry should identify:
 
 **OBSERVED at the PR base:** `main` contains independent stop verification through `runsc state`, including the exact expected-container not-found condition. At this base, however, the backend does not independently verify container absence after `runsc delete`; a successful delete exit code is not itself proof of deletion.
 
-**PR #116 candidate snapshot (not yet merged):** At head `a3fdf69a43d16b9f8571fcd4d24f740a45f079af`, the backend adds `CleanupReport.delete_verification_attempted`, `delete_verified`, `delete_verification_error`, `stop_verification_result`, aggregate `cleanup_error`, and `cleanup_status`. Its `_verify_absent()` polls `runsc state` after delete and accepts only the exact not-found response for the expected container. `delete_succeeded` records the command result; `delete_verified` records the independent absence observation. State-directory removal requires either a verified already-absent container or a verified stopped container followed by verified absence. These additions are **IMPLEMENTED on the PR #116 branch only**, not on the PR base until that PR is merged.
+**PR #116 candidate snapshot (not yet merged):** At head `968d22a543547f9fb893e828cf78dee693bacb79`, the backend adds `CleanupReport.delete_verification_attempted`, `delete_verified`, `delete_verification_error`, `stop_verification_result`, aggregate `cleanup_error`, and `cleanup_status`. Its `_verify_absent()` polls `runsc state` after delete and accepts only the exact not-found response for the expected container. `delete_succeeded` records the command result; `delete_verified` records the independent absence observation. State-directory removal requires either a verified already-absent container or a verified stopped container followed by verified absence. These additions are **IMPLEMENTED on the PR #116 branch only**, not on the PR base until that PR is merged.
 
 **Traceability:** The candidate implementation is in `src/zen/sandbox/gvisor_backend.py`; its failure-path coverage is in `tests/test_gvisor_backend.py`, including tests for successful command without verified absence, non-exact not-found output, repeated cleanup, and evidence serialization. PR #116 does not depend on PR #115 for runtime behavior; this is a one-way documentation note, not a merge dependency.
 
