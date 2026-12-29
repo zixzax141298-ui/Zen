@@ -1,3 +1,4 @@
+
 name: ZEN Continuous Assurance CI
 
 on:
@@ -22,18 +23,28 @@ defaults:
 
 env:
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
-  PYTHONHASHSEED: "0"
+  CARGO_TERM_COLOR: always
 
 jobs:
-  test:
-    name: Tests (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+
+  # ============================================================
+  # 1. PYTHON TEST MATRIX
+  # ============================================================
+
+  python-tests:
+    name: Python Tests (${{ matrix.python-version }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
 
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version:
+          - "3.10"
+          - "3.11"
+          - "3.12"
+          - "3.13"
+          - "3.14"
 
     steps:
       - name: Checkout
@@ -41,7 +52,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Python
+      - name: Setup Python
         uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
@@ -51,6 +62,7 @@ jobs:
       - name: Install package and test dependencies
         run: |
           set -euo pipefail
+
           python -m pip install --upgrade pip
           python -m pip install -e .
           python -m pip install pytest
@@ -62,23 +74,30 @@ jobs:
           python -m compileall -q src tests
 
       - name: Run test suite
+        env:
+          PYTHONHASHSEED: "0"
         run: |
           set -euo pipefail
-          python -m pytest -q \
-            --junitxml=test-results-${{ matrix.python-version }}.xml
 
-      - name: Upload test results
+          python -m pytest -q -ra \
+            --junitxml="python-${{ matrix.python-version }}.xml"
+
+      - name: Upload test evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: test-results-python-${{ matrix.python-version }}
-          path: test-results-${{ matrix.python-version }}.xml
+          name: python-tests-${{ matrix.python-version }}
+          path: python-${{ matrix.python-version }}.xml
           if-no-files-found: ignore
           retention-days: 14
 
-  package:
-    name: Build and Verify Package
-    runs-on: ubuntu-latest
+  # ============================================================
+  # 2. PYTHON STATIC QUALITY
+  # ============================================================
+
+  python-quality:
+    name: Python Static Quality (Ruff + Flake8)
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -87,7 +106,60 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Python
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install quality tools
+        run: |
+          set -euo pipefail
+
+          python -m pip install --upgrade pip
+          python -m pip install ruff flake8
+
+      - name: Ruff lint
+        run: |
+          set -euo pipefail
+          ruff check src tests
+
+      - name: Ruff format verification
+        run: |
+          set -euo pipefail
+          ruff format --check src tests
+
+      - name: Flake8 lint
+        run: |
+          set -euo pipefail
+
+          flake8 \
+            --max-line-length=88 \
+            src tests
+
+      - name: Record quality tool versions
+        if: always()
+        run: |
+          ruff --version
+          flake8 --version
+
+  # ============================================================
+  # 3. PYTHON PACKAGE BUILD
+  # ============================================================
+
+  python-package:
+    name: Python Package Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -97,10 +169,11 @@ jobs:
       - name: Install build tools
         run: |
           set -euo pipefail
+
           python -m pip install --upgrade pip
           python -m pip install build twine
 
-      - name: Build wheel and source distribution
+      - name: Build distributions
         run: |
           set -euo pipefail
           python -m build
@@ -114,15 +187,20 @@ jobs:
         run: |
           set -euo pipefail
 
-          python -m venv .venv-package-test
+          python -m venv "$RUNNER_TEMP/zen-wheel-test"
 
-          .venv-package-test/bin/python -m pip install --upgrade pip
-          .venv-package-test/bin/python -m pip install --no-deps dist/*.whl
+          "$RUNNER_TEMP/zen-wheel-test/bin/python" \
+            -m pip install --upgrade pip
 
-          .venv-package-test/bin/python -c \
+          "$RUNNER_TEMP/zen-wheel-test/bin/python" \
+            -m pip install --no-deps "$GITHUB_WORKSPACE"/dist/*.whl
+
+          cd "$RUNNER_TEMP"
+
+          "$RUNNER_TEMP/zen-wheel-test/bin/python" -I -c \
             "import zen; print('ZEN_PACKAGE_IMPORT_OK')"
 
-          .venv-package-test/bin/zen --help
+          "$RUNNER_TEMP/zen-wheel-test/bin/zen" --help
 
       - name: Upload distributions
         uses: actions/upload-artifact@v7
@@ -132,10 +210,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  dependency-security:
-    name: Dependency Vulnerability Audit
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  # ============================================================
+  # 4. RUST RUNTIME IMAGE
+  # ============================================================
+
+  rust-runtime-image:
+    name: Rust Runtime Image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -143,57 +225,408 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Python
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: stable
+          components: rustfmt
+
+      - name: Record Rust toolchain
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+
+      - name: Check formatting
+        run: |
+          set -euo pipefail
+
+          cargo fmt \
+            --manifest-path rust/zen-runtime-image/Cargo.toml \
+            -- --check
+
+      - name: Check dependencies
+        run: |
+          set -euo pipefail
+
+          cargo check \
+            --locked \
+            --manifest-path rust/zen-runtime-image/Cargo.toml
+
+      - name: Build runtime image
+        run: |
+          set -euo pipefail
+
+          cargo build \
+            --locked \
+            --manifest-path rust/zen-runtime-image/Cargo.toml \
+            --verbose
+
+      - name: Test runtime image
+        run: |
+          set -euo pipefail
+
+          cargo test \
+            --locked \
+            --manifest-path rust/zen-runtime-image/Cargo.toml \
+            --verbose
+
+  # ============================================================
+  # 5. RUST LLVM BACKEND
+  # ============================================================
+
+  rust-llvm:
+    name: Rust LLVM Backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install LLVM 21.1.4
+        uses: yasuo-ozu/llvm-full@e2588734329213f1da3e8f7ed62215642759bf64
+        with:
+          version: "21.1.4"
+          fallback: false
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: stable
+          components: rustfmt
+
+      - name: Verify toolchain
+        run: |
+          set -euo pipefail
+
+          rustc --version
+          cargo --version
+          llvm-config --version
+
+          llvm-config --version | grep -E '^21\.'
+
+      - name: Check formatting
+        run: |
+          set -euo pipefail
+
+          cargo fmt \
+            --manifest-path native/llvm-backend/Cargo.toml \
+            -- --check
+
+      - name: Build LLVM backend
+        run: |
+          set -euo pipefail
+
+          cargo build \
+            --locked \
+            --manifest-path native/llvm-backend/Cargo.toml \
+            --verbose
+
+      - name: Test LLVM backend
+        run: |
+          set -euo pipefail
+
+          cargo test \
+            --locked \
+            --manifest-path native/llvm-backend/Cargo.toml \
+            --verbose
+
+  # ============================================================
+  # 6. CONTROL CENTER / DASHBOARD
+  # ============================================================
+
+  dashboard:
+    name: Control Center Validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Validate JavaScript syntax
+        run: |
+          set -euo pipefail
+
+          node --check apps/control-center/app.js
+
+          echo "DASHBOARD_JS_SYNTAX_PASS"
+
+      - name: Validate HTML structure and assets
+        run: |
+          set -euo pipefail
+
+          python - <<'PY'
+          from collections import Counter
+          from html.parser import HTMLParser
+          from pathlib import Path
+
+          root = Path("apps/control-center")
+          html_file = root / "index.html"
+
+          class DashboardParser(HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=True)
+                  self.ids = []
+                  self.assets = []
+
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+
+                  element_id = attrs.get("id")
+                  if element_id:
+                      self.ids.append(element_id)
+
+                  if tag == "script" and attrs.get("src"):
+                      self.assets.append(attrs["src"])
+
+                  if tag == "link" and attrs.get("rel") == "stylesheet":
+                      if attrs.get("href"):
+                          self.assets.append(attrs["href"])
+
+          if not html_file.is_file():
+              raise SystemExit("FAIL: dashboard index.html missing")
+
+          parser = DashboardParser()
+          parser.feed(html_file.read_text(encoding="utf-8"))
+          parser.close()
+
+          duplicates = [
+              item for item, count in Counter(parser.ids).items()
+              if count > 1
+          ]
+
+          if duplicates:
+              raise SystemExit(
+                  "FAIL: duplicate HTML IDs: " + ", ".join(duplicates)
+              )
+
+          for asset in parser.assets:
+              if asset.startswith(("http://", "https://", "data:")):
+                  raise SystemExit(
+                      f"FAIL: unexpected external dashboard asset: {asset}"
+                  )
+
+              if not (root / asset).is_file():
+                  raise SystemExit(
+                      f"FAIL: missing dashboard asset: {asset}"
+                  )
+
+          required_ids = {
+              "sidebar",
+              "crumb",
+              "page-overview",
+              "page-security",
+              "page-settings",
+          }
+
+          missing = required_ids - set(parser.ids)
+
+          if missing:
+              raise SystemExit(
+                  "FAIL: required dashboard IDs missing: "
+                  + ", ".join(sorted(missing))
+              )
+
+          print("DASHBOARD_HTML_STRUCTURE_PASS")
+          print(f"HTML_IDS={len(parser.ids)}")
+          print(f"LOCAL_ASSETS={len(parser.assets)}")
+          PY
+
+      - name: Validate CSS brace integrity
+        run: |
+          set -euo pipefail
+
+          python - <<'PY'
+          from pathlib import Path
+
+          path = Path("apps/control-center/styles.css")
+          source = path.read_text(encoding="utf-8")
+
+          depth = 0
+          in_string = None
+          escaped = False
+          in_comment = False
+
+          i = 0
+          while i < len(source):
+              char = source[i]
+              nxt = source[i + 1] if i + 1 < len(source) else ""
+
+              if in_comment:
+                  if char == "*" and nxt == "/":
+                      in_comment = False
+                      i += 2
+                      continue
+                  i += 1
+                  continue
+
+              if in_string:
+                  if escaped:
+                      escaped = False
+                  elif char == "\\":
+                      escaped = True
+                  elif char == in_string:
+                      in_string = None
+                  i += 1
+                  continue
+
+              if char == "/" and nxt == "*":
+                  in_comment = True
+                  i += 2
+                  continue
+
+              if char in ("'", '"'):
+                  in_string = char
+              elif char == "{":
+                  depth += 1
+              elif char == "}":
+                  depth -= 1
+                  if depth < 0:
+                      raise SystemExit("FAIL: unexpected CSS closing brace")
+
+              i += 1
+
+          if in_comment or in_string or depth != 0:
+              raise SystemExit("FAIL: unbalanced CSS structure")
+
+          print("DASHBOARD_CSS_BRACE_CHECK_PASS")
+          PY
+
+      - name: Upload dashboard source
+        uses: actions/upload-artifact@v7
+        with:
+          name: zen-control-center
+          path: |
+            apps/control-center/index.html
+            apps/control-center/app.js
+            apps/control-center/styles.css
+            apps/control-center/README.md
+          if-no-files-found: error
+          retention-days: 14
+
+  # ============================================================
+  # 7. DEPENDENCY SECURITY
+  # ============================================================
+
+  dependency-security:
+    name: Dependency Security Audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: pyproject.toml
 
-      - name: Install project and audit tool
+      - name: Audit Python dependencies
         run: |
           set -euo pipefail
+
           python -m pip install --upgrade pip
-          python -m pip install -e .
           python -m pip install pip-audit
-          python -m pip check
 
-      - name: Audit installed dependencies
+          pip-audit . --progress-spinner off --desc
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: stable
+
+      - name: Install cargo-audit
         run: |
           set -euo pipefail
-          pip-audit --progress-spinner off --skip-editable --desc
+          cargo install cargo-audit --locked
+
+      - name: Audit Rust LLVM dependencies
+        run: |
+          set -euo pipefail
+
+          cargo audit \
+            --file native/llvm-backend/Cargo.lock
+
+      - name: Audit Rust runtime image dependencies
+        run: |
+          set -euo pipefail
+
+          cargo audit \
+            --file rust/zen-runtime-image/Cargo.lock
+
+      - name: Check Git whitespace integrity
+        run: |
+          set -euo pipefail
+          git diff --check
+
+  # ============================================================
+  # 8. FINAL ASSURANCE GATE
+  # ============================================================
 
   assurance-summary:
-    name: CI Assurance Gate
-    runs-on: ubuntu-latest
-    needs:
-      - test
-      - package
-      - dependency-security
-    if: always()
+    name: ZEN CI Assurance Gate
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
 
+    needs:
+      - python-tests
+      - python-quality
+      - python-package
+      - rust-runtime-image
+      - rust-llvm
+      - dashboard
+      - dependency-security
+
+    if: always()
+
     steps:
-      - name: Evaluate required jobs
+      - name: Evaluate all required jobs
         env:
-          TEST_RESULT: ${{ needs.test.result }}
-          PACKAGE_RESULT: ${{ needs.package.result }}
+          PYTHON_RESULT: ${{ needs.python-tests.result }}
+          QUALITY_RESULT: ${{ needs.python-quality.result }}
+          PACKAGE_RESULT: ${{ needs.python-package.result }}
+          RUNTIME_RESULT: ${{ needs.rust-runtime-image.result }}
+          LLVM_RESULT: ${{ needs.rust-llvm.result }}
+          DASHBOARD_RESULT: ${{ needs.dashboard.result }}
           SECURITY_RESULT: ${{ needs.dependency-security.result }}
+
         run: |
           set -euo pipefail
 
           {
-            echo "## CI Assurance"
+            echo "# ZEN Continuous Assurance"
             echo ""
-            echo "| Job | Result |"
+            echo "| Component | Result |"
             echo "|---|---|"
-            echo "| Tests | \`$TEST_RESULT\` |"
-            echo "| Package | \`$PACKAGE_RESULT\` |"
-            echo "| Dependency security | \`$SECURITY_RESULT\` |"
+            echo "| Python tests | $PYTHON_RESULT |"
+            echo "| Python quality (Ruff + Flake8) | $QUALITY_RESULT |"
+            echo "| Python package | $PACKAGE_RESULT |"
+            echo "| Rust runtime image | $RUNTIME_RESULT |"
+            echo "| Rust LLVM backend | $LLVM_RESULT |"
+            echo "| Control Center | $DASHBOARD_RESULT |"
+            echo "| Dependency security | $SECURITY_RESULT |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-          test "$TEST_RESULT" = "success"
+          test "$PYTHON_RESULT" = "success"
+          test "$QUALITY_RESULT" = "success"
           test "$PACKAGE_RESULT" = "success"
+          test "$RUNTIME_RESULT" = "success"
+          test "$LLVM_RESULT" = "success"
+          test "$DASHBOARD_RESULT" = "success"
           test "$SECURITY_RESULT" = "success"
 
           echo "ZEN_CI_ASSURANCE_PASS"
