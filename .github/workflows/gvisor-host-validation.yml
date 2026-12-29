@@ -96,6 +96,18 @@ jobs:
           python -m pytest -q -ra \
             2>&1 | tee artifacts/pytest.txt
 
+      - name: Run ZEN backend against real runsc
+        run: |
+          set -euo pipefail
+          sudo env ZEN_REAL_RUNSC=1 PYTHONPATH=src PATH="$PATH" \
+            "$(command -v python)" -m pytest -v -rs \
+            tests/test_gvisor_real_runsc.py \
+            2>&1 | tee artifacts/pytest-real-runsc.txt
+          if grep -qE "SKIPPED|[0-9]+ skipped" artifacts/pytest-real-runsc.txt; then
+            echo "FAIL: real runsc tests must not be skipped"
+            exit 1
+          fi
+
       - name: Upload host validation evidence
         if: always()
         uses: actions/upload-artifact@v7

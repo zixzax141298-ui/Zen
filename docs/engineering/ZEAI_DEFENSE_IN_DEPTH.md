@@ -65,7 +65,7 @@ Both answers require independent evidence tied to the tested commit, host, and p
 
 **OBSERVED:** `src/zen/sandbox/` contains `contracts.py`, `policy.py`, and `runtime.py`. The runtime rejects execution when no backend is configured, rejects missing required capability controls or empty capability evidence, and validates request/environment/workspace constraints. `tests/test_sandbox.py` uses a fake backend to exercise policy/orchestration behavior.
 
-**NOT IMPLEMENTED / NOT VERIFIED:** Reviewed gVisor `runsc` backend; actual host process and filesystem isolation; enforced network and resource boundaries; independent host-level proof.
+**NOT VERIFIED:** Review of the gated-off gVisor `runsc` backend; actual host process and filesystem isolation; enforced network and resource boundaries; independent host-level proof.
 
 The fake backend is test scaffolding, not a production isolation backend. The current foundation must not be described as completed Sandbox Isolation.
 

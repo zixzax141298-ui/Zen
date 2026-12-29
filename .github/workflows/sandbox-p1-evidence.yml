@@ -125,6 +125,7 @@ jobs:
         run: python -m compileall -q src tests
 
       - name: Run test suite
+        shell: bash  # adds -o pipefail so a pytest failure is not masked by tee
         run: python -m pytest -q -ra 2>&1 | tee pytest-${{ matrix.python-version }}.txt
 
       - name: Upload pytest output

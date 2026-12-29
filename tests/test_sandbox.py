@@ -30,7 +30,7 @@ class FakeBackend:
     def execute(self, request, policy, output):
         self.request = request
         output.write_stdout(b"ok")
-        return SandboxResult(0)
+        return SandboxResult(0, stop_verified=True)
 
 
 class SandboxRequestContractTests(unittest.TestCase):
@@ -549,7 +549,7 @@ class SandboxPolicyTests(unittest.TestCase):
             def execute(self, request, policy, output):
                 output.write_stdout(b"x" * policy.max_output_bytes)
                 output.write_stderr(b"y" * policy.max_output_bytes)
-                return SandboxResult(0)
+                return SandboxResult(0, stop_verified=True)
 
         result = SandboxRuntime(
             self.policy, ExactBackend()
@@ -561,7 +561,7 @@ class SandboxPolicyTests(unittest.TestCase):
         class OversizedBackend(FakeBackend):
             def execute(self, request, policy, output):
                 output.write_stdout(b"x" * (policy.max_output_bytes + 1))
-                return SandboxResult(0)
+                return SandboxResult(0, stop_verified=True)
 
         with self.assertRaises(SandboxExecutionError):
             SandboxRuntime(
@@ -572,7 +572,7 @@ class SandboxPolicyTests(unittest.TestCase):
         class OversizedBackend(FakeBackend):
             def execute(self, request, policy, output):
                 output.write_stderr(b"x" * (policy.max_output_bytes + 1))
-                return SandboxResult(0)
+                return SandboxResult(0, stop_verified=True)
 
         with self.assertRaises(SandboxExecutionError):
             SandboxRuntime(
@@ -767,6 +767,20 @@ class SandboxBoundaryConsistencyTests(unittest.TestCase):
             ("OBSERVED backend_stop=confirmed",),
         )
 
+    def test_unverified_workload_stop_is_rejected_even_on_exit_zero(self):
+        # CP-2 / F-06: a result without verified stop must never reach the caller.
+        class UnverifiedStopBackend(FakeBackend):
+            def execute(self, request, policy, output):
+                output.write_stdout(b"ok")
+                return SandboxResult(0, stop_verified=False)
+
+        with self.assertRaisesRegex(
+            SandboxExecutionError, "backend did not verify workload stop"
+        ):
+            SandboxRuntime(
+                self.policy, UnverifiedStopBackend()
+            ).run(["echo"], cwd=self.root)
+
     def test_capability_report_subclass_is_rejected(self):
         class DerivedReport(CapabilityReport):
             pass
@@ -826,7 +840,7 @@ class SandboxBoundaryConsistencyTests(unittest.TestCase):
                     output.write_stdout(b"exceeds-limit")
                 except SandboxExecutionError:
                     pass
-                return SandboxResult(0)
+                return SandboxResult(0, stop_verified=True)
 
         policy = SandboxPolicy(self.root, max_output_bytes=4)
 
@@ -842,7 +856,7 @@ class SandboxBoundaryConsistencyTests(unittest.TestCase):
                     output.write_stdout("not bytes")
                 except SandboxExecutionError:
                     pass
-                return SandboxResult(0)
+                return SandboxResult(0, stop_verified=True)
 
         with self.assertRaises(SandboxExecutionError):
             SandboxRuntime(

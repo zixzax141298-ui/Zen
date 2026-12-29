@@ -239,6 +239,13 @@ class SandboxRuntime:
                 "backend must stream output through SandboxOutputCollector"
             )
 
+        # Fail closed: a result without verified workload stop is not
+        # returned to the caller, regardless of exit code or timeout.
+        if result.stop_verified is not True:
+            raise SandboxExecutionError(
+                "backend did not verify workload stop"
+            )
+
         return SandboxResult(
             exit_code=result.exit_code,
             stdout=output.stdout,
