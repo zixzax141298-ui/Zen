@@ -1153,7 +1153,10 @@ class GVisorBackendTests(unittest.TestCase):
         self.assertTrue(report.security_relevant_failure)
 
     def test_cleanup_state_directory_failure_is_security_relevant(self):
+        calls = []
+
         def runner(argv, **kwargs):
+            calls.append(argv)
             if _is_state_call(argv) and any(
                 call[1] == "delete" for call in calls[:-1]
             ):
