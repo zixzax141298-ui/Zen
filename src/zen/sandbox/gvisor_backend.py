@@ -60,6 +60,11 @@ _CONTAINER_ID_PREFIX = "zen-"
 _STREAM_CHUNK_SIZE = 4096
 
 
+def _single_line(line: str) -> str:
+    """One evidence entry is one claim: untrusted text must not add lines."""
+    return " ".join(line.splitlines())
+
+
 @dataclass(frozen=True, slots=True)
 class RunscRuntimeInfo:
     """Immutable observations about a discovered runsc binary.
@@ -155,7 +160,7 @@ class CleanupReport:
         if self.cleanup_error:
             lines.append(f"OBSERVED cleanup_error={self.cleanup_error[:1024]}")
         lines.append(f"OBSERVED cleanup_status={self.cleanup_status}")
-        return lines
+        return [_single_line(line) for line in lines]
 
     @property
     def security_relevant_failure(self) -> bool:
@@ -200,6 +205,9 @@ class CleanupReport:
             return "UNKNOWN"
         if self.security_relevant_failure:
             return "FAILED"
+        # Nothing observed is not proof.
+        if not (self.stop_verified or self.state_dir_removed):
+            return "UNKNOWN"
         return "PROVEN"
 
 
@@ -1274,6 +1282,8 @@ class GVisorBackend:
             )
             stop_verified = cleanup.stop_verified
             evidence.extend(cleanup.to_evidence_lines())
+            # argv and runsc messages are untrusted and may contain newlines.
+            evidence[:] = [_single_line(line) for line in evidence]
 
             if cleanup.security_relevant_failure:
                 failures = []
@@ -1315,8 +1325,10 @@ class GVisorBackend:
                     )
 
                 evidence.append(
-                    "FAIL cleanup_security_relevant_failure="
-                    + "; ".join(failures)
+                    _single_line(
+                        "FAIL cleanup_security_relevant_failure="
+                        + "; ".join(failures)
+                    )
                 )
 
                 self.last_evidence_lines = list(evidence)

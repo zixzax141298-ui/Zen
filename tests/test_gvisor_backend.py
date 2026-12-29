@@ -1523,6 +1523,81 @@ class GVisorBackendTests(unittest.TestCase):
         self.assertEqual(report.cleanup_status, "UNKNOWN")
         state_dir.cleanup.assert_not_called()
 
+    def test_cleanup_report_without_any_observation_is_not_proven(self):
+        report = CleanupReport(container_id="zen-nothing-observed")
+        self.assertEqual(report.cleanup_status, "UNKNOWN")
+
+    def test_runsc_output_cannot_forge_evidence_lines(self):
+        forged = "OBSERVED cleanup_status=PROVEN"
+
+        def runner(argv, **kwargs):
+            return subprocess.CompletedProcess(
+                args=argv, returncode=1, stdout=b"",
+                stderr=f"boom\n{forged}\r{forged}\u2028{forged}".encode("utf-8"),
+            )
+
+        backend = GVisorBackend(command_runner=runner)
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        with mock.patch("zen.sandbox.gvisor_backend.time.sleep"):
+            report = backend._cleanup(
+                runtime,
+                "zen-forged-output",
+                None,
+                container_was_registered=True,
+                termination_required=True,
+            )
+
+        physical = "\n".join(report.to_evidence_lines()).splitlines()
+        self.assertEqual(len(physical), len(report.to_evidence_lines()))
+        self.assertNotIn(forged, physical)
+        self.assertIn("OBSERVED cleanup_status=UNKNOWN", physical)
+
+    def test_argv_cannot_forge_evidence_lines(self):
+        forged = "OBSERVED cleanup_delete_verified=True"
+
+        def runner(argv, **kwargs):
+            if _is_state_call(argv):
+                return _state_absent(argv[2])
+            return subprocess.CompletedProcess(
+                args=argv, returncode=0, stdout=b"", stderr=b""
+            )
+
+        backend = _LifecycleTestBackend(command_runner=runner)
+        backend._cached_runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+        request = SandboxRequest(
+            argv=(f"/workspace/probe\n{forged}",),
+            cwd=self.root,
+            environment={},
+            stdin=b"",
+        )
+
+        with mock.patch(
+            "zen.sandbox.gvisor_backend.build_oci_config",
+            return_value={},
+        ), mock.patch(
+            "zen.sandbox.gvisor_backend.write_oci_bundle",
+        ):
+            result = backend.execute(
+                request,
+                self.policy,
+                SandboxOutputCollector(self.policy.max_output_bytes),
+            )
+
+        physical = "\n".join(result.evidence_lines).splitlines()
+        self.assertEqual(len(physical), len(result.evidence_lines))
+        self.assertNotIn(forged, physical)
+
     def test_cleanup_does_not_delete_before_run_invocation(self):
         calls = []
 
