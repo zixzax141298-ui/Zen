@@ -1406,8 +1406,8 @@ class GVisorBackendTests(unittest.TestCase):
                 second_calls.append(argv)
                 return _state_absent("zen-repeat-cleanup")
 
-            backend.command_runner = second_runner
-            second = backend._cleanup(
+            backend2 = GVisorBackend(command_runner=second_runner)
+            second = backend2._cleanup(
                 runtime,
                 "zen-repeat-cleanup",
                 state_path,
