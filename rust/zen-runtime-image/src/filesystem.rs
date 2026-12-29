@@ -4,8 +4,15 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     ffi::{CStr, CString},
+    fs::File,
+    io::{Read, Write},
     os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
 };
+
+const MAX_ROOTFS_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
+// Linux/Android O_PATH: obtain directory descriptors without read access.
+const O_PATH_FLAG: libc::c_int = 0o10000000;
 
 #[inline]
 fn is_dir(mode: libc::mode_t) -> bool {
@@ -43,11 +50,6 @@ pub fn open_absolute_dir(path: &str) -> Result<OwnedFd> {
             "dot path components are prohibited".into(),
         ));
     }
-
-    // Linux/Android O_PATH flag.
-    // Allows descriptor-relative traversal without requiring
-    // read permission on ancestor directories.
-    const O_PATH_FLAG: libc::c_int = 0o10000000;
 
     let root = unsafe {
         libc::open(
@@ -632,6 +634,187 @@ pub fn create_dir_at(dir: RawFd, name: &str, mode: u32) -> Result<OwnedFd> {
     Ok(owned)
 }
 
+fn copy_stream_with_limit<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    bytes: &mut u64,
+    limit: u64,
+) -> Result<()> {
+    let mut buffer = [0u8; 65536];
+
+    loop {
+        let n = match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        };
+
+        let remaining = limit.checked_sub(*bytes).ok_or_else(|| {
+            RuntimeImageError::Invalid("rootfs byte counter exceeds limit".into())
+        })?;
+
+        if n as u64 > remaining {
+            return Err(RuntimeImageError::Invalid(
+                "rootfs byte limit exceeded".into(),
+            ));
+        }
+
+        let mut offset = 0;
+        while offset < n {
+            let written = match writer.write(&buffer[offset..n]) {
+                Ok(0) => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::WriteZero,
+                        "write returned zero",
+                    )
+                    .into());
+                }
+                Ok(written) => written,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.into()),
+            };
+
+            *bytes = bytes
+                .checked_add(written as u64)
+                .ok_or_else(|| RuntimeImageError::Invalid("rootfs byte counter overflow".into()))?;
+
+            offset += written;
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod copy_stream_tests {
+    use super::copy_stream_with_limit;
+    use crate::error::RuntimeImageError;
+    use std::io::{Cursor, ErrorKind, Write};
+
+    struct ZeroWriter;
+
+    impl Write for ZeroWriter {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            Ok(0)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct PartialWriter {
+        output: Vec<u8>,
+        max_write: usize,
+    }
+
+    impl Write for PartialWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            let count = buf.len().min(self.max_write);
+            self.output.extend_from_slice(&buf[..count]);
+            Ok(count)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn counts_actual_successful_writes() {
+        let data = b"abcdefgh";
+        let mut reader = Cursor::new(data);
+        let mut writer = PartialWriter {
+            output: Vec::new(),
+            max_write: 2,
+        };
+        let mut bytes = 0;
+
+        copy_stream_with_limit(&mut reader, &mut writer, &mut bytes, 8).unwrap();
+
+        assert_eq!(writer.output, data);
+        assert_eq!(bytes, 8);
+    }
+
+    #[test]
+    fn rejects_stream_larger_than_limit() {
+        let data = b"123456789";
+        let mut reader = Cursor::new(data);
+        let mut writer = Vec::new();
+        let mut bytes = 0;
+
+        let error = copy_stream_with_limit(&mut reader, &mut writer, &mut bytes, 8).unwrap_err();
+
+        assert!(error.to_string().contains("byte limit exceeded"));
+        assert_eq!(bytes, 0);
+        assert!(writer.is_empty());
+    }
+
+    #[test]
+    fn accepts_exact_limit() {
+        let data = b"12345678";
+        let mut reader = Cursor::new(data);
+        let mut writer = Vec::new();
+        let mut bytes = 0;
+
+        copy_stream_with_limit(&mut reader, &mut writer, &mut bytes, 8).unwrap();
+
+        assert_eq!(writer, data);
+        assert_eq!(bytes, 8);
+    }
+
+    #[test]
+    fn rejects_zero_byte_write() {
+        let data = b"data";
+        let mut reader = Cursor::new(data);
+        let mut writer = ZeroWriter;
+        let mut bytes = 0;
+
+        let error = copy_stream_with_limit(&mut reader, &mut writer, &mut bytes, 100).unwrap_err();
+
+        match error {
+            RuntimeImageError::Io(error) => {
+                assert_eq!(error.kind(), ErrorKind::WriteZero);
+            }
+            other => panic!("expected WriteZero, got {other}"),
+        }
+
+        assert_eq!(bytes, 0);
+    }
+
+    #[test]
+    fn preserves_partial_write_accounting_on_error() {
+        struct FailAfterPartial {
+            output: Vec<u8>,
+        }
+
+        impl Write for FailAfterPartial {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                if self.output.is_empty() {
+                    self.output.extend_from_slice(&buf[..2]);
+                    Ok(2)
+                } else {
+                    Err(std::io::Error::other("injected write failure"))
+                }
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let mut reader = Cursor::new(b"abcdef");
+        let mut writer = FailAfterPartial { output: Vec::new() };
+        let mut bytes = 0;
+
+        assert!(copy_stream_with_limit(&mut reader, &mut writer, &mut bytes, 100).is_err());
+
+        assert_eq!(bytes, 2);
+        assert_eq!(writer.output, b"ab");
+    }
+}
+
 pub fn copy_tree(src: RawFd, dst: RawFd, entries: &mut u64, bytes: &mut u64) -> Result<()> {
     let mut seen_dirs = HashSet::new();
     copy_tree_inner(src, dst, entries, bytes, 0, &mut seen_dirs)
@@ -731,14 +914,6 @@ fn copy_tree_inner(
                     "hardlinks or invalid file sizes rejected".into(),
                 ));
             }
-            *bytes = bytes
-                .checked_add(st.st_size as u64)
-                .ok_or_else(|| RuntimeImageError::Invalid("size overflow".into()))?;
-            if *bytes > 4 * 1024 * 1024 * 1024u64 {
-                return Err(RuntimeImageError::Invalid(
-                    "rootfs byte limit exceeded".into(),
-                ));
-            }
             let s = unsafe {
                 libc::openat(
                     src,
@@ -784,38 +959,15 @@ fn copy_tree_inner(
                 })?,
                 0o600,
             )?;
-            let mut buf = [0u8; 65536];
-            loop {
-                let n = unsafe { libc::read(s.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
-                if n < 0 {
-                    let e = std::io::Error::last_os_error();
-                    if e.kind() == std::io::ErrorKind::Interrupted {
-                        continue;
-                    }
-                    return Err(e.into());
-                }
-                if n == 0 {
-                    break;
-                }
-                let mut off = 0;
-                while off < n as usize {
-                    let w = unsafe {
-                        libc::write(
-                            d.as_raw_fd(),
-                            buf[off..n as usize].as_ptr().cast(),
-                            n as usize - off,
-                        )
-                    };
-                    if w < 0 {
-                        let e = std::io::Error::last_os_error();
-                        if e.kind() == std::io::ErrorKind::Interrupted {
-                            continue;
-                        }
-                        return Err(e.into());
-                    }
-                    off += w as usize;
-                }
-            }
+            let mut source_file = File::from(s);
+            let mut destination_file = File::from(d);
+            copy_stream_with_limit(
+                &mut source_file,
+                &mut destination_file,
+                bytes,
+                MAX_ROOTFS_BYTES,
+            )?;
+            let d = destination_file;
             if unsafe { libc::fchmod(d.as_raw_fd(), mode) } != 0 {
                 return Err(std::io::Error::last_os_error().into());
             }
@@ -1042,7 +1194,7 @@ fn open_parent(fd: RawFd) -> Result<OwnedFd> {
         libc::openat(
             fd,
             c"..".as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
+            O_PATH_FLAG | libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
         )
     };
     if parent < 0 {

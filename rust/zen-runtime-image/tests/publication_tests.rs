@@ -4,7 +4,7 @@ use std::{
     os::unix::fs::{PermissionsExt, symlink},
 };
 use zen_runtime_image::{
-    filesystem::{hash_rootfs_fd, open_absolute_dir},
+    filesystem::{clear_directory, hash_rootfs_fd, open_absolute_dir},
     publish::{materialize, publish, verify_published},
 };
 
@@ -368,5 +368,32 @@ fn detects_sticky_bit_added_after_publication() {
     let file = store.join("test-runtime-1.0.0/rootfs/usr/bin/tool");
     fs::set_permissions(&file, fs::Permissions::from_mode(0o1555)).unwrap();
     assert!(verify_published(store.to_str().unwrap(), "test-runtime", "1.0.0").is_err());
+    cleanup(&base);
+}
+
+#[test]
+fn clear_directory_removes_readonly_nested_tree() {
+    let base = temp_dir("readonly-cleanup");
+    let target = base.join("target");
+    let nested = target.join("nested");
+    let deep = nested.join("deep");
+
+    fs::create_dir_all(&deep).unwrap();
+    fs::write(deep.join("payload"), b"cleanup-test").unwrap();
+
+    fs::set_permissions(deep.join("payload"), fs::Permissions::from_mode(0o444)).unwrap();
+    fs::set_permissions(&deep, fs::Permissions::from_mode(0o555)).unwrap();
+    fs::set_permissions(&nested, fs::Permissions::from_mode(0o555)).unwrap();
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let target_fd = open_absolute_dir(target.to_str().unwrap()).unwrap();
+    clear_directory(target_fd.as_raw_fd()).unwrap();
+
+    assert!(
+        fs::read_dir(&target).unwrap().next().is_none(),
+        "read-only nested contents must be removed"
+    );
+
+    drop(target_fd);
     cleanup(&base);
 }

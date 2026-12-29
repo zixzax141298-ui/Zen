@@ -3,7 +3,7 @@ use std::{
     os::fd::AsRawFd,
     os::unix::fs::{PermissionsExt, symlink},
 };
-use zen_runtime_image::filesystem::{hash_rootfs_fd, open_absolute_dir};
+use zen_runtime_image::filesystem::{directory_contains, hash_rootfs_fd, open_absolute_dir};
 
 fn temp_dir(label: &str) -> std::path::PathBuf {
     let p = std::env::temp_dir().join(format!(
@@ -116,4 +116,43 @@ fn rejects_special_files() {
     assert!(hash_rootfs_fd(fd.as_raw_fd(), 100, 1024).is_err());
     drop(fd);
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn directory_contains_checks_ancestry_and_invalid_descriptors() {
+    let base = temp_dir("directory-ancestry");
+    let ancestor = base.join("ancestor");
+    let descendant = ancestor.join("child");
+    let sibling = base.join("sibling");
+
+    fs::create_dir(&ancestor).unwrap();
+    fs::create_dir(&descendant).unwrap();
+    fs::create_dir(&sibling).unwrap();
+
+    let ancestor_fd = open_absolute_dir(ancestor.to_str().unwrap()).unwrap();
+    let descendant_fd = open_absolute_dir(descendant.to_str().unwrap()).unwrap();
+    let sibling_fd = open_absolute_dir(sibling.to_str().unwrap()).unwrap();
+
+    // A directory contains itself.
+    assert!(directory_contains(ancestor_fd.as_raw_fd(), ancestor_fd.as_raw_fd()).unwrap());
+
+    // An ancestor contains its descendant.
+    assert!(directory_contains(ancestor_fd.as_raw_fd(), descendant_fd.as_raw_fd()).unwrap());
+
+    // A descendant does not contain its ancestor.
+    assert!(!directory_contains(descendant_fd.as_raw_fd(), ancestor_fd.as_raw_fd()).unwrap());
+
+    // Sibling directories do not contain one another.
+    assert!(!directory_contains(ancestor_fd.as_raw_fd(), sibling_fd.as_raw_fd()).unwrap());
+    assert!(!directory_contains(sibling_fd.as_raw_fd(), ancestor_fd.as_raw_fd()).unwrap());
+
+    // Invalid descriptors must produce errors, never a false containment result.
+    assert!(directory_contains(-1, descendant_fd.as_raw_fd()).is_err());
+    assert!(directory_contains(ancestor_fd.as_raw_fd(), -1).is_err());
+
+    drop(sibling_fd);
+    drop(descendant_fd);
+    drop(ancestor_fd);
+
+    fs::remove_dir_all(base).unwrap();
 }
