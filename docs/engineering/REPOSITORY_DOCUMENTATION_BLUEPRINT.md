@@ -1,188 +1,249 @@
 # Repository Documentation Blueprint
 
-**Status:** Documentation audit and navigation blueprint  
+**Status:** Documentation audit and navigation blueprint; non-normative  
 **Repository:** `zixzax141298-ui/Zen`  
-**Audited ref:** `a3d3dbd907eec33fead884a1a7aa209ff3d0fd54`  
-**Audit method:** GitHub repository tree and selected file reads  
-**Scope:** Documentation organization, source-to-document traceability, evidence language, and maintenance recommendations  
-**Not an authorization for:** production code changes, runtime/security configuration, host operations, deployment, merge, or release.
+**Historical audited commit:** `a3d3dbd907eec33fead884a1a7aa209ff3d0fd54`  
+**PR #115 base commit:** `7320fd7335d9e8c07e0b026ff18e0f737d234f66`  
+**Revalidation date:** 2026-12-30  
+**Audit method:** GitHub repository-tree inspection and selected-file reads; commit comparison; targeted current-base re-reads; Markdown relative-link resolution against GitHub  
+**Scope:** Documentation navigation, authority mapping, product terminology, documentation baselines, source-to-test traceability, evidence labels, and maintenance responsibilities  
+**Exclusions:** No local Termux or VPS inspection; no runtime/host tests; no security certification; no production, workflow, dependency, policy, deployment, release, or merge change.
 
 ## 1. Executive summary
 
-The repository is documented as **ZEN Programming Language**, an independently evolving general-purpose programming language. The README and package metadata identify a language project; ZEAI is described separately as an engineering intelligence/orchestration architecture. Do not silently relabel the repository as a completed AI execution infrastructure platform. Any product-identity or packaging change requires an explicit Owner decision and a separate change plan.
+The repository has an established identity and an expanding strategic direction. Documentation must preserve both without presenting future platform goals as completed capability:
 
-**OBSERVED:** At the audited commit, the repository tree contains 251 files, including 56 Markdown/RST/text documentation files, 10 README files, 40 Python test files, seven sandbox package source files, three sandbox-focused test files, and four GitHub Actions workflow files.
+- **ZEN Programming Language** remains the existing repository, package, and implementation identity. The root README and `pyproject.toml` identify the language project; the package remains `zen-language`.
+- **ZEAI** is ZEN's engineering intelligence and verification-orchestration architecture. It is not interchangeable with the language identity or a claim that an autonomous system is complete.
+- **ZEN as an AI Execution Infrastructure Platform** is the Owner-approved strategic direction. This direction extends the product scope; it does not silently rename the existing language, package, or public API.
+- **AI Execution Trust** is the intended assurance standard for that platform direction. It is a strategic assurance objective, not a currently certified, fully implemented, or independently proven standard.
 
-**OBSERVED:** Documentation already covers governance, language specification, grammar and semantic design, engineering milestones, component audits, sandbox architecture/contracts/threat model, acceptance inventories, traceability, UI design, and proposals.
+**OBSERVED at the PR base:** The repository contains platform documentation under `docs/platform/`, platform source surfaces under `src/zen_platform/`, platform tests under `tests/platform/`, and runtime-image Rust source/tests. Their presence establishes implementation artifacts, not end-to-end platform readiness.
 
-**DERIVED:** The immediate documentation need is not a wholesale rewrite. It is a reliable entry point, explicit source-of-truth hierarchy, baseline/status hygiene, and traceability between implementation, tests, contracts, and evidence.
+**DERIVED:** The documentation system should connect the language, ZEAI, platform architecture, sandbox execution, Control Center, and evidence without duplicating their normative contracts. `docs/README.md` is the navigation index; this blueprint is its maintenance and responsibility guide.
 
-## 2. Evidence and status vocabulary
+## 2. Baselines and repository-history reconciliation
 
-Use the repository's established evidence labels:
+### 2.1 Exact baselines
 
-- **OBSERVED** — directly read from the specified repository ref or measured in a named environment.
-- **DERIVED** — a conclusion that follows from identified observations.
-- **ASSUMED** — a provisional premise not yet verified.
-- **UNKNOWN** — not established by available evidence.
-- **NOT_TESTED** — no relevant test was executed.
-
-Use **HISTORICAL** when a statement describes a prior baseline and has not been revalidated. A design requirement is not implementation evidence. A source file's existence is not proof of correct behavior. A test definition is not a test result. A GitHub workflow file is not proof that a recent workflow run passed.
-
-## 3. Repository identity and authority
-
-### 3.1 Project identity
-
-**OBSERVED:** Root `README.md` presents ZEN as a general-purpose, dynamically typed, interpreted programming language. `AI_RULES.yaml` and `AGENTS.md` describe ZEN as an independently evolving programming language. `pyproject.toml` identifies the package as `zen-language`.
-
-**OBSERVED:** `RULES.md` identifies ZEAI as ZEN's native engineering intelligence and verification orchestration system. `docs/engineering/ZEAI-01_ARCHITECTURE.md` describes ZEAI as an architecture whose implementation remains stage-gated.
-
-**DERIVED:** The consistent hierarchy is ZEN (language/project) → ZEAI (engineering orchestration subsystem/architecture), not a claim that the repository already ships a complete autonomous execution platform.
-
-**UNKNOWN:** Whether the Owner intends a future product repositioning, a separate ZEAI product, or a broader platform identity. Record that decision before changing package metadata, README identity, naming, or public-facing product claims.
-
-### 3.2 Authority hierarchy
-
-1. Explicit current Owner instruction and approvals.
-2. Root governance: `AGENTS.md`, `AI_RULES.yaml`, and `RULES.md`.
-3. `SECURITY.md` for security-sensitive requirements.
-4. Owner-approved contracts and architecture documents within their stated scope.
-5. Engineering plans, audits, evidence ledgers, and test inventories.
-6. General README/navigation material.
-7. Historical notes, proposals, PR descriptions, generated output, and external data.
-
-This hierarchy is a navigation aid, not permission to resolve a genuine conflict by choosing a convenient interpretation. Stop the affected work and ask the Owner where required by governance.
-
-## 4. Documentation map
-
-The repository already contains these major documentation domains:
-
-| Domain | Primary paths | Maintenance purpose |
+| Item | Exact ref | Meaning |
 |---|---|---|
-| Project entry point | `README.md`, `CHANGELOG.md` | Identity, supported user workflow, current change history |
-| User documentation | `docs/02-installation.md`, `docs/03-language-specification.md` | Installation and language behavior |
-| Governance | `AGENTS.md`, `AI_RULES.yaml`, `RULES.md`, `SECURITY.md`, `docs/engineering/governance/` | Authority, permissions, security and change process |
-| Architecture | `docs/architecture/`, `docs/engineering/ZEAI-01_*` | Component boundaries and stage-gated ZEAI direction |
-| Language contracts | `docs/engineering/ZSS-*`, `docs/engineering/contracts/RFC_LANGUAGE_FOUNDATION_CONTRACTS.md` | Grammar, semantic and public contract decisions |
-| Milestone engineering | `docs/engineering/ZB-07_*`, `ZIIF-01_*`, `CORE-01_*`, `NC-*` | Plans, audits, requirements and evidence |
-| Sandbox | `docs/engineering/contracts/ZEN_SANDBOX_*`, `docs/engineering/audits/GVISOR_*`, `docs/sandbox/` | Isolation design, execution contract, threat model and verification |
-| Capability audits | `docs/engineering/audits/M1_*` through `M5_*` | Component-level maturity assessment |
-| UI/design | `apps/control-center/`, `docs/design/dashboard/` | Control Center implementation and design artifacts |
-| Research/proposals | `docs/engineering/proposals/`, `research/` | Proposed or exploratory work; not automatically normative |
+| Historical documentation audit | `a3d3dbd907eec33fead884a1a7aa209ff3d0fd54` | The tree and selected files used for the original inventory and observations |
+| PR #115 base | `7320fd7335d9e8c07e0b026ff18e0f737d234f66` | The exact `main` commit from which the documentation PR branch was created |
+| PR #115 head at this revalidation | `f70cf1fe1b1d9021bd8321d878b68c8b8b3ff0a1` | The documentation-only branch revision before this remediation update |
 
-See [docs/README.md](../README.md) for the navigable index. Update it when files are added, moved, or retired.
+**OBSERVED:** GitHub's commit comparison reports that the PR base and historical audit commit have diverged: 22 commits are on the PR-base side and 2 commits are on the historical-audit side of their common ancestor `75aab9ada46980cd03b406db358416dd77443357`. Therefore the historical audit is not a current inventory of the PR base.
 
-## 5. Source, tests, and CI surfaces observed
+**OBSERVED at the PR base:** In addition to the historical language and sandbox surfaces, the repository now contains `docs/platform/`, `src/zen_platform/`, `tests/platform/`, `rust/zen-runtime-image/`, `tests/test_gvisor_real_runsc.py`, and `.github/workflows/runtime-image.yml`. The current gVisor backend and tests also contain later cleanup/stop-verification work absent from the old snapshot.
 
-### 5.1 Sandbox implementation surface
+**Inventory rule:** The old snapshot's numeric file/test/workflow counts are intentionally not repeated as current counts. A complete per-file inventory was not performed at the PR base, so no current total is asserted here.
 
-**OBSERVED at the audited ref:** `src/zen/sandbox/` contains:
+### 2.2 Historical audit method and inspected files
 
-- `contracts.py`
-- `policy.py`
-- `runtime.py`
-- `gvisor_backend.py`
-- `gvisor_host.py`
-- `oci_bundle.py`
-- `__init__.py`
+The original audit at `a3d3dbd907eec33fead884a1a7aa209ff3d0fd54` used the GitHub repository tree plus selected file reads. The following files were individually inspected for that audit:
 
-**OBSERVED:** `runtime.py` describes fail-closed orchestration and states that no backend is bundled in that module's documented baseline. It rejects execution when no backend is configured and requires a capability report covering the required controls with non-empty evidence.
-
-**OBSERVED:** `gvisor_backend.py` contains a runsc-oriented backend implementation path. Its module documentation explicitly says it does not claim the five isolation controls are verified and that the reported enforced controls remain empty until independent enforcement evidence is established.
-
-**OBSERVED:** `contracts.py` defines five required controls: process isolation, filesystem isolation, network isolation, resource limits, and secret isolation.
-
-**DERIVED:** The repository contains more than a purely abstract sandbox contract: it includes runsc backend code and host/OCI support. But code presence, runtime discovery, and unit tests do not prove those five controls are enforced on a particular host. The top-level documentation must distinguish backend implementation from verified host enforcement.
-
-### 5.2 Sandbox test surface
-
-**OBSERVED:** The tree includes `tests/test_sandbox.py`, `tests/test_gvisor_backend.py`, and `tests/test_gvisor_oci_bundle.py`.
-
-**OBSERVED:** The gVisor test module describes its tests as exercising orchestration, discovery, fail-closed behavior, and lifecycle paths; it explicitly says they do not prove gVisor isolation controls are enforced on any host. Real-runsc integration tests are conditional.
-
-**NOT_TESTED in this documentation task:** No test command was run. No live host, Termux environment, VPS, or gVisor deployment was inspected.
-
-### 5.3 CI workflow surface
-
-**OBSERVED:** The tree contains:
-
+- `AGENTS.md`
+- `AI_RULES.yaml`
+- `RULES.md`
+- `SECURITY.md`
+- `README.md`
+- `pyproject.toml`
 - `.github/workflows/ci.yml`
-- `.github/workflows/gvisor-host-validation.yml`
-- `.github/workflows/llvm-backend.yml`
-- `.github/workflows/sandbox-p1-evidence.yml`
+- `src/zen/sandbox/contracts.py`
+- `src/zen/sandbox/gvisor_backend.py`
+- `src/zen/sandbox/runtime.py`
+- `docs/engineering/ZB-07_EVIDENCE.md`
+- `docs/engineering/ZB-07_CHANGE_PLAN.md`
 
-**UNKNOWN:** Whether any specific workflow run currently passes, whether a self-hosted host is configured correctly, or whether the current remote host enforces every required sandbox control. Those questions require current workflow-run and host evidence.
+The original tree listing exposed paths, but the contents of files outside this explicit list were not individually inspected. The historical file-count observations were limited to that tree snapshot and are not current inventory facts.
 
-## 6. Documentation drift and reconciliation risks
+### 2.3 Additional files inspected for this PR-base revalidation
 
-| Topic | Observation | Documentation action |
+The following files were re-read at `main` / PR base or the corresponding PR branch as part of this documentation and gVisor review:
+
+- Governance: `AGENTS.md`, `AI_RULES.yaml`, `RULES.md`, `SECURITY.md`, `docs/engineering/governance/README.md`, `docs/engineering/governance/OWNER_AUTHORITY_AND_CHANGE_CONTROL.md`.
+- Product/platform: `README.md`, `docs/platform/README.md`, `docs/platform/ARCHITECTURE.md`, `docs/platform/AUDIT.md`, `docs/platform/ROADMAP.md`, `docs/platform/THREAT_MODEL.md`, `docs/engineering/ZEAI-01_ARCHITECTURE.md`.
+- Contracts/evidence: `docs/engineering/contracts/ZEN_SANDBOX_EXECUTION_CONTRACT.md`, `docs/engineering/contracts/ZEN_SANDBOX_EVIDENCE_CONTRACT.md`, `docs/engineering/audits/GVISOR_FIVE_CONTROL_ENFORCEMENT_MATRIX.md`, `docs/engineering/ZB-07_EVIDENCE.md`, `docs/engineering/ZB-07_CHANGE_PLAN.md`, `docs/engineering/ZIIF-01_EVIDENCE.md`, `docs/engineering/ZSS_PUBLIC_API_CONTRACT.md`.
+- Source/tests/configuration: `src/zen/sandbox/contracts.py`, `src/zen/sandbox/gvisor_backend.py`, `src/zen/sandbox/runtime.py`, `tests/test_gvisor_backend.py`, `pyproject.toml`, `.github/workflows/ci.yml`, `apps/control-center/index.html`, `docs/design/dashboard/README.md`, `docs/design/dashboard/index.html`.
+
+**Not individually inspected:** Other files outside the lists above, every test module, every workflow implementation, every platform source/test module, every UI asset, and all host/runtime configuration. No complete documentation registry was extracted automatically.
+
+## 3. Audit limitations and evidence discipline
+
+- No tests or syntax-compilation command were run as part of the original documentation audit.
+- No local Termux workspace, VPS, production host, or deployed service was inspected.
+- No live `runsc` workload, namespace, mount, cgroup, process-tree, network, filesystem, or secret-isolation test was performed in this documentation audit.
+- No security certification, platform acceptance, or independent host-enforcement proof is claimed.
+- A GitHub workflow definition is not a workflow result; a workflow result is evidence only for the exact commit, job, environment, and checks it actually ran.
+- A source file or test file existing does not establish that its behavior is correct or proven.
+
+## 4. Product identity and strategy
+
+### 4.1 Preserve the identity layers
+
+| Identity | Meaning | Documentation treatment |
 |---|---|---|
-| Project identity | README/package identify a language; ZEAI documents an engineering subsystem | Keep identity explicit; request Owner decision before product repositioning |
-| Sandbox maturity | runsc backend source exists, but its own comments do not claim five-control verification | Separate backend presence, backend execution path, and independent enforcement status |
-| Security claims | SECURITY.md requires five independently evidenced controls | Link security claims to control-specific evidence and exact host/runtime/policy |
-| Test evidence | Test files exist; tests have not been executed in this audit | Never infer PASS from test existence |
-| Engineering document baselines | Several engineering documents describe historical or separate branch baselines | Show each document's own baseline and status; do not silently relabel old evidence as current |
-| Changelog | Multiple Unreleased sections are present | Keep chronological, group by meaningful release/workstream, avoid claiming release readiness |
-| Navigation | Many documents are present across multiple domains | Maintain `docs/README.md` as an index, not a competing source of truth |
+| ZEN Programming Language | Existing repository and implementation identity | Preserve root README, package name, language API, and public language identity |
+| ZEAI | Engineering intelligence, verification, and orchestration architecture | Describe as an architecture/subsystem; stage-gate implementation claims |
+| ZEN AI Execution Infrastructure Platform | Owner-approved strategic direction | Describe as the platform direction around the existing project; do not imply end-to-end completion |
+| AI Execution Trust | Intended assurance standard for the platform | Treat as PLANNED / strategic until requirements, controls, evidence, and independent acceptance are defined and met |
 
-## 7. Source-of-truth and traceability contract
+### 4.2 Current platform-document status
 
-For every significant capability, maintain a traceable chain:
+**OBSERVED:** `docs/platform/README.md` labels its document set DRAFT for Owner review and records a historical baseline of `1208e64f35c51c52d4982844dfbc07b7e28150fa`. Its `AUDIT.md` also records that historical baseline. These documents must be read as baseline-bound drafts, not as a current complete inventory.
 
-`Requirement / Owner decision → Architecture or contract → Source implementation → Tests → Executed result → Evidence record → User-facing documentation`
+**OBSERVED at the PR base:** Some platform source and test artifacts now exist, including identity, policy, gateway, and platform test modules. The PR-base commit comparison also identifies runtime-image implementation and tests.
 
-Each link must name the exact file, identifier, commit/ref, and evidence state where applicable.
+**UNKNOWN / NOT_TESTED:** End-to-end authentication, authorization, durable admission, orchestration, scheduling, runtime image execution, evidence integrity, billing, operational readiness, and AI Execution Trust acceptance are not established by this documentation audit. Do not copy older platform-audit statements forward as current facts without rechecking their exact baseline.
 
-Recommended capability record fields:
+## 5. Documentation authority and source-of-truth hierarchy
 
-- Stable capability or requirement ID.
-- User-visible purpose and scope.
-- Normative contract or Owner decision.
-- Implementation paths.
-- Relevant test paths and test identifiers.
-- Verification status and exact run/commit.
-- Known limitations and platform assumptions.
-- Documentation entry points.
-- Last reviewed baseline.
+1. Explicit current Owner instruction and approval.
+2. Root governance: `AGENTS.md`, `AI_RULES.yaml`, and `RULES.md`.
+3. `SECURITY.md` for security requirements and security-boundary decisions.
+4. Owner-approved contracts and architecture documents within their stated scope.
+5. Source implementation and tests for what code does; test results for what was actually exercised.
+6. Evidence ledgers and exact CI/host records for verification outcomes.
+7. Engineering plans, audits, roadmaps, and proposals within their stated baselines.
+8. Root README and `docs/README.md` as user-facing summaries/navigation, not normative authority.
 
-Do not mark a capability `VERIFIED` solely because an implementation or test file exists.
+A genuine conflict must be surfaced to the Owner. This blueprint does not create authority, amend security contracts, or replace the root governance hierarchy.
 
-## 8. Documentation maintenance rules
+## 6. Documentation responsibility map
 
-1. Every engineering audit states its exact repository, ref/commit, date, scope, and exclusions.
-2. Every specification labels whether it is normative, proposed, historical, or informational.
-3. Every feature statement distinguishes specified, implemented, tested, and independently verified states.
-4. Every security statement identifies the enforcement layer and evidence required.
-5. Every test result records the exact command, environment, commit, exit status, and artifact/log reference where applicable.
-6. Every user-facing claim must be traceable to implementation and current verification evidence.
-7. Keep changelog entries factual and avoid fixed test counts unless tied to a named run.
-8. Preserve historical records; supersede them with a new dated/baselined record rather than rewriting history.
-9. Do not duplicate normative rules across documents. Link to the authority and summarize only as needed.
-10. Review documentation changes for broken relative links and consistency with source contracts.
+The roles below describe responsibility boundaries, not named assignees. No individual document owner roster was established by this audit.
 
-## 9. Prioritized documentation roadmap
+| Domain | Canonical documents / artifacts | Responsibility |
+|---|---|---|
+| Product and strategy | `README.md`, `docs/platform/README.md`, `docs/platform/ARCHITECTURE.md`, `docs/platform/ROADMAP.md` | Owner approves identity, strategy, scope, and public claims |
+| Architecture and engineering | `docs/architecture/`, `docs/engineering/ZEAI-01_*`, `docs/platform/ARCHITECTURE.md`, milestone plans | Architecture maintainer keeps component boundaries and dependency maps aligned with source |
+| Runtime and execution | `docs/engineering/contracts/ZEN_SANDBOX_*.md`, `docs/sandbox/`, `src/zen/sandbox/`, relevant tests | Runtime maintainer owns implementation mapping; security reviewer checks contract fidelity |
+| API and developer experience | `docs/02-installation.md`, `docs/03-language-specification.md`, `docs/engineering/ZSS_PUBLIC_API_CONTRACT.md`, root README | Language/API maintainer keeps examples and exported API aligned with implementation |
+| Security and governance | `AGENTS.md`, `AI_RULES.yaml`, `RULES.md`, `SECURITY.md`, `docs/engineering/governance/` | Owner is final authority; security reviewer maintains evidence and flags boundary changes |
+| Evidence and observability | `docs/engineering/*EVIDENCE*.md`, `docs/engineering/audits/`, CI artifacts and run records | Verification/evidence owner binds every result to commit, command, environment, and artifact |
+| ZEN Control Center | `apps/control-center/`, `docs/design/dashboard/` | UI maintainer documents actual interface behavior; no backend capability is inferred from a static demo |
+| Commercial and operations | `docs/platform/ROADMAP.md` and future Owner-approved operational records | Owner/product-operations role owns pricing, billing, support, SLA, deployment, and runbooks; these are not yet documented as a complete canonical set |
 
-| Priority | Work item | Deliverable | Gate |
-|---|---|---|---|
-| P0 | Establish navigation and baseline rules | `docs/README.md`, this blueprint | Documentation-only |
-| P0 | Clarify sandbox maturity language | Targeted updates to sandbox docs after exact current evidence review | Do not claim enforcement without host evidence |
-| P1 | Capability/source/test traceability | A maintained capability registry or matrix | Owner-approved IDs and source/test mapping |
-| P1 | Architecture and subsystem dependency map | Component diagram and interface map | Must match current source |
-| P1 | Public API and CLI reference | Generated or source-verified reference | Verify exported symbols and CLI help |
-| P2 | Control Center user/operations guide | User tasks, supported states, known limitations | Inspect current app source and screenshots |
-| P2 | CI and evidence operations guide | Workflow responsibilities, artifacts, evidence lifecycle | Inspect workflow files and actual run evidence |
-| P3 | Release and compatibility policy | Versioning, support matrix, deprecation policy | Owner decisions required |
+## 7. Documentation registry and navigation model
 
-No roadmap item authorizes source, workflow, host, dependency, or deployment changes.
+`docs/README.md` is the canonical navigation index for these eight domains:
 
-## 10. Explicit exclusions and unknowns
+1. Product and strategy.
+2. Architecture and engineering.
+3. Runtime and execution.
+4. API and developer experience.
+5. Security and governance.
+6. Evidence and observability.
+7. ZEN Control Center.
+8. Commercial and operations.
 
-- No production source or test files were modified.
-- No sandbox control was enabled, changed, or declared enforced.
-- No local Termux workspace or VPS was inspected.
-- No tests, benchmarks, live gVisor workloads, penetration tests, or host isolation checks were run.
-- No branch protection, repository settings, secrets, or host configuration was changed.
-- No product identity, roadmap priority, or security acceptance decision was made.
+The registry is deliberately implemented as an index plus this responsibility blueprint rather than a second catalogue of duplicated summaries. Each domain points to existing canonical documents. Do not create empty placeholder documents to make a domain appear complete.
+
+### 7.1 Status vocabulary
+
+Use implementation status and verification status as separate dimensions:
+
+| Status | Meaning |
+|---|---|
+| `SPECIFIED` | A contract or design describes the behavior; implementation is not implied |
+| `IMPLEMENTED` | Relevant source code exists; correctness and enforcement are not implied |
+| `PLANNED` | Approved or proposed future work not yet implemented |
+| `PROVEN` | The exact stated property has sufficient, current, independently reviewable evidence for its scope |
+| `FAILED` | The stated test/control/acceptance condition failed |
+| `UNKNOWN` | Available evidence is insufficient or conflicting |
+| `NOT_TESTED` | No relevant test or verification was executed |
+
+Use the repository's evidence labels alongside those statuses: `OBSERVED`, `DERIVED`, `ASSUMED`, `UNKNOWN`, `NOT_TESTED`, and `HISTORICAL`. These are evidence descriptors, not interchangeable implementation statuses.
+
+Rules:
+- `IMPLEMENTED` never implies `PROVEN`.
+- A passing unit/mock test proves only the behavior it actually exercises.
+- `UNKNOWN` is never `PROVEN`.
+- A failed or missing verification result must not be described as success.
+- A status is always scoped to a named requirement, commit, environment, and evidence record.
+
+### 7.2 Change history
+
+Maintain a short revision record in this blueprint when its scope changes. Preserve the original audit commit and the PR-base revalidation as separate historical facts. Do not overwrite older evidence to make it appear that it was collected on a newer commit.
+
+## 8. Source, tests, contracts, and evidence traceability
+
+For every significant capability, maintain this chain:
+
+`Owner decision / requirement → normative contract → architecture → source implementation → tests → executed result → evidence record → user-facing documentation`
+
+A traceability entry should identify:
+- Stable requirement or capability ID.
+- Owner decision and normative contract section.
+- Source path and relevant symbol/interface.
+- Test path and test identifier.
+- Exact tested commit, command, environment, exit status, and CI run/job or host evidence.
+- Status (`SPECIFIED`, `IMPLEMENTED`, `PLANNED`) and verification result (`PROVEN`, `FAILED`, `UNKNOWN`, `NOT_TESTED`).
+- Known limitations, platform assumptions, evidence freshness, and documentation entry point.
+
+### 8.1 Example: gVisor cleanup / CP-2
+
+- **Normative sources:** `SECURITY.md`, the Owner-approved sandbox execution and evidence contracts, and the applicable gVisor enforcement/audit documents.
+- **Implementation:** `src/zen/sandbox/gvisor_backend.py`, particularly `CleanupReport`, `_verify_stopped()`, and `_cleanup()`.
+- **Tests:** `tests/test_gvisor_backend.py` and the separately scoped `tests/test_gvisor_real_runsc.py`.
+- **Required semantics:** distinguish termination request from independent stop verification; query runtime state; accept only the exact documented not-found response for the expected container; delete only when safe; preserve state when stop/deletion cannot be verified; record all cleanup outcomes.
+- **Evidence rule:** mock/unit tests verify orchestration branches only. Real-runsc tests do not automatically prove host isolation. Host-level evidence must be separately bound to the exact runtime, host, policy, and commit.
+
+## 9. Repository surfaces and documentation drift observed at PR base
+
+### 9.1 Language and developer experience
+
+**OBSERVED:** Root README and `pyproject.toml` retain the ZEN language identity and package `zen-language`. The ZSS public API contract describes the current Python-facing language API as an engineering prototype, not a production-ready service.
+
+### 9.2 Platform and ZEAI
+
+**OBSERVED:** Platform docs are drafts. Source and test files exist for some platform components, but the presence of gateway, identity, or policy code does not prove complete platform workflows, deployment, billing, or operational readiness.
+
+**DERIVED:** The index should link both language documentation and platform drafts while clearly distinguishing their maturity and authority.
+
+### 9.3 Sandbox and gVisor
+
+**OBSERVED:** The sandbox contract defines process, filesystem, network, resource, and secret isolation dimensions. `SECURITY.md` states that gVisor `runsc` is the approved Linux isolation target and that missing or unverifiable controls must fail closed.
+
+**OBSERVED at the PR base:** The current `gvisor_backend.py` contains a stop-verification path that distinguishes the kill command outcome from `runsc state` observation and uses the exact expected-container not-found message. The current backend source and tests must be reviewed together; do not use the stale PR #116 branch snapshot as a description of current `main`.
+
+**UNKNOWN / NOT_TESTED by this documentation audit:** No actual host-level five-control enforcement proof is established here.
+
+### 9.4 Control Center
+
+**OBSERVED:** `apps/control-center/index.html` and `docs/design/dashboard/` provide UI/design artifacts. The inspected artifact is a static/demo interface; a connected production backend, live telemetry, or operational control path is not established by its existence.
+
+### 9.5 Commercial and operations
+
+**OBSERVED:** The platform roadmap describes metering/billing as later work. The inspected documentation set does not establish current prices, invoicing/settlement, SLAs, support operations, or a production deployment/runbook model.
+
+**UNKNOWN:** Commercial and operational readiness. Do not fill this gap with invented commitments or placeholder manuals.
+
+## 10. Documentation maintenance workflow
+
+For each documentation change:
+
+1. Record repository, branch, exact base/head commit, date, and scope.
+2. Identify the normative source documents and the responsible role.
+3. Check whether the target document is current, draft, proposed, or historical.
+4. Update the navigation index only when paths or canonical entry points change.
+5. Resolve every relative Markdown link against the intended branch.
+6. Check for duplicate index entries and conflicting terminology.
+7. Bind implementation claims to source and tests; bind verification claims to executed evidence.
+8. Review the complete diff for accidental source/config/dependency changes.
+9. Record exact CI results separately from local or host tests.
+10. Preserve historical baselines and disclose unresolved gaps.
+
+Do not duplicate normative requirements in the index. Link to the source of truth and summarize only the minimum needed for navigation.
+
+## 11. Explicit limitations and non-claims
+
+- No production source, tests, runtime configuration, or security policy was changed by this documentation blueprint.
+- No isolation control is declared enabled or independently enforced by this document.
+- No tests, benchmarks, real-runsc workload, penetration test, or host isolation check was run as part of the historical documentation audit.
+- No Termux or VPS validation is claimed.
+- No product identity, package name, public API, or Owner-approved security contract was changed.
+- No pricing, billing, SLA, deployment, or commercial readiness claim is made.
 - No merge, release, or deployment was performed.
 
-**Final assessment:** The repository has a substantial existing documentation base. The safest next step is incremental reconciliation and traceability, not a broad rewrite or an unsupported production-readiness claim.
+**Assessment:** The repository's documentation can support the Owner-approved platform direction while preserving ZEN's current language identity and ZEAI's distinct role. The next improvements should be incremental, baseline-bound, and traceable—not a broad rewrite or an unsupported readiness claim.
