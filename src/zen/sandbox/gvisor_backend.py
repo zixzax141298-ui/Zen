@@ -60,6 +60,11 @@ _CONTAINER_ID_PREFIX = "zen-"
 _STREAM_CHUNK_SIZE = 4096
 
 
+def _single_line(line: str) -> str:
+    """One evidence entry is one claim: untrusted text must not add lines."""
+    return " ".join(line.splitlines())
+
+
 @dataclass(frozen=True, slots=True)
 class RunscRuntimeInfo:
     """Immutable observations about a discovered runsc binary.
@@ -93,6 +98,10 @@ class CleanupReport:
     delete_attempted: bool = False
     delete_succeeded: bool = False
     delete_error: str = ""
+    # Command success and independently verified container absence are distinct.
+    delete_verification_attempted: bool = False
+    delete_verified: bool = False
+    delete_verification_error: str = ""
     state_dir_removed: bool = False
     state_dir_path: str = ""
     state_dir_retained: bool = False
@@ -101,6 +110,7 @@ class CleanupReport:
     # Stop verification is a runsc state observation, not kernel cgroup proof.
     stop_verification_attempted: bool = False
     stop_verified: bool = False
+    stop_verification_result: str = "unknown"
     stop_verification_error: str = ""
 
     def to_evidence_lines(self) -> list[str]:
@@ -109,8 +119,11 @@ class CleanupReport:
             f"OBSERVED cleanup_termination_attempted={self.termination_attempted}",
             f"OBSERVED cleanup_termination_command_succeeded={self.termination_command_succeeded}",
         ]
-        if self.stop_verification_attempted:
-            lines.append(f"OBSERVED cleanup_stop_verified={self.stop_verified}")
+        lines.extend([
+            f"OBSERVED cleanup_stop_verification_attempted={self.stop_verification_attempted}",
+            f"OBSERVED cleanup_stop_verified={self.stop_verified}",
+            f"OBSERVED cleanup_stop_verification_result={self.stop_verification_result}",
+        ])
         if self.stop_verification_error:
             lines.append(
                 f"OBSERVED cleanup_stop_verification_error={self.stop_verification_error[:256]}"
@@ -132,13 +145,22 @@ class CleanupReport:
         lines.extend([
             f"OBSERVED cleanup_delete_attempted={self.delete_attempted}",
             f"OBSERVED cleanup_delete_succeeded={self.delete_succeeded}",
+            f"OBSERVED cleanup_delete_verification_attempted={self.delete_verification_attempted}",
+            f"OBSERVED cleanup_delete_verified={self.delete_verified}",
         ])
         if self.delete_error:
             lines.append(f"OBSERVED cleanup_delete_error={self.delete_error[:256]}")
+        if self.delete_verification_error:
+            lines.append(
+                f"OBSERVED cleanup_delete_verification_error={self.delete_verification_error[:256]}"
+            )
         lines.append(f"OBSERVED cleanup_state_dir_removed={self.state_dir_removed}")
         if self.state_dir_error:
             lines.append(f"OBSERVED cleanup_state_dir_error={self.state_dir_error[:256]}")
-        return lines
+        if self.cleanup_error:
+            lines.append(f"OBSERVED cleanup_error={self.cleanup_error[:1024]}")
+        lines.append(f"OBSERVED cleanup_status={self.cleanup_status}")
+        return [_single_line(line) for line in lines]
 
     @property
     def security_relevant_failure(self) -> bool:
@@ -149,7 +171,7 @@ class CleanupReport:
             and not self.stop_verified
         )
         container_cleanup_failed = (
-            self.delete_attempted and not self.delete_succeeded
+            self.delete_attempted and not self.delete_verified
         )
         state_cleanup_failed = bool(self.state_dir_error)
         stop_unverified = (
@@ -161,6 +183,32 @@ class CleanupReport:
             or state_cleanup_failed
             or stop_unverified
         )
+
+    @property
+    def cleanup_error(self) -> str:
+        """Return a bounded aggregate of recorded cleanup errors."""
+        errors = [
+            self.termination_error,
+            self.stop_verification_error,
+            self.delete_error,
+            self.delete_verification_error,
+            self.state_dir_error,
+        ]
+        return " | ".join(error for error in errors if error)[:1024]
+
+    @property
+    def cleanup_status(self) -> str:
+        """Return PROVEN only when every required cleanup state is verified."""
+        if self.stop_verification_attempted and not self.stop_verified:
+            return "UNKNOWN"
+        if self.delete_verification_attempted and not self.delete_verified:
+            return "UNKNOWN"
+        if self.security_relevant_failure:
+            return "FAILED"
+        # Nothing observed is not proof.
+        if not (self.stop_verified or self.state_dir_removed):
+            return "UNKNOWN"
+        return "PROVEN"
 
 
 class RunscDiscoveryError(SandboxUnavailableError):
@@ -818,10 +866,15 @@ class GVisorBackend:
             # A kill command's exit code is not proof of termination.
             # Verify independently, even when kill returned an error.
             report.stop_verification_attempted = True
-            verified, stop_detail = self._verify_stopped(
-                runtime, container_id, env
-            )
+            try:
+                verified, stop_detail = self._verify_stopped(
+                    runtime, container_id, env
+                )
+            except Exception as exc:
+                verified = False
+                stop_detail = f"state query error:{type(exc).__name__}"
             report.stop_verified = verified
+            report.stop_verification_result = stop_detail
 
             if not verified:
                 report.stop_verification_error = stop_detail[:256]
@@ -855,9 +908,25 @@ class GVisorBackend:
                         f"{type(exc).__name__}:{exc}"
                     )[:256]
 
+                # A zero exit from runsc delete is not proof of absence.
+                # Verify independently; preserve state unless absence is proven.
+                report.delete_verification_attempted = True
+                try:
+                    absent, absence_detail = self._verify_absent(
+                        runtime, container_id, env
+                    )
+                except Exception as exc:
+                    absent = False
+                    absence_detail = (
+                        f"state query error:{type(exc).__name__}"
+                    )
+                report.delete_verified = absent
+                if not absent:
+                    report.delete_verification_error = absence_detail[:256]
+
         # A state directory is removable only when:
         # - no container was registered; or
-        # - the container is verified stopped and successfully deleted; or
+        # - the container is verified stopped and then independently verified absent; or
         # - runsc explicitly reports that its state no longer exists.
         state_cleanup_safe = (
             not container_was_registered
@@ -867,7 +936,7 @@ class GVisorBackend:
                     stop_detail == "absent"
                     or (
                         report.delete_attempted
-                        and report.delete_succeeded
+                        and report.delete_verified
                     )
                 )
             )
@@ -884,6 +953,11 @@ class GVisorBackend:
                 report.state_dir_retained = False
                 report.state_dir_status = "removed"
 
+            except FileNotFoundError:
+                # Repeated cleanup is idempotent when the directory is already absent.
+                report.state_dir_removed = True
+                report.state_dir_retained = False
+                report.state_dir_status = "removed"
             except Exception as exc:
                 report.state_dir_removed = False
                 report.state_dir_retained = True
@@ -951,7 +1025,7 @@ class GVisorBackend:
                     "file does not exist"
                 )
 
-                if expected_absent_message in detail:
+                if detail == expected_absent_message:
                     return True, "absent"
 
                 last_detail = (
@@ -969,6 +1043,64 @@ class GVisorBackend:
                 "status unparseable"
                 if status is None
                 else f"status={status}"
+            )
+
+        return False, last_detail
+
+    def _verify_absent(
+        self,
+        runtime: RunscRuntimeInfo,
+        container_id: str,
+        env: Mapping[str, str],
+    ) -> tuple[bool, str]:
+        """Return true only after runsc reports the exact container as absent.
+
+        A successful delete command or a stopped state is not proof of
+        deletion. All other state responses remain unverified.
+        """
+        last_detail = "no absence observation"
+
+        for attempt in range(_STOP_VERIFY_ATTEMPTS):
+            if attempt:
+                time.sleep(_STOP_VERIFY_INTERVAL_SECONDS)
+
+            try:
+                result = self._run(
+                    [runtime.path, "state", container_id],
+                    timeout=_RUNSC_STATE_TIMEOUT_SECONDS,
+                    max_output_bytes=_RUNSC_STATE_MAX_OUTPUT_BYTES,
+                    env=dict(env),
+                )
+            except Exception as exc:
+                last_detail = f"state query error:{type(exc).__name__}"
+                continue
+
+            if result.returncode != 0:
+                output = (
+                    (result.stderr or b"")
+                    + b"\n"
+                    + (result.stdout or b"")
+                )
+                detail = output.decode(
+                    "utf-8", errors="replace"
+                ).strip()
+                expected_absent_message = (
+                    f'FetchSpec failed: loading container "{container_id}": '
+                    "file does not exist"
+                )
+                if detail == expected_absent_message:
+                    return True, "absent"
+                last_detail = (
+                    f"runsc state exited {result.returncode}"
+                    + (f": {detail[:192]}" if detail else "")
+                )
+                continue
+
+            status = self._parse_runsc_status(result.stdout or b"")
+            last_detail = (
+                "container still present; status unparseable"
+                if status is None
+                else f"container still present; status={status}"
             )
 
         return False, last_detail
@@ -1150,6 +1282,8 @@ class GVisorBackend:
             )
             stop_verified = cleanup.stop_verified
             evidence.extend(cleanup.to_evidence_lines())
+            # argv and runsc messages are untrusted and may contain newlines.
+            evidence[:] = [_single_line(line) for line in evidence]
 
             if cleanup.security_relevant_failure:
                 failures = []
@@ -1169,6 +1303,11 @@ class GVisorBackend:
                         "container deletion failed: "
                         + (cleanup.delete_error or "unknown error")
                     )
+                elif cleanup.delete_attempted and not cleanup.delete_verified:
+                    failures.append(
+                        "container deletion not verified: "
+                        + (cleanup.delete_verification_error or "unknown error")
+                    )
 
                 if cleanup.state_dir_error:
                     failures.append(
@@ -1186,8 +1325,10 @@ class GVisorBackend:
                     )
 
                 evidence.append(
-                    "FAIL cleanup_security_relevant_failure="
-                    + "; ".join(failures)
+                    _single_line(
+                        "FAIL cleanup_security_relevant_failure="
+                        + "; ".join(failures)
+                    )
                 )
 
                 self.last_evidence_lines = list(evidence)
