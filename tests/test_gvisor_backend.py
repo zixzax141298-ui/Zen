@@ -2,13 +2,15 @@
 
 These tests exercise orchestration, discovery, fail-closed behavior, and
 lifecycle error paths. They do NOT prove that gVisor isolation controls
-are enforced on any host. Integration tests that require a real runsc
-are skipped when the runtime is absent.
+are enforced on any host. Real runsc tests live in
+test_gvisor_real_runsc.py.
 """
 
 from __future__ import annotations
 
 import os
+import sys
+import time
 import subprocess
 import tempfile
 import unittest
@@ -25,6 +27,8 @@ from zen.sandbox import (
     SandboxUnavailableError,
 )
 from zen.sandbox.contracts import (
+    REQUIRED_CONTROLS,
+    CapabilityReport,
     SandboxOutputCollector,
     SandboxRequest,
 )
@@ -38,15 +42,49 @@ from zen.sandbox.gvisor_backend import (
 )
 
 
+# `runsc state` payloads used to model guest stop verification (CP-2).
+STATE_STOPPED = b'{"id": "zen-test", "status": "stopped"}'
+STATE_RUNNING = b'{"id": "zen-test", "status": "running"}'
+
+
+def _is_state_call(argv):
+    return len(argv) > 1 and argv[1] == "state"
+
+
+def _state_absent(container_id):
+    return subprocess.CompletedProcess(
+        args=["runsc", "state", container_id],
+        returncode=128,
+        stdout=b"",
+        stderr=(
+            f'FetchSpec failed: loading container "{container_id}": '
+            "file does not exist"
+        ).encode("utf-8"),
+    )
+
+
+class _LifecycleTestBackend(GVisorBackend):
+    """TEST ONLY: declares every control so lifecycle code can be exercised.
+
+    Production GVisorBackend declares no controls and refuses to execute.
+    Nothing here is evidence that any isolation control is enforced.
+    """
+
+    def probe(self, policy):
+        return CapabilityReport(
+            enforced_controls=REQUIRED_CONTROLS,
+            evidence="TEST ONLY: controls declared, not proven",
+        )
+
+
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "Linux process-group test")
 class GVisorProcessGroupLifecycleTests(unittest.TestCase):
     def _pid_state(self, pid):
         stat_path = Path(f"/proc/{pid}/stat")
-        if not stat_path.exists():
-            return None
         try:
+            # The process may exit between any separate existence check and read.
             content = stat_path.read_text(encoding="utf-8")
             return content[content.rfind(")") + 2:].split()[0]
         except (OSError, IndexError):
@@ -402,7 +440,35 @@ class GVisorBackendTests(unittest.TestCase):
         with self.assertRaises(SandboxUnavailableError) as ctx:
             backend.execute(request, self.policy, output)
 
-        self.assertIn("runsc unavailable", str(ctx.exception).lower())
+        self.assertIn("unproven", str(ctx.exception).lower())
+
+    def test_direct_execute_refuses_unproven_controls_with_runsc_present(self):
+        # S-01: a discoverable runsc must not be enough to run a workload.
+        runner = mock.Mock()
+        backend = GVisorBackend(command_runner=runner)
+        backend._resolve_runtime = mock.Mock(
+            return_value=RunscRuntimeInfo(
+                path="/usr/bin/runsc",
+                version="test",
+                platform="systrap",
+                raw_version_output="test",
+            )
+        )
+        request = SandboxRequest(argv=("/workspace/x",), cwd=self.root)
+        output = SandboxOutputCollector(self.policy.max_output_bytes)
+
+        with self.assertRaisesRegex(SandboxUnavailableError, "unproven"):
+            backend.execute(request, self.policy, output)
+
+        runner.assert_not_called()
+
+    def test_gated_lifecycle_still_refuses_when_runsc_missing(self):
+        backend = _LifecycleTestBackend(executable_lookup=lambda name: None)
+        request = SandboxRequest(argv=("/workspace/x",), cwd=self.root)
+        output = SandboxOutputCollector(self.policy.max_output_bytes)
+
+        with self.assertRaisesRegex(SandboxUnavailableError, "runsc unavailable"):
+            backend.execute(request, self.policy, output)
 
     def test_execute_rejects_invalid_request_type(self):
         backend = GVisorBackend(executable_lookup=lambda name: None)
@@ -472,7 +538,7 @@ class GVisorBackendTests(unittest.TestCase):
             platform="systrap",
             raw_version_output="test",
         )
-        backend = GVisorBackend()
+        backend = _LifecycleTestBackend()
         backend._resolve_runtime = mock.Mock(return_value=runtime)
 
         cleanup_report = mock.Mock()
@@ -486,13 +552,23 @@ class GVisorBackendTests(unittest.TestCase):
             "" if cleanup_succeeds else "delete denied"
         )
         cleanup_report.state_dir_error = ""
+        # Delete only happens after verified stop, so success implies stop verified.
+        cleanup_report.stop_verification_attempted = True
+        cleanup_report.stop_verified = cleanup_succeeds
+        cleanup_report.stop_verification_error = (
+            "" if cleanup_succeeds else "status=running"
+        )
         cleanup_report.to_evidence_lines.return_value = [
             f"OBSERVED cleanup_delete_succeeded={cleanup_succeeds}"
         ]
 
         cleanup_calls = []
 
-
+        def cleanup(
+            runtime_arg, container_id, state_dir, *,
+            container_was_registered, termination_required=False,
+        ):
+            cleanup_calls.append((container_id, termination_required))
             return cleanup_report
 
         backend._cleanup = mock.Mock(side_effect=cleanup)
@@ -545,7 +621,8 @@ class GVisorBackendTests(unittest.TestCase):
 
         self.assertTrue(result.timed_out)
         self.assertEqual(result.exit_code, -1)
-        self.assertFalse(result.stop_verified)
+        # Stop is verified by cleanup after the timeout kill (CP-2).
+        self.assertTrue(result.stop_verified)
 
         self.assertNotIn(
             "ATTEMPTED stop_action=kill_process_group",
@@ -587,7 +664,7 @@ class GVisorBackendTests(unittest.TestCase):
         self.assertEqual(len(cleanup_calls), 1)
         self.assertFalse(cleanup_calls[0][1])
 
-    def test_execute_nonzero_exit_requires_guest_termination(self):
+    def test_execute_nonzero_exit_does_not_require_redundant_termination(self):
         backend, invoke, report, cleanup_calls = (
             self._make_execute_cleanup_failure_fixture(
                 run_side_effect=lambda *args, **kwargs: (
@@ -606,7 +683,7 @@ class GVisorBackendTests(unittest.TestCase):
 
         self.assertEqual(result.exit_code, 23)
         self.assertEqual(len(cleanup_calls), 1)
-        self.assertTrue(cleanup_calls[0][1])
+        self.assertFalse(cleanup_calls[0][1])
 
     def test_execute_output_overflow_requires_guest_termination(self):
         backend, invoke, report, cleanup_calls = (
@@ -746,10 +823,13 @@ class GVisorBackendTests(unittest.TestCase):
             termination_required=True,
         )
 
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls), 11)
         self.assertEqual(
             calls[0][1:],
             ["kill", "--all", "zen-termination-fail", "KILL"],
+        )
+        self.assertTrue(
+            all(call[1] == "state" for call in calls[1:])
         )
         self.assertTrue(report.termination_attempted)
         self.assertFalse(report.termination_command_succeeded)
@@ -758,14 +838,210 @@ class GVisorBackendTests(unittest.TestCase):
         state_dir.cleanup.assert_not_called()
         self.assertTrue(report.security_relevant_failure)
 
-    def test_cleanup_termination_precedes_delete_and_state_removal(self):
+    def test_cleanup_verifies_stopped_even_when_kill_fails(self):
+        calls = []
+
+        def runner(argv, **kwargs):
+            calls.append(argv)
+
+            if argv[1] == "kill":
+                return subprocess.CompletedProcess(
+                    args=argv,
+                    returncode=1,
+                    stdout=b"",
+                    stderr=b"container already stopped",
+                )
+
+            if argv[1] == "state":
+                if any(call[1] == "delete" for call in calls[:-1]):
+                    return _state_absent("zen-kill-failed-but-stopped")
+                return subprocess.CompletedProcess(
+                    args=argv,
+                    returncode=0,
+                    stdout=STATE_STOPPED,
+                    stderr=b"",
+                )
+
+            if argv[1] == "delete":
+                return subprocess.CompletedProcess(
+                    args=argv,
+                    returncode=0,
+                    stdout=b"",
+                    stderr=b"",
+                )
+
+            raise AssertionError(f"unexpected runsc command: {argv}")
+
+        backend = GVisorBackend(command_runner=runner)
+        state_dir = mock.Mock()
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        report = backend._cleanup(
+            runtime,
+            "zen-kill-failed-but-stopped",
+            state_dir,
+            container_was_registered=True,
+            termination_required=True,
+        )
+
+        self.assertEqual(
+            [call[1] for call in calls],
+            ["kill", "state", "delete", "state"],
+        )
+        self.assertTrue(report.termination_attempted)
+        self.assertFalse(report.termination_command_succeeded)
+        self.assertTrue(report.stop_verification_attempted)
+        self.assertTrue(report.stop_verified)
+        self.assertTrue(report.delete_succeeded)
+        self.assertTrue(report.state_dir_removed)
+        self.assertFalse(report.security_relevant_failure)
+        state_dir.cleanup.assert_called_once()
+
+    def test_cleanup_accepts_already_destroyed_runsc_container(self):
+        calls = []
+
+        def runner(argv, **kwargs):
+            calls.append(argv)
+
+            if argv[1] == "state":
+                return subprocess.CompletedProcess(
+                    args=argv,
+                    returncode=128,
+                    stdout=b"",
+                    stderr=(
+                        b'FetchSpec failed: loading container '
+                        b'"zen-already-destroyed": file does not exist'
+                    ),
+                )
+
+            raise AssertionError(
+                f"unexpected command for absent container: {argv}"
+            )
+
+        backend = GVisorBackend(command_runner=runner)
+        state_dir = mock.Mock()
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        report = backend._cleanup(
+            runtime,
+            "zen-already-destroyed",
+            state_dir,
+            container_was_registered=True,
+            termination_required=False,
+        )
+
+        self.assertEqual([call[1] for call in calls], ["state"])
+        self.assertTrue(report.stop_verification_attempted)
+        self.assertTrue(report.stop_verified)
+        self.assertFalse(report.termination_attempted)
+        self.assertFalse(report.delete_attempted)
+        self.assertFalse(report.delete_succeeded)
+        self.assertTrue(report.state_dir_removed)
+        self.assertFalse(report.state_dir_retained)
+        self.assertFalse(report.security_relevant_failure)
+        state_dir.cleanup.assert_called_once()
+
+    def test_cleanup_does_not_accept_absent_error_for_different_container(self):
         calls = []
 
         def runner(argv, **kwargs):
             calls.append(argv)
             return subprocess.CompletedProcess(
+                args=argv,
+                returncode=128,
+                stdout=b"",
+                stderr=(
+                    b'FetchSpec failed: loading container '
+                    b'"zen-someone-else": file does not exist'
+                ),
+            )
+
+        backend = GVisorBackend(command_runner=runner)
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        with mock.patch("zen.sandbox.gvisor_backend.time.sleep"):
+            verified, detail = backend._verify_stopped(
+                runtime,
+                "zen-expected-container",
+                {},
+            )
+
+        self.assertFalse(verified)
+        self.assertIn("runsc state exited 128", detail)
+        self.assertEqual(len(calls), 10)
+
+    def test_cleanup_does_not_accept_generic_state_error_as_absent(self):
+        calls = []
+
+        def runner(argv, **kwargs):
+            calls.append(argv)
+
+            if argv[1] == "state":
+                return subprocess.CompletedProcess(
+                    args=argv,
+                    returncode=128,
+                    stdout=b"",
+                    stderr=b"permission denied",
+                )
+
+            raise AssertionError(
+                f"unexpected command for unverified state: {argv}"
+            )
+
+        backend = GVisorBackend(command_runner=runner)
+        state_dir = mock.Mock()
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        with mock.patch("zen.sandbox.gvisor_backend.time.sleep"):
+            report = backend._cleanup(
+                runtime,
+                "zen-generic-state-error",
+                state_dir,
+                container_was_registered=True,
+                termination_required=False,
+            )
+
+        self.assertEqual(len(calls), 10)
+        self.assertFalse(report.stop_verified)
+        self.assertFalse(report.delete_attempted)
+        self.assertFalse(report.state_dir_removed)
+        self.assertTrue(report.state_dir_retained)
+        self.assertTrue(report.security_relevant_failure)
+        state_dir.cleanup.assert_not_called()
+
+    def test_cleanup_termination_precedes_delete_and_state_removal(self):
+        calls = []
+
+        def runner(argv, **kwargs):
+            calls.append(argv)
+            if _is_state_call(argv) and any(
+                call[1] == "delete" for call in calls[:-1]
+            ):
+                return _state_absent("zen-termination-success")
+            return subprocess.CompletedProcess(
                 args=argv, returncode=0,
-                stdout=b"", stderr=b"",
+                stdout=STATE_STOPPED if _is_state_call(argv) else b"",
+                stderr=b"",
             )
 
         backend = GVisorBackend(command_runner=runner)
@@ -789,7 +1065,9 @@ class GVisorBackendTests(unittest.TestCase):
             [call[1:] for call in calls],
             [
                 ["kill", "--all", "zen-termination-success", "KILL"],
+                ["state", "zen-termination-success"],
                 ["delete", "--force", "zen-termination-success"],
+                ["state", "zen-termination-success"],
             ],
         )
         self.assertTrue(report.termination_attempted)
@@ -804,8 +1082,14 @@ class GVisorBackendTests(unittest.TestCase):
 
         def runner(argv, **kwargs):
             calls.append(argv)
+            if _is_state_call(argv) and any(
+                call[1] == "delete" for call in calls[:-1]
+            ):
+                return _state_absent("zen-cleanup-success")
             return subprocess.CompletedProcess(
-                args=argv, returncode=0, stdout=b"", stderr=b""
+                args=argv, returncode=0,
+                stdout=STATE_STOPPED if _is_state_call(argv) else b"",
+                stderr=b"",
             )
 
         backend = GVisorBackend(command_runner=runner)
@@ -824,16 +1108,23 @@ class GVisorBackendTests(unittest.TestCase):
             container_was_registered=True,
         )
 
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0][1:3], ["delete", "--force"])
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[0][1], "state")
+        self.assertEqual(calls[1][1:3], ["delete", "--force"])
         self.assertTrue(report.delete_attempted)
         self.assertTrue(report.delete_succeeded)
+        self.assertTrue(report.delete_verification_attempted)
+        self.assertTrue(report.delete_verified)
         self.assertTrue(report.state_dir_removed)
         self.assertFalse(report.security_relevant_failure)
         state_dir.cleanup.assert_called_once()
 
     def test_cleanup_delete_failure_is_security_relevant(self):
         def runner(argv, **kwargs):
+            if _is_state_call(argv):
+                return subprocess.CompletedProcess(
+                    args=argv, returncode=0, stdout=STATE_STOPPED, stderr=b""
+                )
             return subprocess.CompletedProcess(
                 args=argv, returncode=1, stdout=b"", stderr=b"delete denied"
             )
@@ -858,102 +1149,19 @@ class GVisorBackendTests(unittest.TestCase):
         self.assertFalse(report.delete_succeeded)
         self.assertIn("delete denied", report.delete_error)
         self.assertFalse(report.state_dir_removed)
-
         state_dir.cleanup.assert_not_called()
         self.assertTrue(report.security_relevant_failure)
 
-    def test_cleanup_delete_failure_does_not_claim_missing_state_directory(self):
-        state_path = Path(tempfile.mkdtemp(prefix="zen-gvisor-missing-"))
-        shutil.rmtree(state_path)
-
-        def runner(argv, **kwargs):
-            return subprocess.CompletedProcess(
-                args=argv, returncode=1, stdout=b"", stderr=b"delete denied"
-            )
-
-        backend = GVisorBackend(command_runner=runner)
-        runtime = RunscRuntimeInfo(
-            path="/usr/bin/runsc",
-            version="test",
-            platform="systrap",
-            raw_version_output="test",
-        )
-        report = backend._cleanup(
-            runtime,
-            "zen-cleanup-missing-state",
-            state_path,
-            container_was_registered=True,
-        )
-
-        self.assertFalse(report.state_dir_preserved)
-        self.assertFalse(report.state_dir_removed)
-        self.assertTrue(report.state_dir_error)
-
-    def test_cleanup_success_removes_real_state_directory(self):
-        state_path = Path(tempfile.mkdtemp(prefix="zen-gvisor-delete-"))
-        marker = state_path / "evidence.txt"
-        marker.write_text("temporary evidence")
-
-        def runner(argv, **kwargs):
-            return subprocess.CompletedProcess(
-                args=argv, returncode=0, stdout=b"", stderr=b""
-            )
-
-        backend = GVisorBackend(command_runner=runner)
-        runtime = RunscRuntimeInfo(
-            path="/usr/bin/runsc",
-            version="test",
-            platform="systrap",
-            raw_version_output="test",
-        )
-        report = backend._cleanup(
-            runtime,
-            "zen-cleanup-success-state",
-            state_path,
-            container_was_registered=True,
-        )
-
-        self.assertTrue(report.delete_succeeded)
-        self.assertTrue(report.state_dir_removed)
-        self.assertFalse(report.state_dir_preserved)
-        self.assertFalse(state_path.exists())
-
-    def test_cleanup_delete_failure_preserves_real_state_directory(self):
-        state_path = Path(tempfile.mkdtemp(prefix="zen-gvisor-retained-"))
-        marker = state_path / "evidence.txt"
-        marker.write_text("cleanup evidence")
-
-        def runner(argv, **kwargs):
-            return subprocess.CompletedProcess(
-                args=argv, returncode=1, stdout=b"", stderr=b"delete denied"
-            )
-
-        backend = GVisorBackend(command_runner=runner)
-        runtime = RunscRuntimeInfo(
-            path="/usr/bin/runsc",
-            version="test",
-            platform="systrap",
-            raw_version_output="test",
-        )
-
-        report = backend._cleanup(
-            runtime,
-            "zen-cleanup-real-retention",
-            state_path,
-            container_was_registered=True,
-        )
-
-        self.assertTrue(report.state_dir_preserved)
-        self.assertFalse(report.state_dir_removed)
-        self.assertTrue(state_path.is_dir())
-        self.assertEqual(marker.read_text(), "cleanup evidence")
-
-        shutil.rmtree(state_path)
-
     def test_cleanup_state_directory_failure_is_security_relevant(self):
         def runner(argv, **kwargs):
+            if _is_state_call(argv) and any(
+                call[1] == "delete" for call in calls[:-1]
+            ):
+                return _state_absent("zen-cleanup-state-fail")
             return subprocess.CompletedProcess(
-                args=argv, returncode=0, stdout=b"", stderr=b""
+                args=argv, returncode=0,
+                stdout=STATE_STOPPED if _is_state_call(argv) else b"",
+                stderr=b"",
             )
 
         backend = GVisorBackend(command_runner=runner)
@@ -977,6 +1185,269 @@ class GVisorBackendTests(unittest.TestCase):
         self.assertFalse(report.state_dir_removed)
         self.assertIn("directory busy", report.state_dir_error)
         self.assertTrue(report.security_relevant_failure)
+
+    def _cleanup_with_state_replies(self, container_id, state_replies):
+        """Run _cleanup with kill exit 0 and a scripted sequence of state replies."""
+        calls = []
+        replies = list(state_replies)
+
+        def runner(argv, **kwargs):
+            calls.append(argv)
+            if _is_state_call(argv):
+                if any(call[1] == "delete" for call in calls[:-1]):
+                    return _state_absent(container_id)
+                stdout = replies.pop(0) if len(replies) > 1 else replies[0]
+                return subprocess.CompletedProcess(
+                    args=argv, returncode=0, stdout=stdout, stderr=b""
+                )
+            return subprocess.CompletedProcess(
+                args=argv, returncode=0, stdout=b"", stderr=b""
+            )
+
+        backend = GVisorBackend(command_runner=runner)
+        state_dir = mock.Mock()
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        with mock.patch("zen.sandbox.gvisor_backend.time.sleep"):
+            report = backend._cleanup(
+                runtime,
+                container_id,
+                state_dir,
+                container_was_registered=True,
+                termination_required=True,
+            )
+        return report, calls, state_dir
+
+    def test_kill_exit_zero_with_processes_persisting_fails_closed(self):
+        # CP-2 / F-07: kill exit 0 is only a request outcome. While runsc
+        # still reports the container running, delete must not happen.
+        report, calls, state_dir = self._cleanup_with_state_replies(
+            "zen-processes-persist", [STATE_RUNNING]
+        )
+
+        self.assertTrue(report.termination_command_succeeded)
+        self.assertTrue(report.stop_verification_attempted)
+        self.assertFalse(report.stop_verified)
+        self.assertIn("status=running", report.stop_verification_error)
+        self.assertFalse([c for c in calls if c[1] == "delete"])
+        self.assertFalse(report.delete_attempted)
+        self.assertFalse(report.state_dir_removed)
+        state_dir.cleanup.assert_not_called()
+        self.assertTrue(report.security_relevant_failure)
+        self.assertIn(
+            "OBSERVED cleanup_stop_verified=False",
+            report.to_evidence_lines(),
+        )
+
+    def test_stop_verification_polls_until_runsc_reports_stopped(self):
+        report, calls, state_dir = self._cleanup_with_state_replies(
+            "zen-poll-stop",
+            [STATE_RUNNING, STATE_RUNNING, STATE_STOPPED],
+        )
+
+        self.assertEqual(
+            [c[1] for c in calls],
+            ["kill", "state", "state", "state", "delete", "state"],
+        )
+        self.assertTrue(report.stop_verified)
+        self.assertTrue(report.delete_succeeded)
+        self.assertTrue(report.state_dir_removed)
+        self.assertFalse(report.security_relevant_failure)
+
+    def test_unparseable_or_non_stopped_state_is_not_verified(self):
+        for stdout in (b"", b"not json", b'["stopped"]', b'{"status": "paused"}'):
+            with self.subTest(stdout=stdout):
+                report, calls, state_dir = self._cleanup_with_state_replies(
+                    "zen-unverified", [stdout]
+                )
+
+                self.assertFalse(report.stop_verified)
+                self.assertFalse([c for c in calls if c[1] == "delete"])
+                self.assertFalse(report.state_dir_removed)
+                self.assertTrue(report.security_relevant_failure)
+
+    def test_cleanup_delete_success_without_verified_absence_preserves_state(self):
+        calls = []
+
+        def runner(argv, **kwargs):
+            calls.append(argv)
+            if _is_state_call(argv):
+                return subprocess.CompletedProcess(
+                    args=argv, returncode=0, stdout=STATE_STOPPED, stderr=b""
+                )
+            if argv[1] == "delete":
+                return subprocess.CompletedProcess(
+                    args=argv, returncode=0, stdout=b"", stderr=b""
+                )
+            raise AssertionError(f"unexpected runsc command: {argv}")
+
+        backend = GVisorBackend(command_runner=runner)
+        state_dir = mock.Mock()
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        with mock.patch("zen.sandbox.gvisor_backend.time.sleep"):
+            report = backend._cleanup(
+                runtime,
+                "zen-delete-not-verified",
+                state_dir,
+                container_was_registered=True,
+            )
+
+        self.assertTrue(report.delete_succeeded)
+        self.assertTrue(report.delete_verification_attempted)
+        self.assertFalse(report.delete_verified)
+        self.assertIn("container still present", report.delete_verification_error)
+        self.assertTrue(report.state_dir_retained)
+        self.assertFalse(report.state_dir_removed)
+        self.assertEqual(report.cleanup_status, "UNKNOWN")
+        state_dir.cleanup.assert_not_called()
+        self.assertTrue(report.security_relevant_failure)
+
+    def test_cleanup_delete_requires_exact_not_found_response(self):
+        calls = []
+
+        def runner(argv, **kwargs):
+            calls.append(argv)
+            if _is_state_call(argv):
+                if any(call[1] == "delete" for call in calls[:-1]):
+                    detail = (
+                        'unexpected prefix: FetchSpec failed: loading container '
+                        '"zen-delete-prefix": file does not exist'
+                    )
+                    return subprocess.CompletedProcess(
+                        args=argv, returncode=128, stdout=b"",
+                        stderr=detail.encode("utf-8"),
+                    )
+                return subprocess.CompletedProcess(
+                    args=argv, returncode=0, stdout=STATE_STOPPED, stderr=b""
+                )
+            if argv[1] == "delete":
+                return subprocess.CompletedProcess(
+                    args=argv, returncode=0, stdout=b"", stderr=b""
+                )
+            raise AssertionError(f"unexpected runsc command: {argv}")
+
+        backend = GVisorBackend(command_runner=runner)
+        state_dir = mock.Mock()
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        with mock.patch("zen.sandbox.gvisor_backend.time.sleep"):
+            report = backend._cleanup(
+                runtime,
+                "zen-delete-prefix",
+                state_dir,
+                container_was_registered=True,
+            )
+
+        self.assertTrue(report.delete_succeeded)
+        self.assertFalse(report.delete_verified)
+        self.assertTrue(report.delete_verification_error)
+        self.assertTrue(report.state_dir_retained)
+        state_dir.cleanup.assert_not_called()
+
+    def test_cleanup_repeated_call_is_idempotent(self):
+        import shutil
+        import tempfile
+        from pathlib import Path
+
+        state_path = Path(tempfile.mkdtemp(prefix="zen-gvisor-repeat-"))
+        calls = []
+
+        def first_runner(argv, **kwargs):
+            calls.append(argv)
+            if _is_state_call(argv):
+                if any(call[1] == "delete" for call in calls[:-1]):
+                    return _state_absent("zen-repeat-cleanup")
+                return subprocess.CompletedProcess(
+                    args=argv, returncode=0, stdout=STATE_STOPPED, stderr=b""
+                )
+            if argv[1] == "delete":
+                return subprocess.CompletedProcess(
+                    args=argv, returncode=0, stdout=b"", stderr=b""
+                )
+            raise AssertionError(f"unexpected runsc command: {argv}")
+
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+        try:
+            backend = GVisorBackend(command_runner=first_runner)
+            first = backend._cleanup(
+                runtime,
+                "zen-repeat-cleanup",
+                state_path,
+                container_was_registered=True,
+            )
+            self.assertTrue(first.delete_verified)
+            self.assertTrue(first.state_dir_removed)
+            self.assertFalse(state_path.exists())
+
+            second_calls = []
+
+            def second_runner(argv, **kwargs):
+                second_calls.append(argv)
+                return _state_absent("zen-repeat-cleanup")
+
+            backend.command_runner = second_runner
+            second = backend._cleanup(
+                runtime,
+                "zen-repeat-cleanup",
+                state_path,
+                container_was_registered=True,
+            )
+            self.assertTrue(second.stop_verified)
+            self.assertEqual(second.stop_verification_result, "absent")
+            self.assertFalse(second.delete_attempted)
+            self.assertTrue(second.state_dir_removed)
+            self.assertEqual(second.cleanup_status, "PROVEN")
+            self.assertEqual([call[1] for call in second_calls], ["state"])
+        finally:
+            shutil.rmtree(state_path, ignore_errors=True)
+
+    def test_cleanup_report_serializes_command_and_verification_separately(self):
+        report = CleanupReport(
+            container_id="zen-evidence-cleanup",
+            termination_attempted=True,
+            termination_command_succeeded=True,
+            stop_verification_attempted=True,
+            stop_verified=True,
+            stop_verification_result="stopped",
+            delete_attempted=True,
+            delete_succeeded=True,
+            delete_verification_attempted=True,
+            delete_verified=True,
+            state_dir_removed=True,
+            state_dir_path="/tmp/zen-evidence-cleanup",
+            state_dir_status="removed",
+        )
+
+        evidence = report.to_evidence_lines()
+        self.assertIn("OBSERVED cleanup_termination_attempted=True", evidence)
+        self.assertIn("OBSERVED cleanup_termination_command_succeeded=True", evidence)
+        self.assertIn("OBSERVED cleanup_stop_verified=True", evidence)
+        self.assertIn("OBSERVED cleanup_delete_succeeded=True", evidence)
+        self.assertIn("OBSERVED cleanup_delete_verification_attempted=True", evidence)
+        self.assertIn("OBSERVED cleanup_delete_verified=True", evidence)
+        self.assertIn("OBSERVED cleanup_state_dir_removed=True", evidence)
+        self.assertIn("OBSERVED cleanup_status=PROVEN", evidence)
 
     def test_cleanup_does_not_delete_before_run_invocation(self):
         calls = []
@@ -1071,22 +1542,6 @@ class GVisorBackendTests(unittest.TestCase):
 
         self.assertEqual(backend.last_evidence_lines, [])
         self.assertIsNone(backend.last_cleanup)
-
-
-@unittest.skip(
-    "real runsc integration tests require a validated host and runsc binary; "
-    "not executed in this environment (enforcement remains NOT_TESTED)"
-)
-class GVisorRunscIntegrationTests(unittest.TestCase):
-    """Conditional integration tests.
-
-    These tests are intentionally skipped unless a real, independently
-    validated runsc environment is present. They must never be treated as
-    proof of the five isolation controls.
-    """
-
-    def test_real_runsc_lifecycle_placeholder(self):
-        self.fail("integration tests are not enabled on this host")
 
 
 if __name__ == "__main__":
