@@ -16,9 +16,7 @@ Use each document's own status, baseline, scope, and evidence before treating it
 ## 1. Product and strategy
 
 - [ZEN Programming Language — current repository identity](../README.md)
-- [ZEAI architecture — engineering intelligence and orchestration direction](engineering/ZEAI-01_ARCHITECTURE.md)
 - [ZEN AI Execution Platform document set](platform/README.md)
-- [Platform architecture (draft)](platform/ARCHITECTURE.md)
 
 The platform direction extends the product strategy; it does not silently replace the existing ZEN language/package identity. The platform documents are drafts and must be read with their stated baselines and limitations.
 
@@ -88,7 +86,6 @@ Root governance is authoritative within its Owner-approved scope. The documents 
 - [PR lifecycle and self-review](engineering/governance/PR_LIFECYCLE_AND_SELF_REVIEW.md)
 - [Workspace and change hygiene](engineering/governance/WORKSPACE_AND_CHANGE_HYGIENE.md)
 - [ZEN sandbox threat model](engineering/contracts/ZEN_SANDBOX_THREAT_MODEL.md)
-- [gVisor five-control enforcement matrix](engineering/audits/GVISOR_FIVE_CONTROL_ENFORCEMENT_MATRIX.md)
 - [gVisor host compatibility and backend design](engineering/audits/GVISOR_HOST_COMPATIBILITY_AND_BACKEND_DESIGN.md)
 
 ## 6. Evidence and observability
