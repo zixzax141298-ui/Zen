@@ -284,6 +284,50 @@ class ProcessTests(FixtureCase):
         self.assertIn(obs.RUNSC_TERMINATION, summary.classification)
         self.assertIn(obs.UNKNOWN_CAUSE, summary.classification)
 
+    def test_workload_gone_before_first_observation_is_not_run(self):
+        self.write_cgroup(populated=0)
+        observer = self.observer()
+        observer.track("workload", 99)
+        observer.sample()
+
+        summary = observer.finish()
+
+        self.assertNotIn("workload", summary.terminated_roles)
+        self.assertNotIn(obs.WORKLOAD_EXIT, summary.classification)
+        self.assertIsNone(summary.oom_kill_observed)
+        self.assertEqual(summary.failure_domain, "unknown")
+
+    def test_workload_zombie_before_first_observation_is_not_run(self):
+        self.write_cgroup(populated=0)
+        self.add_process(99, state="Z")
+        observer = self.observer()
+        observer.track("workload", 99)
+        observer.sample()
+
+        summary = observer.finish()
+
+        self.assertNotIn("workload", summary.terminated_roles)
+        self.assertNotIn(obs.WORKLOAD_EXIT, summary.classification)
+        self.assertIsNone(summary.oom_kill_observed)
+
+    def test_observed_workload_then_termination_is_workload_exit(self):
+        self.write_cgroup(populated=0)
+        self.add_process(99)
+        observer = self.observer()
+        observer.track("workload", 99)
+        observer.sample()
+
+        shutil.rmtree(self.proc / "99")
+        observer.sample()
+        # The termination is recorded during process observation at the end
+        # of the sample. A following sample establishes stopped-after-run.
+        observer.sample()
+        summary = observer.finish()
+
+        self.assertIn("workload", summary.terminated_roles)
+        self.assertIn(obs.WORKLOAD_EXIT, summary.classification)
+        self.assertIs(summary.oom_kill_observed, False)
+
     def test_workload_exit_is_workload_domain(self):
         observer = self.observer()
         observer.sample()
@@ -351,15 +395,25 @@ class AbsenceOfOomTests(FixtureCase):
         observer.record_exit("runsc", 137)
         self.assertIsNone(observer.finish().oom_kill_observed)
 
-    def test_short_run_with_a_recorded_exit_and_zero_counters(self):
+    def test_runsc_clean_exit_without_workload_is_unknown(self):
         self.write_cgroup(populated=0)
         observer = self.observer()
         observer.sample()
         observer.record_exit("runsc", 0)
         observer.sample()
         summary = observer.finish()
-        self.assertIs(summary.oom_kill_observed, False)
-        self.assertEqual(summary.failure_domain, "none")
+        self.assertIsNone(summary.oom_kill_observed)
+        self.assertEqual(summary.failure_domain, "unknown")
+
+    def test_runsc_startup_failure_without_workload_is_unknown(self):
+        self.write_cgroup(populated=0)
+        observer = self.observer()
+        observer.sample()
+        observer.record_exit("runsc", 1)
+        observer.sample()
+        summary = observer.finish()
+        self.assertIsNone(summary.oom_kill_observed)
+        self.assertEqual(summary.failure_domain, "unknown")
 
     def test_unreadable_counters_do_not_give_failure_domain_none(self):
         observer = self.observer()

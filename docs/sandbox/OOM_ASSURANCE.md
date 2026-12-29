@@ -72,7 +72,7 @@ output are collected.
 |---|---|
 | `OOM_EVENT_OBSERVED` | `oom` counter rose |
 | `OOM_KILL_OBSERVED` | `oom_kill` counter rose |
-| `WORKLOAD_EXIT` | workload exit status recorded, or its process ended |
+| `WORKLOAD_EXIT` | workload exit status explicitly recorded, or a tracked workload process was observed alive and later ended |
 | `SENTRY_TERMINATION`, `RUNSC_TERMINATION`, `SUPERVISOR_TERMINATION` | process gone, or nonzero exit status |
 | `OBSERVER_FAILURE` | observer error or timeout |
 | `EVIDENCE_INCOMPLETE` | any missing mandatory fact |
@@ -82,8 +82,9 @@ Exit code 137 alone is never classified as OOM. A termination label is an
 observation, not a cause. "No OOM kill" is reported only when all of these hold;
 otherwise it is unknown:
 
-- the workload is known to have run (the cgroup was seen populated, or a
-  workload or `runsc` exit was recorded);
+- the workload is known to have run (the cgroup was seen populated, a
+  workload exit was explicitly recorded, or its tracked process was
+  observed alive and later terminated);
 - a later sample saw the cgroup unpopulated or removed, so record exit statuses
   **before** the last sample;
 - a counter was readable in that sample and is either still zero or had its

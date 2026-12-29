@@ -360,7 +360,7 @@ class OOMObserver:
         return (
             self._seen_populated
             or "workload" in summary.terminated_roles
-            or any(role in summary.exit_codes for role in ("workload", "runsc"))
+            or "workload" in summary.exit_codes
         )
 
     def track(self, role: str, pid: int) -> None:
@@ -399,7 +399,16 @@ class OOMObserver:
             elif state in ("gone", "zombie", "reused"):
                 times.setdefault("termination_seen", self._now())
             if state in ("gone", "zombie", "reused"):
-                if role not in self._summary.terminated_roles:
+                # A workload PID first observed after termination does not prove
+                # that the workload ran. Require a prior live observation;
+                # record_exit("workload", ...) is the explicit alternative.
+                workload_termination_observed = (
+                    role != "workload" or "first_seen" in times
+                )
+                if (
+                    workload_termination_observed
+                    and role not in self._summary.terminated_roles
+                ):
                     self._summary.terminated_roles.append(role)
             elif role == "supervisor" and info.cgroup and workload:
                 inside = info.cgroup == workload or info.cgroup.startswith(
