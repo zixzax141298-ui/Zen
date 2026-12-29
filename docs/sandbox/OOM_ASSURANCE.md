@@ -78,9 +78,18 @@ output are collected.
 | `EVIDENCE_INCOMPLETE` | any missing mandatory fact |
 | `UNKNOWN_CAUSE` | abnormal termination without an observed OOM kill |
 
-Exit code 137 alone is never classified as OOM. "No OOM kill" is reported only
-if a counter was still readable after the workload was seen to stop; otherwise
-it is unknown. A termination label is an observation, not a cause.
+Exit code 137 alone is never classified as OOM. A termination label is an
+observation, not a cause. "No OOM kill" is reported only when all of these hold;
+otherwise it is unknown:
+
+- the workload is known to have run (the cgroup was seen populated, or a
+  workload or `runsc` exit was recorded);
+- a later sample saw the cgroup unpopulated or removed, so record exit statuses
+  **before** the last sample;
+- a counter was readable in that sample and is either still zero or had its
+  baseline taken before the workload was seen.
+
+`failure_domain` is `none` only when "no OOM kill" was established.
 
 `assess()` returns `PASS` only when all criteria pass: effective memory limit,
 counters before and after, a counter change, victim identified from kernel

@@ -124,11 +124,12 @@ class SamplingTests(FixtureCase):
         self.assertIn(obs.OOM_KILL_OBSERVED, summary.classification)
 
     def test_missing_optional_files_stay_complete_and_are_not_zero(self):
-        self.write_cgroup(populated=0)
-        for name in obs.OPTIONAL_FILES:
-            (self.cgroup / name).unlink(missing_ok=True)
         observer = self.observer()
-        record = observer.sample()
+        for populated in (1, 0):
+            self.write_cgroup(populated=populated)
+            for name in obs.OPTIONAL_FILES:
+                (self.cgroup / name).unlink(missing_ok=True)
+            record = observer.sample()
         self.assertIsNone(record["metrics"]["memory.swap.current"])
         self.assertEqual(record["file_status"]["memory.swap.current"], "missing")
         self.assertTrue(observer.finish().complete)
@@ -255,6 +256,7 @@ class ProcessTests(FixtureCase):
         observer.sample()
         shutil.rmtree(self.proc / "10")
         observer.record_exit("runsc", 0)
+        self.write_cgroup(populated=0)
         observer.sample()
         summary = observer.finish()
         self.assertEqual(summary.failure_domain, "none")
@@ -312,6 +314,62 @@ class ProcessTests(FixtureCase):
                 observer.track("supervisor", 10)
                 observer.sample()
                 self.assertIs(observer.finish().supervisor_outside_workload, outside)
+
+
+class AbsenceOfOomTests(FixtureCase):
+    """"No OOM" is a claim; each test removes one fact it depends on."""
+
+    def test_workload_that_never_ran_is_unknown(self):
+        self.write_cgroup(populated=0)
+        summary = self.observer().run(lambda: True)
+        self.assertIsNone(summary.oom_kill_observed)
+        self.assertIsNone(summary.oom_event_observed)
+        self.assertFalse(summary.populated_zero_observed)
+        self.assertFalse(summary.complete)
+
+    def test_baseline_taken_after_an_oom_is_unknown(self):
+        self.write_cgroup(oom=1, kill=1)
+        observer = self.observer()
+        observer.sample()
+        self.write_cgroup(oom=1, kill=1, populated=0)
+        observer.sample()
+        self.assertIsNone(observer.finish().oom_kill_observed)
+
+    def test_old_counts_with_a_baseline_before_the_run_are_not_new_kills(self):
+        self.write_cgroup(oom=2, kill=2, populated=0)
+        observer = self.observer()
+        observer.sample()
+        for populated in (1, 0):
+            self.write_cgroup(oom=2, kill=2, populated=populated)
+            observer.sample()
+        self.assertIs(observer.finish().oom_kill_observed, False)
+
+    def test_exit_recorded_after_the_last_sample_is_unknown(self):
+        self.write_cgroup(populated=0)
+        observer = self.observer()
+        observer.sample()
+        observer.record_exit("runsc", 137)
+        self.assertIsNone(observer.finish().oom_kill_observed)
+
+    def test_short_run_with_a_recorded_exit_and_zero_counters(self):
+        self.write_cgroup(populated=0)
+        observer = self.observer()
+        observer.sample()
+        observer.record_exit("runsc", 0)
+        observer.sample()
+        summary = observer.finish()
+        self.assertIs(summary.oom_kill_observed, False)
+        self.assertEqual(summary.failure_domain, "none")
+
+    def test_unreadable_counters_do_not_give_failure_domain_none(self):
+        observer = self.observer()
+        (self.cgroup / "memory.events").unlink()
+        observer.sample()
+        observer.record_exit("runsc", 0)
+        observer.sample()
+        summary = observer.finish()
+        self.assertIsNone(summary.oom_kill_observed)
+        self.assertEqual(summary.failure_domain, "unknown")
 
 
 class RunLoopTests(FixtureCase):
@@ -449,6 +507,16 @@ class AssessmentTests(FixtureCase):
         )
         self.assertEqual(overall, "FAIL")
         self.assertEqual(criteria["cleanup_cp2"], "FAIL")
+
+    def test_known_failure_is_not_hidden_by_a_missing_fact(self):
+        overall, criteria = self.evaluate(
+            self.summary(),
+            cleanup=obs.CleanupFacts(stop_verified=False),
+            checksum_valid=False,
+        )
+        self.assertEqual(overall, "FAIL")
+        self.assertEqual(criteria["cleanup_cp2"], "FAIL")
+        self.assertEqual(criteria["evidence_complete_and_checksummed"], "FAIL")
 
     def test_successful_reading_alone_is_not_pass(self):
         observer = self.observer()

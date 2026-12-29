@@ -266,10 +266,12 @@ class _Counter:
     baseline: int | None = None
     highest: int | None = None
     regressed: bool = False
+    baseline_before_run: bool = False
 
-    def update(self, value: int) -> None:
+    def update(self, value: int, *, before_run: bool) -> None:
         if self.baseline is None:
             self.baseline = self.highest = value
+            self.baseline_before_run = before_run
         elif self.highest is not None and value < self.highest:
             self.regressed = True
         else:
@@ -349,6 +351,17 @@ class OOMObserver:
         self._cgroup_seen = False
         self._last_events_fresh = False
         self._parent_events_fresh = False
+        # Absence of OOM needs a workload that ran and was then seen stopped.
+        self._seen_populated = False
+        self._stopped_after_run = False
+
+    def _workload_ran(self) -> bool:
+        summary = self._summary
+        return (
+            self._seen_populated
+            or "workload" in summary.terminated_roles
+            or any(role in summary.exit_codes for role in ("workload", "runsc"))
+        )
 
     def track(self, role: str, pid: int) -> None:
         if role not in ROLES or type(pid) is not int or pid <= 0:
@@ -403,9 +416,12 @@ class OOMObserver:
             }
         return observed
 
-    def _count(self, source: str, events: Mapping[str, int]) -> None:
+    def _count(
+        self, source: str, events: Mapping[str, int], *, before_run: bool
+    ) -> None:
         for name in ("oom", "oom_kill"):
-            self._counters.setdefault((source, name), _Counter()).update(events[name])
+            counter = self._counters.setdefault((source, name), _Counter())
+            counter.update(events[name], before_run=before_run)
 
     def sample(self) -> dict[str, object]:
         """Take one sample. Errors are recorded, never raised."""
@@ -421,10 +437,17 @@ class OOMObserver:
             gone = not self.config.cgroup_path.is_dir()
             record.update(metrics=values, file_status=statuses)
 
+            cgroup_events = values["cgroup.events"]
+            populated = None if cgroup_events is None else cgroup_events["populated"]
+            if populated == 1:
+                self._seen_populated = True
+            ran = self._workload_ran()
+            before_run = populated == 0 and not ran
+
             events = values["memory.events"]
             self._last_events_fresh = events is not None
             if events is not None:
-                self._count("workload", events)
+                self._count("workload", events, before_run=before_run)
             if self.config.parent_cgroup is not None:
                 text, status = _read_text(self.config.parent_cgroup / "memory.events")
                 parent = None
@@ -437,7 +460,7 @@ class OOMObserver:
                 # Keep the earlier baseline when one read fails.
                 self._parent_events_fresh = parent is not None
                 if parent is not None:
-                    self._count("parent", parent)
+                    self._count("parent", parent, before_run=before_run)
 
             if gone:
                 if self._cgroup_seen:
@@ -458,9 +481,12 @@ class OOMObserver:
                     summary.memory_peak_observed = max(
                         value, summary.memory_peak_observed or 0
                     )
-            cgroup_events = values["cgroup.events"]
-            if cgroup_events is not None:
-                summary.populated_zero_observed = cgroup_events["populated"] == 0
+            if populated is not None:
+                summary.populated_zero_observed = ran and populated == 0
+            # A removed cgroup cannot still be populated.
+            self._stopped_after_run = ran and (
+                populated == 0 or (gone and self._cgroup_seen)
+            )
 
             record["processes"] = self._observe_processes()
             record["host"] = read_host(self.config.proc_root)
@@ -470,6 +496,7 @@ class OOMObserver:
             del summary.observer_errors[:-8]
             self._last_events_fresh = False
             self._parent_events_fresh = False
+            self._stopped_after_run = False
             record["observer_status"] = f"error:{type(exc).__name__}"
 
         summary.samples += 1
@@ -501,9 +528,9 @@ class OOMObserver:
         """Return (delta, conclusive_for_absence) for a counter.
 
         A positive delta from either source proves the event. Absence needs a
-        counter that was still readable after the workload was seen to stop.
-        A removed cgroup cannot have been populated, so a fresh parent counter
-        is enough then.
+        workload that ran and was then seen stopped, a counter still readable
+        at that point, and a counter that covers the whole run: either it is
+        still zero, or its baseline was taken before the workload was seen.
         """
         workload = self._counters.get(("workload", name))
         parent = self._counters.get(("parent", name))
@@ -512,20 +539,19 @@ class OOMObserver:
             for counter in (workload, parent)
             if counter is not None and counter.delta is not None
         ]
-        summary = self._summary
-        from_parent = (
-            parent is not None
-            and parent.delta is not None
-            and self._parent_events_fresh
-            and (summary.cgroup_disappeared or summary.populated_zero_observed)
+
+        def proves_absence(counter: _Counter | None, fresh: bool) -> bool:
+            if counter is None or counter.delta is None or not fresh:
+                return False
+            return counter.highest == 0 or (
+                counter.baseline_before_run and self._seen_populated
+            )
+
+        conclusive = self._stopped_after_run and (
+            proves_absence(workload, self._last_events_fresh)
+            or proves_absence(parent, self._parent_events_fresh)
         )
-        from_workload = (
-            workload is not None
-            and workload.delta is not None
-            and self._last_events_fresh
-            and summary.populated_zero_observed
-        )
-        return (max(deltas) if deltas else None), from_parent or from_workload
+        return (max(deltas) if deltas else None), conclusive
 
     def _classify(self) -> None:
         summary = self._summary
@@ -600,7 +626,7 @@ class OOMObserver:
             summary.failure_domain = "runtime"
         elif summary.exit_codes.get("workload", 0) != 0:
             summary.failure_domain = "workload"
-        elif clean_runtime_exit and not summary.oom_kill_observed:
+        elif clean_runtime_exit and summary.oom_kill_observed is False:
             summary.failure_domain = "none"
         else:
             summary.failure_domain = "unknown"
@@ -740,6 +766,11 @@ def assess(
         outside = summary.supervisor_outside_workload
         supervisor_alive = None if outside is None else outside
 
+    cleanup_facts = (
+        cleanup.stop_verified,
+        cleanup.container_absent_verified,
+        cleanup.state_dir_removed,
+    )
     criteria = {
         "memory_limit_effective": judge(limit),
         "oom_counters_available": judge(
@@ -753,20 +784,19 @@ def assess(
             if "workload" in summary.exit_codes or "runsc" in summary.exit_codes
             else None
         ),
+        # One known failure is a FAIL even when other facts are missing.
         "cleanup_cp2": judge(
-            None
-            if cleanup.stop_verified is None
-            or cleanup.container_absent_verified is None
-            or cleanup.state_dir_removed is None
-            else cleanup.stop_verified
-            and cleanup.container_absent_verified
-            and cleanup.state_dir_removed
+            False if False in cleanup_facts
+            else None if None in cleanup_facts
+            else True
         ),
         "cgroup_unpopulated": judge(True if summary.populated_zero_observed else None),
         "container_absent": judge(cleanup.container_absent_verified),
         "host_healthy": judge(host_healthy),
         "evidence_complete_and_checksummed": judge(
-            None if checksum_valid is None or not summary.complete else checksum_valid
+            False if checksum_valid is False
+            else None if checksum_valid is None or not summary.complete
+            else True
         ),
     }
     if "FAIL" in criteria.values():
