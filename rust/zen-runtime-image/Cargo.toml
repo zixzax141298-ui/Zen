@@ -1,0 +1,21 @@
+[package]
+name = "zen-runtime-image"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+description = "Fail-closed trusted ZEN runtime image verifier and publisher"
+
+[dependencies]
+libc = "=0.2.192"
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.151"
+sha2 = "=0.10.9"
+
+[lib]
+name = "zen_runtime_image"
+path = "src/lib.rs"
+
+[[bin]]
+name = "zen-runtime-image"
+path = "src/main.rs"
