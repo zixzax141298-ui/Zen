@@ -33,7 +33,10 @@ the usable guest memory is lower than the configured limit. How much lower is
 **Blocker:** ZEN cannot currently claim that the supervisor is outside the
 workload cgroup, or that it survives a workload OOM. That needs an
 Owner-approved change to the OCI configuration and lifecycle. This observer
-does not make that change and is not wired into the backend.
+does not make that change and is not wired into the backend. PR #118 proposes a
+named workload cgroup with swap disabled and a task limit. Even with it, the
+cgroup is created per run, while this harness expects one prepared in advance;
+connecting the two is not implemented.
 
 ## 3. Observer
 
@@ -105,7 +108,7 @@ Prerequisites, all approved by the Owner:
 
 1. A disposable or explicitly approved host with cgroup v2, never production.
 2. A dedicated parent and child cgroup, prepared by the operator, with
-   `memory.max` at most 256 MiB, `memory.swap.max` 0 and `pids.max` at most 128.
+   `memory.max` at most 256 MiB, `memory.swap.max` 0 and `pids.max` at most 256.
 3. At least the memory limit plus 512 MiB of available host memory.
 4. A workload with no network access and its own wall-clock timeout, started
    inside the child cgroup. How `runsc` is placed there is **not yet
