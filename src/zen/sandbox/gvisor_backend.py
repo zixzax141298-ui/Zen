@@ -858,9 +858,13 @@ class GVisorBackend:
             # A kill command's exit code is not proof of termination.
             # Verify independently, even when kill returned an error.
             report.stop_verification_attempted = True
-            verified, stop_detail = self._verify_stopped(
-                runtime, container_id, env
-            )
+            try:
+                verified, stop_detail = self._verify_stopped(
+                    runtime, container_id, env
+                )
+            except Exception as exc:
+                verified = False
+                stop_detail = f"state query error:{type(exc).__name__}"
             report.stop_verified = verified
             report.stop_verification_result = stop_detail
 
@@ -1288,6 +1292,11 @@ class GVisorBackend:
                     failures.append(
                         "container deletion failed: "
                         + (cleanup.delete_error or "unknown error")
+                    )
+                elif cleanup.delete_attempted and not cleanup.delete_verified:
+                    failures.append(
+                        "container deletion not verified: "
+                        + (cleanup.delete_verification_error or "unknown error")
                     )
 
                 if cleanup.state_dir_error:

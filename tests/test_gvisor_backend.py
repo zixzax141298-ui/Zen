@@ -9,6 +9,7 @@ test_gvisor_real_runsc.py.
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import time
 import subprocess
@@ -1451,6 +1452,76 @@ class GVisorBackendTests(unittest.TestCase):
         self.assertIn("OBSERVED cleanup_delete_verified=True", evidence)
         self.assertIn("OBSERVED cleanup_state_dir_removed=True", evidence)
         self.assertIn("OBSERVED cleanup_status=PROVEN", evidence)
+
+    def test_execute_reports_unverified_delete_in_failure_reason(self):
+        def runner(argv, **kwargs):
+            if _is_state_call(argv):
+                return subprocess.CompletedProcess(
+                    args=argv, returncode=0, stdout=STATE_STOPPED, stderr=b""
+                )
+            return subprocess.CompletedProcess(
+                args=argv, returncode=0, stdout=b"", stderr=b""
+            )
+
+        backend = _LifecycleTestBackend(command_runner=runner)
+        backend._cached_runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+        request = SandboxRequest(
+            argv=("echo", "cleanup-test"),
+            cwd=self.root,
+            environment={},
+            stdin=b"",
+        )
+        output = SandboxOutputCollector(self.policy.max_output_bytes)
+
+        with mock.patch(
+            "zen.sandbox.gvisor_backend._prepare_minimal_rootfs",
+            return_value=[],
+        ), mock.patch(
+            "zen.sandbox.gvisor_backend.build_oci_config",
+            return_value={},
+        ), mock.patch(
+            "zen.sandbox.gvisor_backend.write_oci_bundle",
+        ), mock.patch("zen.sandbox.gvisor_backend.time.sleep"):
+            with self.assertRaises(SandboxExecutionError) as caught:
+                backend.execute(request, self.policy, output)
+
+        self.addCleanup(
+            shutil.rmtree, backend.last_cleanup.state_dir_path, True
+        )
+        self.assertIn("container deletion not verified", str(caught.exception))
+        self.assertIn("container still present", str(caught.exception))
+
+    def test_cleanup_stop_verification_exception_preserves_state(self):
+        backend = GVisorBackend(command_runner=mock.Mock())
+        backend._verify_stopped = mock.Mock(side_effect=RecursionError())
+        state_dir = mock.Mock()
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        report = backend._cleanup(
+            runtime,
+            "zen-verify-raises",
+            state_dir,
+            container_was_registered=True,
+        )
+
+        self.assertFalse(report.stop_verified)
+        self.assertEqual(
+            report.stop_verification_error, "state query error:RecursionError"
+        )
+        self.assertFalse(report.delete_attempted)
+        self.assertTrue(report.state_dir_retained)
+        self.assertEqual(report.cleanup_status, "UNKNOWN")
+        state_dir.cleanup.assert_not_called()
 
     def test_cleanup_does_not_delete_before_run_invocation(self):
         calls = []
