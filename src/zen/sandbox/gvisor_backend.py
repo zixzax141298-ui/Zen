@@ -114,12 +114,11 @@ class CleanupReport:
             f"OBSERVED cleanup_termination_attempted={self.termination_attempted}",
             f"OBSERVED cleanup_termination_command_succeeded={self.termination_command_succeeded}",
         ]
-        if self.stop_verification_attempted:
-            lines.append("OBSERVED cleanup_stop_verification_attempted=True")
-            lines.append(f"OBSERVED cleanup_stop_verified={self.stop_verified}")
-            lines.append(
-                f"OBSERVED cleanup_stop_verification_result={self.stop_verification_result}"
-            )
+        lines.extend([
+            f"OBSERVED cleanup_stop_verification_attempted={self.stop_verification_attempted}",
+            f"OBSERVED cleanup_stop_verified={self.stop_verified}",
+            f"OBSERVED cleanup_stop_verification_result={self.stop_verification_result}",
+        ])
         if self.stop_verification_error:
             lines.append(
                 f"OBSERVED cleanup_stop_verification_error={self.stop_verification_error[:256]}"
@@ -153,6 +152,8 @@ class CleanupReport:
         lines.append(f"OBSERVED cleanup_state_dir_removed={self.state_dir_removed}")
         if self.state_dir_error:
             lines.append(f"OBSERVED cleanup_state_dir_error={self.state_dir_error[:256]}")
+        if self.cleanup_error:
+            lines.append(f"OBSERVED cleanup_error={self.cleanup_error[:1024]}")
         lines.append(f"OBSERVED cleanup_status={self.cleanup_status}")
         return lines
 
@@ -177,6 +178,18 @@ class CleanupReport:
             or state_cleanup_failed
             or stop_unverified
         )
+
+    @property
+    def cleanup_error(self) -> str:
+        """Return a bounded aggregate of recorded cleanup errors."""
+        errors = [
+            self.termination_error,
+            self.stop_verification_error,
+            self.delete_error,
+            self.delete_verification_error,
+            self.state_dir_error,
+        ]
+        return " | ".join(error for error in errors if error)[:1024]
 
     @property
     def cleanup_status(self) -> str:
@@ -901,7 +914,7 @@ class GVisorBackend:
 
         # A state directory is removable only when:
         # - no container was registered; or
-        # - the container is verified stopped and successfully deleted; or
+        # - the container is verified stopped and then independently verified absent; or
         # - runsc explicitly reports that its state no longer exists.
         state_cleanup_safe = (
             not container_was_registered
