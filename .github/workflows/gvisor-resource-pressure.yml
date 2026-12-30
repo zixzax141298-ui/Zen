@@ -1,0 +1,105 @@
+name: ZEN gVisor Resource Pressure
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_bounded_pressure_tests:
+        description: "Run bounded 256 MiB memory OOM and 256-task PID pressure probes on an ephemeral GitHub runner"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gvisor-resource-pressure-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  resource-pressure:
+    name: Bounded real-runsc resource pressure
+    if: inputs.confirm_bounded_pressure_tests == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout selected commit
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Record host and commit
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          {
+            echo "===== UTC ====="
+            date -u
+            echo "===== COMMIT ====="
+            git rev-parse HEAD
+            echo "===== HOST ====="
+            uname -a
+            cat /etc/os-release
+            echo "===== MEMORY ====="
+            cat /proc/meminfo
+            echo "===== CGROUP ====="
+            stat -fc %T /sys/fs/cgroup
+            cat /sys/fs/cgroup/cgroup.controllers
+          } | tee artifacts/host.txt
+
+      - name: Install official gVisor runsc
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ca-certificates curl gnupg gcc
+          sudo install -d -m 0755 /usr/share/keyrings
+          curl -fsSL https://gvisor.dev/archive.key \
+            | sudo gpg --dearmor --yes \
+              -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" \
+            | sudo tee /etc/apt/sources.list.d/gvisor.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install -y runsc
+          runsc --version | tee -a artifacts/host.txt
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install ZEN and test dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install -e .
+          python -m pip install -r toolchain/python-test.txt
+
+      - name: Verify resource-pressure test syntax and collection
+        run: |
+          set -euo pipefail
+          python -m py_compile tests/test_gvisor_resource_pressure.py
+          python -m pytest --collect-only -q tests/test_gvisor_resource_pressure.py
+
+      - name: Run bounded resource-pressure probes
+        run: |
+          set -euo pipefail
+          timeout 180s sudo env \
+            ZEN_REAL_RUNSC_RESOURCE_PRESSURE=1 \
+            PYTHONPATH=src \
+            "$(command -v python)" -m pytest -v -s \
+            tests/test_gvisor_resource_pressure.py \
+            2>&1 | tee artifacts/resource-pressure.txt
+
+          if grep -qE "SKIPPED|[0-9]+ skipped" artifacts/resource-pressure.txt; then
+            echo "FAIL: resource-pressure probes must not be skipped"
+            exit 1
+          fi
+
+      - name: Upload resource-pressure evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: zen-gvisor-resource-pressure-evidence
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
