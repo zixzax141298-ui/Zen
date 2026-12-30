@@ -353,7 +353,10 @@ class RealRunscResourcePressureTests(unittest.TestCase):
         )
         self._assert_cleanup_verified(cleanup, observed)
         self.assertEqual(observed.get("host_helper_exit"), 0)
-        self.assertIn("host_forked=", str(observed.get("host_helper_stdout", "")))
+        helper_output = str(observed.get("host_helper_stdout", ""))
+        self.assertIn("host_forked=", helper_output)
+        forked = int(helper_output.split("host_forked=", 1)[1].split()[0])
+        self.assertLess(forked, 320, "host helper was not blocked by the task ceiling")
         self.assertIsNone(
             error,
             "sleeping guest should stop through its wall-clock timeout",
