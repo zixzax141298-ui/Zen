@@ -241,7 +241,7 @@ class _PressureBackend(GVisorBackend):
         watcher.start()
         helper = None
         original_stdout_collector = kwargs.get("stdout_collector")
-        guest_started_token = b"ZEN_GVISOR_GUEST_STARTED\\n"
+        guest_started_token = b"ZEN_GVISOR_GUEST_STARTED\n"
         stdout_probe = bytearray()
         guest_started_signal = threading.Event()
 
