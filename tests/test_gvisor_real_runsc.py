@@ -131,14 +131,6 @@ class RealRunscLifecycleTests(unittest.TestCase):
         cls.workspace.mkdir(mode=0o755)
         cls.sentinel = base / "host-sentinel"
         cls.sentinel.write_text("host-only")
-        cls.host_process = subprocess.Popen(
-            [sys.executable, "-c", "import time; time.sleep(60)"],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-
         source = base / "probe.c"
         source.write_text(_PROBE_SOURCE)
         binary = cls.workspace / "probe"
@@ -147,6 +139,13 @@ class RealRunscLifecycleTests(unittest.TestCase):
             check=True,
         )
         binary.chmod(0o755)
+        cls.host_process = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
 
     @classmethod
     def tearDownClass(cls):
@@ -266,6 +265,7 @@ class RealRunscLifecycleTests(unittest.TestCase):
         self.assertIs(result.stop_verified, True)
 
     def test_host_process_is_not_visible_in_guest_pid_namespace(self):
+        self.assertIsNone(self.host_process.poll(), "host sentinel exited before probe")
         result = self._run("exists", f"/proc/{self.host_process.pid}")
         self.assertEqual(result.stdout.strip(), b"ABSENT")
         self.assertIs(result.stop_verified, True)
