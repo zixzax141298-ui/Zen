@@ -9,6 +9,7 @@ Baseline: `main` at `1208e64f35c51c52d4982844dfbc07b7e28150fa`.
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Component ownership, contracts, failure behavior |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Platform threats, on top of the sandbox threat model |
 | [ROADMAP.md](ROADMAP.md) | Milestones, acceptance criteria, verification matrix |
+| [BYOC worker registry foundation](../engineering/BYOC_WORKER_REGISTRY_FOUNDATION.md) | Initial worker identity, heartbeat, capability-claim registry, and explicit implementation limits |
 
 The sandbox contract set (`docs/engineering/contracts/ZEN_SANDBOX_*.md`,
 0.2.1-draft) stays authoritative for execution semantics. These documents add
