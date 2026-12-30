@@ -1,27 +1,28 @@
-"""Real runsc tests for the GVisorBackend lifecycle.
+"""Opt-in real-runsc acceptance probes for ZEN's five isolation dimensions.
 
-Opt in with ZEN_REAL_RUNSC=1 on a disposable Linux host, as root, with runsc
-and a static-capable gcc installed. When opted in, a missing prerequisite is a
-FAILURE, never a skip.
+Run only on a disposable Linux host as root with runsc and static-capable gcc:
+    ZEN_REAL_RUNSC=1 PYTHONPATH=src python3 -m pytest -q tests/test_gvisor_real_runsc.py
 
-Scope: each test observes one concrete behavior under real runsc. Together they
-do NOT prove the five isolation controls, cgroup enforcement, or cleanup of
-host processes. The test-only backend declares controls so the lifecycle can
-run; production GVisorBackend still refuses to execute.
+The test-only backend opens the production execution gate solely for these
+probes. It does not make production GVisorBackend trusted or prove all controls.
+Each test covers a narrow observable. In particular, cgroup file observation
+without resource pressure is configuration evidence, not enforcement proof.
 
-KNOWN DEVIATION: the production bundle mounts /workspace noexec and ships no
-binaries, so it cannot execute anything. To exercise the lifecycle, the test
-harness removes noexec from the written bundle. One test runs the unmodified
-bundle and asserts that execution fails.
+KNOWN DEVIATION: production /workspace is mounted noexec and ships no binaries.
+The harness removes noexec only in its private temporary OCI bundle for probes;
+the unmodified noexec behavior is tested separately. Never use this harness for
+tenant workloads or on a host whose state is not disposable.
 """
 
 import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from zen.sandbox import SandboxPolicy, SandboxRuntime
@@ -35,6 +36,7 @@ _PROBE_SOURCE = r"""
 #include <errno.h>
 #include <netinet/in.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -44,6 +46,14 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "hello")) { puts("hello-from-guest"); return 0; }
     if (!strcmp(mode, "exit7")) { return 7; }
     if (!strcmp(mode, "sleep")) { sleep(60); return 0; }
+    if (!strcmp(mode, "env")) {
+        puts(getenv(argv[2]) ? "PRESENT" : "ABSENT");
+        return 0;
+    }
+    if (!strcmp(mode, "spin")) {
+        volatile unsigned long long counter = 0;
+        for (;;) { counter++; }
+    }
     if (!strcmp(mode, "exists")) {
         puts(access(argv[2], F_OK) == 0 ? "PRESENT" : "ABSENT");
         return 0;
@@ -121,6 +131,13 @@ class RealRunscLifecycleTests(unittest.TestCase):
         cls.workspace.mkdir(mode=0o755)
         cls.sentinel = base / "host-sentinel"
         cls.sentinel.write_text("host-only")
+        cls.host_process = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
 
         source = base / "probe.c"
         source.write_text(_PROBE_SOURCE)
@@ -133,14 +150,25 @@ class RealRunscLifecycleTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        process = getattr(cls, "host_process", None)
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=3)
         cls._tmp.cleanup()
 
-    def _run(self, *args, timeout_seconds=10, allow_workspace_exec=True):
+    def _run(
+        self, *args, timeout_seconds=10, allow_workspace_exec=True, **policy_overrides
+    ):
         backend = _RealLifecycleBackend(allow_workspace_exec=allow_workspace_exec)
         runtime = SandboxRuntime(
             SandboxPolicy(
                 workspace_root=self.workspace,
                 timeout_seconds=timeout_seconds,
+                **policy_overrides,
             ),
             backend,
         )
@@ -237,6 +265,11 @@ class RealRunscLifecycleTests(unittest.TestCase):
         self.assertTrue(result.timed_out)
         self.assertIs(result.stop_verified, True)
 
+    def test_host_process_is_not_visible_in_guest_pid_namespace(self):
+        result = self._run("exists", f"/proc/{self.host_process.pid}")
+        self.assertEqual(result.stdout.strip(), b"ABSENT")
+        self.assertIs(result.stop_verified, True)
+
     def test_host_file_outside_workspace_is_absent(self):
         result = self._run("exists", str(self.sentinel))
         self.assertEqual(result.stdout.strip(), b"ABSENT")
@@ -244,6 +277,17 @@ class RealRunscLifecycleTests(unittest.TestCase):
     def test_root_filesystem_is_not_writable(self):
         result = self._run("write", "/should-not-exist")
         self.assertEqual(result.stdout.strip(), b"DENIED")
+
+    def test_host_environment_secret_is_not_inherited(self):
+        secret_name = "ZEN_HOST_ONLY_SECRET_SENTINEL"
+        with mock.patch.dict(os.environ, {secret_name: "never-print-this"}):
+            result = self._run("env", secret_name)
+        self.assertEqual(result.stdout.strip(), b"ABSENT")
+
+    def test_cpu_time_limit_is_enforced(self):
+        result = self._run("spin", timeout_seconds=5, max_cpu_seconds=1)
+        self.assertNotEqual(result.exit_code, 0)
+        self.assertIs(result.stop_verified, True)
 
     def test_outbound_tcp_is_blocked(self):
         result = self._run("connect")
