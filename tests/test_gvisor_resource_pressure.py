@@ -275,11 +275,11 @@ class _PressureBackend(GVisorBackend):
                     self.observed["host_helper_stderr"] = stderr.decode(
                         "utf-8", errors="replace"
                     )[:512]
-            sample()
             stop.set()
             watcher.join(timeout=2.0)
             if watcher.is_alive():
                 raise AssertionError("cgroup observer thread did not stop")
+            sample()
             self.ready_marker.unlink(missing_ok=True)
 
 
