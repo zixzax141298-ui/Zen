@@ -29,6 +29,7 @@ _PID_LIMIT = 256
 
 _PRESSURE_SOURCE = r"""
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -82,8 +83,10 @@ int main(int argc, char **argv) {
 class _PressureBackend(GVisorBackend):
     """Test-only gate plus read-only observation of the live workload cgroup."""
 
-    def __init__(self):
+    def __init__(self, helper_path: Path, *, inject_pid_pressure: bool = False):
         super().__init__()
+        self.helper_path = helper_path
+        self.inject_pid_pressure = inject_pid_pressure
         self.observed: dict[str, object] = {}
 
     def probe(self, policy):
@@ -185,9 +188,37 @@ class _PressureBackend(GVisorBackend):
             name="zen-cgroup-pressure-observer",
         )
         watcher.start()
+        helper = None
         try:
+            if self.inject_pid_pressure:
+                helper = subprocess.Popen(
+                    [str(self.helper_path), "host-fork", str(cgroup / "cgroup.procs")],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    start_new_session=True,
+                )
             return super()._run(argv, **kwargs)
         finally:
+            if helper is not None:
+                try:
+                    stdout, stderr = helper.communicate(timeout=5.0)
+                except subprocess.TimeoutExpired:
+                    import signal
+
+                    try:
+                        os.killpg(helper.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    stdout, stderr = helper.communicate(timeout=2.0)
+                self.observed["host_helper_exit"] = helper.returncode
+                self.observed["host_helper_stdout"] = stdout.decode(
+                    "utf-8", errors="replace"
+                )
+                if stderr:
+                    self.observed["host_helper_stderr"] = stderr.decode(
+                        "utf-8", errors="replace"
+                    )[:512]
             sample()
             stop.set()
             watcher.join(timeout=2.0)
@@ -225,7 +256,10 @@ class RealRunscResourcePressureTests(unittest.TestCase):
         binary.chmod(0o755)
 
     def _execute(self, mode: str, *, timeout_seconds: float = 15.0):
-        backend = _PressureBackend()
+        backend = _PressureBackend(
+            self.workspace / "pressure",
+            inject_pid_pressure=(mode == "pid"),
+        )
         policy = SandboxPolicy(
             workspace_root=self.workspace,
             timeout_seconds=timeout_seconds,
@@ -236,7 +270,7 @@ class RealRunscResourcePressureTests(unittest.TestCase):
         error = None
         try:
             result = SandboxRuntime(policy, backend).run(
-                ["/workspace/pressure", mode],
+                ["/workspace/pressure", "memory" if mode == "memory" else "sleep"],
                 cwd=self.workspace,
             )
         except Exception as exc:  # Preserve observer and cleanup evidence on runtime failure.
