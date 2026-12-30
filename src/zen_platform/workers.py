@@ -213,8 +213,10 @@ class WorkerRegistry:
         host-side probe immediately before workload boundary creation/start.
         """
         self._validate_id(tenant_id, "tenant_id")
-        if any(type(value) is not str or not value.strip()
-               for value in (runtime, runtime_version)):
+        if any(
+            type(value) is not str or not value.strip()
+            for value in (runtime, runtime_version)
+        ):
             raise ValueError("runtime and runtime_version must be non-empty")
         if type(required_controls) is not frozenset or not required_controls:
             raise ValueError("required_controls must be a non-empty frozenset")
@@ -276,7 +278,9 @@ class WorkerRegistry:
     def _authenticate(
         self, credential: object
     ) -> tuple[tuple[str, str], _WorkerRecord]:
-        match = _TOKEN_PATTERN.fullmatch(credential) if type(credential) is str else None
+        match = (
+            _TOKEN_PATTERN.fullmatch(credential) if type(credential) is str else None
+        )
         if match is None:
             raise WorkerAuthenticationError("worker authentication failed")
         token_id, secret = match.groups()
