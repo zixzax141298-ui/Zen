@@ -104,19 +104,24 @@ class _RealLifecycleBackend(GVisorBackend):
             bundle = bundle_arg.resolve(strict=True)
             # Only mutate the backend's private per-execution bundle. Never
             # follow a caller-controlled path or alter a shared/production bundle.
-            if bundle.name != "bundle" or not bundle.parent.name.startswith("zen-gvisor-"):
+            if bundle.name != "bundle" or not bundle.parent.name.startswith(
+                "zen-gvisor-"
+            ):
                 raise AssertionError("workspace-exec probe requires a private bundle")
             config_path = bundle / "config.json"
             config = json.loads(config_path.read_text())
             workspace_mounts = [
-                mount for mount in config["mounts"]
+                mount
+                for mount in config["mounts"]
                 if mount.get("destination") == "/workspace"
             ]
             if len(workspace_mounts) != 1:
                 raise AssertionError("expected exactly one /workspace mount")
             options = workspace_mounts[0].get("options", [])
             if "noexec" not in options:
-                raise AssertionError("production workspace mount unexpectedly lacks noexec")
+                raise AssertionError(
+                    "production workspace mount unexpectedly lacks noexec"
+                )
             options.remove("noexec")
             config_path.write_text(json.dumps(config))
         return super()._run(argv, **kwargs)
@@ -239,7 +244,9 @@ class RealRunscLifecycleTests(unittest.TestCase):
                 cgroup_root = root.resolve(strict=True)
                 cgroup = cgroup_root.joinpath(*parts)
                 if cgroup.parent != cgroup_root:
-                    raise AssertionError("resolved workload cgroup escaped hierarchy root")
+                    raise AssertionError(
+                        "resolved workload cgroup escaped hierarchy root"
+                    )
 
                 def watch():
                     while not done.wait(0.05):
