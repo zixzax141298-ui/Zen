@@ -66,6 +66,16 @@ def test_idempotency_key_cannot_be_reused_with_different_credit():
         credit(ledger, amount="11.00000000")
 
 
+def test_account_credit_ceiling_is_enforced():
+    ledger = make_ledger()
+    credit(ledger, amount="999999999999999999.99999999")
+    with pytest.raises(BillingConflict, match="ceiling"):
+        credit(ledger, amount="0.00000001", key="payment-2")
+    assert ledger.snapshot("tenant-a").credited_total == Decimal(
+        "999999999999999999.99999999"
+    )
+
+
 def test_payment_reference_cannot_credit_the_same_payment_twice():
     ledger = make_ledger()
     first = ledger.credit(
@@ -129,6 +139,32 @@ def test_reservation_is_idempotent():
     )
     assert first == second
     assert ledger.snapshot("tenant-a").reserved_total == Decimal("6.00000000")
+
+
+def test_reservation_replay_returns_current_lifecycle_state():
+    ledger = make_ledger()
+    credit(ledger)
+    reservation = ledger.reserve(
+        "tenant-a",
+        "exec-1",
+        Decimal("6"),
+        currency="USD",
+        idempotency_key="reserve-1",
+    )
+    ledger.settle(
+        "tenant-a",
+        reservation.reservation_id,
+        Decimal("2"),
+        usage_event_id="usage-1",
+    )
+    replay = ledger.reserve(
+        "tenant-a",
+        "exec-1",
+        Decimal("6"),
+        currency="USD",
+        idempotency_key="reserve-1",
+    )
+    assert replay.status is ReservationStatus.SETTLED
 
 
 def test_reservation_rejects_insufficient_credit_without_mutation():
