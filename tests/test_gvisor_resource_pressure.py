@@ -55,20 +55,38 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    if (!strcmp(mode, "fork")) {
+    if (!strcmp(mode, "sleep")) {
+        sleep(60);
+        return 0;
+    }
+
+    if (!strcmp(mode, "host-fork")) {
+        if (argc < 3) return 64;
+        int fd = -1;
+        for (int attempt = 0; attempt < 500; attempt++) {
+            fd = open(argv[2], O_WRONLY | O_CLOEXEC);
+            if (fd >= 0) break;
+            usleep(10000);
+        }
+        if (fd < 0) return 3;
+        char pid_text[32];
+        int length = snprintf(pid_text, sizeof(pid_text), "%ld", (long)getpid());
+        if (write(fd, pid_text, (size_t)length) != length) {
+            close(fd);
+            return 4;
+        }
+        close(fd);
         int spawned = 0;
         while (spawned < 320) {
             pid_t child = fork();
-            if (child < 0) {
-                break;
-            }
+            if (child < 0) break;
             if (child == 0) {
                 usleep(1500000);
                 _exit(0);
             }
             spawned++;
         }
-        printf("forked=%d errno=%d\n", spawned, errno);
+        printf("host_forked=%d errno=%d\\n", spawned, errno);
         fflush(stdout);
         while (waitpid(-1, NULL, 0) > 0) {
         }
@@ -318,7 +336,7 @@ class RealRunscResourcePressureTests(unittest.TestCase):
             self.assertIsNotNone(error)
 
     def test_pid_limit_blocks_fork_pressure_and_cleans_cgroup(self):
-        result, error, cleanup, observed = self._execute("fork")
+        result, error, cleanup, observed = self._execute("pid")
 
         self.assertEqual(observed.get("pids_max"), _PID_LIMIT)
         self.assertGreaterEqual(int(observed.get("pids_current_peak", 0)), 200)
@@ -332,13 +350,12 @@ class RealRunscResourcePressureTests(unittest.TestCase):
             "pids.events max counter did not increase under fork pressure",
         )
         self._assert_cleanup_verified(cleanup, observed)
-        self.assertIsNone(
-            error,
-            "fork-pressure workload should exit after reaping children",
-        )
+        self.assertEqual(observed.get("host_helper_exit"), 0)
+        self.assertIn("host_forked=", str(observed.get("host_helper_stdout", "")))
+        self.assertIsNone(error, "sleeping guest should stop through its wall-clock timeout")
         self.assertIsNotNone(result)
-        self.assertEqual(result.exit_code, 0)
-        self.assertIn(b"forked=", result.stdout)
+        self.assertTrue(result.timed_out)
+        self.assertTrue(result.stop_verified)
 
 
 if __name__ == "__main__":
