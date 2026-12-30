@@ -65,10 +65,9 @@ int main(int argc, char **argv) {
     }
 
     if (!strcmp(mode, "sleep")) {
-        if (argc < 4 || wait_for_ready(argv[2]) != 0) return 5;
-        int ready_fd = open(argv[3], O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
-        if (ready_fd < 0) return 6;
-        close(ready_fd);
+        if (argc < 3 || wait_for_ready(argv[2]) != 0) return 5;
+        puts("ZEN_GVISOR_GUEST_STARTED");
+        fflush(stdout);
         sleep(60);
         return 0;
     }
@@ -241,6 +240,34 @@ class _PressureBackend(GVisorBackend):
         )
         watcher.start()
         helper = None
+        original_stdout_collector = kwargs.get("stdout_collector")
+        guest_started_token = b"ZEN_GVISOR_GUEST_STARTED\n"
+        stdout_probe = bytearray()
+        guest_started_signal = threading.Event()
+
+        def collect_stdout(chunk: bytes) -> None:
+            if not guest_started_signal.is_set():
+                stdout_probe.extend(chunk)
+                if guest_started_token in stdout_probe:
+                    try:
+                        self.guest_started_marker.touch(exist_ok=False)
+                    except FileExistsError:
+                        pass
+                    except OSError as exc:
+                        self.observed["guest_started_marker_error"] = (
+                            f"marker creation failed:{type(exc).__name__}"
+                        )
+                    else:
+                        self.observed["guest_started_signal"] = "stdout_observed"
+                    guest_started_signal.set()
+                    stdout_probe.clear()
+                elif len(stdout_probe) > len(guest_started_token):
+                    del stdout_probe[: -len(guest_started_token)]
+
+            if original_stdout_collector is not None:
+                original_stdout_collector(chunk)
+
+        kwargs["stdout_collector"] = collect_stdout
         try:
             if self.inject_pid_pressure:
                 helper = subprocess.Popen(
@@ -341,7 +368,6 @@ class RealRunscResourcePressureTests(unittest.TestCase):
                     "/workspace/pressure",
                     "memory" if mode == "memory" else "sleep",
                     f"/workspace/{ready_marker.name}",
-                    f"/workspace/{guest_started_marker.name}",
                 ],
                 cwd=self.workspace,
             )
