@@ -52,15 +52,13 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y ca-certificates curl gnupg gcc
-          sudo install -d -m 0755 /usr/share/keyrings
-          curl -fsSL https://gvisor.dev/archive.key \
-            | sudo gpg --dearmor --yes \
-              -o /usr/share/keyrings/gvisor-archive-keyring.gpg
-          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" \
-            | sudo tee /etc/apt/sources.list.d/gvisor.list > /dev/null
-          sudo apt-get update
-          sudo apt-get install -y runsc
+          sudo apt-get install -y ca-certificates curl zstd gcc
+          arch="$(uname -m)"
+          runsc_url="https://storage.googleapis.com/gvisor/releases/release/latest/$arch"
+          curl -fsSLo gvisor.tar.zstd "$runsc_url/gvisor.tar.zstd"
+          curl -fsSLo gvisor.tar.zstd.sha512 "$runsc_url/gvisor.tar.zstd.sha512"
+          sha512sum -c gvisor.tar.zstd.sha512
+          sudo tar --zstd -xf gvisor.tar.zstd -C /usr/local/bin
           runsc --version | tee -a artifacts/host.txt
 
       - name: Set up Python
