@@ -8,6 +8,7 @@ from zen.cli_core import CLIContext, Command, CommandRegistry, ExitCode, dispatc
 
 def test_registry_resolves_canonical_name_and_alias():
     registry = CommandRegistry()
+
     def handler(_context, _args):
         return 7
     registry.register(Command("format", handler, aliases=("fmt",)))
@@ -47,6 +48,7 @@ def test_dispatch_invokes_registered_command_and_returns_integer():
 def test_dispatch_uses_default_only_when_command_is_absent():
     registry = CommandRegistry()
     context = CLIContext(stdout=StringIO(), stderr=StringIO())
+
     def default(_context, _args):
         return 9
     assert dispatch(registry, context, None, Namespace(), default=default) == 9
