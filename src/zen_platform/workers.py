@@ -233,40 +233,44 @@ class WorkerRegistry:
         ):
             raise ValueError("report_max_age_seconds is outside the allowed range")
 
-        now = self._now()
         candidates: list[WorkerCandidate] = []
+        # Keep selection and revocation serialized. A stale snapshot must not
+        # return a candidate after a concurrent revocation has completed.
         with self._lock:
-            records = tuple(self._workers.values())
-        for record in records:
-            report = record.report
-            if record.tenant_id != tenant_id or record.revoked:
-                continue
-            if now >= record.credential_expires_at or report is None:
-                continue
-            if record.last_seen_at is None or now - record.last_seen_at > report_max_age_seconds:
-                continue
-            if now - report.received_at > report_max_age_seconds:
-                continue
-            if report.received_at > now:
-                continue
-            if (runtime, runtime_version) not in report.runtimes:
-                continue
-            if report.cpu_millicores < cpu_millicores:
-                continue
-            if report.memory_bytes < memory_bytes:
-                continue
-            if not required_controls <= report.reported_controls:
-                continue
-            candidates.append(
-                WorkerCandidate(
-                    tenant_id=record.tenant_id,
-                    worker_id=record.worker_id,
-                    generation=record.generation,
-                    cpu_millicores=report.cpu_millicores,
-                    memory_bytes=report.memory_bytes,
-                    reported_controls=report.reported_controls,
+            now = self._now()
+            for record in self._workers.values():
+                report = record.report
+                if record.tenant_id != tenant_id or record.revoked:
+                    continue
+                if now >= record.credential_expires_at or report is None:
+                    continue
+                if (
+                    record.last_seen_at is None
+                    or now - record.last_seen_at > report_max_age_seconds
+                ):
+                    continue
+                if now - report.received_at > report_max_age_seconds:
+                    continue
+                if report.received_at > now:
+                    continue
+                if (runtime, runtime_version) not in report.runtimes:
+                    continue
+                if report.cpu_millicores < cpu_millicores:
+                    continue
+                if report.memory_bytes < memory_bytes:
+                    continue
+                if not required_controls <= report.reported_controls:
+                    continue
+                candidates.append(
+                    WorkerCandidate(
+                        tenant_id=record.tenant_id,
+                        worker_id=record.worker_id,
+                        generation=record.generation,
+                        cpu_millicores=report.cpu_millicores,
+                        memory_bytes=report.memory_bytes,
+                        reported_controls=report.reported_controls,
+                    )
                 )
-            )
         return tuple(sorted(candidates, key=lambda item: item.worker_id))
 
     def _authenticate(
