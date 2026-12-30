@@ -36,6 +36,7 @@ before an overrun; this module does not perform execution control.
 - One currency per tenant account; currency changes are rejected.
 - Amounts use `Decimal`, are finite and non-negative, and support at most
   eight decimal places. Floats are rejected.
+- Cumulative credited balance is capped to the supported monetary range.
 - Available balance is `verified credits - settled charges - active holds`.
 - A reservation reduces available balance before dispatch.
 - Settlement cannot exceed its reservation.
