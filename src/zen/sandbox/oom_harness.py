@@ -62,7 +62,7 @@ def preflight(
         problems.append("cgroup is not verified as empty before the test")
 
     available = read_host(config.proc_root)["mem_available_bytes"]
-    needed = (limit if isinstance(limit, int) else MAX_APPROVED_MEMORY_BYTES)
+    needed = limit if isinstance(limit, int) else MAX_APPROVED_MEMORY_BYTES
     if available is None or available < needed + HOST_HEADROOM_BYTES:
         problems.append("host memory headroom is insufficient or unknown")
 
