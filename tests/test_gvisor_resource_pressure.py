@@ -156,12 +156,8 @@ class _PressureBackend(GVisorBackend):
         if raw_bundle.is_symlink():
             raise AssertionError("pressure harness refuses a symlinked bundle")
         bundle = raw_bundle.resolve(strict=True)
-        if bundle.name != "bundle" or not bundle.parent.name.startswith(
-            "zen-gvisor-"
-        ):
-            raise AssertionError(
-                "pressure harness requires a private execution bundle"
-            )
+        if bundle.name != "bundle" or not bundle.parent.name.startswith("zen-gvisor-"):
+            raise AssertionError("pressure harness requires a private execution bundle")
 
         config_path = bundle / "config.json"
         config = json.loads(config_path.read_text(encoding="utf-8"))
@@ -336,7 +332,9 @@ class RealRunscResourcePressureTests(unittest.TestCase):
                 ],
                 cwd=self.workspace,
             )
-        except Exception as exc:  # Preserve observer and cleanup evidence on runtime failure.
+        except (
+            Exception
+        ) as exc:  # Preserve observer and cleanup evidence on runtime failure.
             error = exc
             print(f"execution error: {type(exc).__name__}: {exc}")
 
@@ -353,7 +351,10 @@ class RealRunscResourcePressureTests(unittest.TestCase):
 
     def _assert_cleanup_verified(self, cleanup, observed):
         self.assertIsNotNone(cleanup, "backend did not produce cleanup evidence")
-        self.assertTrue(observed.get("baseline_ready"), "cgroup baseline was not captured before pressure")
+        self.assertTrue(
+            observed.get("baseline_ready"),
+            "cgroup baseline was not captured before pressure",
+        )
         self.assertNotIn("observer_error", observed)
         self.assertTrue(cleanup.stop_verified, "workload stop was not verified")
         self.assertEqual(cleanup.cleanup_status, "PROVEN")
