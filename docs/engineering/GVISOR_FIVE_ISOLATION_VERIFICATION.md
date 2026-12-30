@@ -1,59 +1,95 @@
-# ZEN gVisor Five-Isolation Verification Plan
+# ZEN gVisor Five-Isolation Verification
 
-**Status:** VERIFICATION HARNESS ADDED — real-host verification pending  
-**Baseline:** PR #118 merge commit `321782008055e33908cd7fc763a5c0cd90685d5b`
+**Status:** REAL-RUNSC BASELINE VERIFIED ON VPS — bounded evidence only  
+**PR:** #121  
+**Verified test commit:** `57515836ce0d7c2c6940e368120be2cf23519a58`  
+**Follow-up formatting commit:** `390a9692b1d5d4c26583fe3e645778f7d72a6d12`  
+**Main baseline:** PR #118 merge commit `321782008055e33908cd7fc763a5c0cd90685d5b`
 
-This document defines the acceptance probes added for the five mandatory
-isolation dimensions in `SECURITY.md`. A passing probe is evidence only for
-the exact behavior it exercises. It does not establish a general security
-certification or make the production backend executable.
+This document records the exact real-runsc probes executed on the VPS. A passing
+probe is evidence only for the behavior and workload it exercises. It is not a
+security certification and does not make the production backend executable.
+
+## Verification results
+
+The VPS run at test commit `57515836ce0d7c2c6940e368120be2cf23519a58`
+reported:
+
+- Python syntax: PASS.
+- Real-runsc collection: 12 tests collected.
+- Backend unit tests: 60 passed.
+- Real-runsc acceptance probes: 12 passed, 0 failed, 0 skipped.
+- Real-runsc process exit code: 0.
+- Final Git worktree: clean.
+
+The subsequent commit `390a9692b1d5d4c26583fe3e645778f7d72a6d12`
+only applies Ruff formatting to the already-tested real-runsc test file.
+GitHub Actions must be rerun against this newer HEAD before merge.
 
 ## Five-control matrix
 
-| Control | Required boundary | Real-runsc probe | Evidence limit |
+| Control | Required boundary | VPS probe result | Evidence limit |
 |---|---|---|---|
-| Process | Guest PID namespace, process lifecycle, verified stop | Host PID invisibility, timeout stop verification, process-group tests | Does not prove absence of every host-side helper leak; host sentinel cleanup is registered immediately after process creation |
-| Filesystem | Only explicit workspace bind; rootfs read-only; no host credentials | Host sentinel outside workspace is absent; peer workspace sentinel is absent; root write denied | Does not prove every path, mount, symlink, or race condition |
-| Network | Default deny; no host networking | Outbound TCP connection is blocked | One destination/protocol probe is not a complete egress policy audit |
-| Resources | CPU, memory, swap, task, wall-clock, stdout/stderr bounds | CPU RLIMIT probe; cgroup memory/swap/PID configuration and removal observation; timeout/output unit tests | Idle cgroup observation is not memory/PID pressure enforcement; CPU RLIMIT is per process, not aggregate CPU bandwidth |
-| Secrets | No ambient host credentials; explicit request allowlist only | Host-only environment sentinel is absent in guest | Does not prove all secret sources, file descriptors, mounted credentials, or logging paths |
+| Process | Guest PID namespace and lifecycle | Host PID absent in guest; success, nonzero exit, timeout and verified stop passed | Does not prove absence of every host-side Sentry/Gofer leak |
+| Filesystem | Explicit workspace only; read-only rootfs | Host sentinel and peer-workspace sentinel absent; root write denied; production workspace `noexec` verified | Does not prove every path, mount, symlink, race, or kernel attack surface |
+| Network | Default deny; no host networking | Outbound TCP probe blocked | One destination/protocol is not a complete egress policy audit |
+| Resources | CPU, memory, swap, task and wall-clock bounds | Per-process CPU-time limit passed; live cgroup values and removal observed | Memory/PID pressure and aggregate CPU bandwidth are not tested |
+| Secrets | No ambient host credentials | Host-only environment sentinel absent in guest | Does not cover every secret source, file descriptor, mounted credential, or logging path |
 
-## Current host blocker
+## Cgroup v2 evidence and metadata discrepancy
 
-The VPS currently reports:
+The direct-runsc VPS probe observed the exact workload cgroup while the
+sleeping workload was active:
 
-- cgroup v2 mounted read/write with CPU, memory, and PIDs controllers.
-- `runsc release-20261225.0` Docker runtime feature advertisement:
-  `cgroup.v2=false`, `systemd=false`.
-- `system.slice` reports `Delegate=no`.
+- `memory.max=268435456` (256 MiB).
+- `memory.swap.max=0`.
+- `pids.max=256`.
+- `pids.current` and `cgroup.procs` were readable while populated.
+- The cgroup path matched the OCI `linux.cgroupsPath` and runsc container ID.
+- The cgroup directory was absent after the workload completed and cleanup ran.
 
-Therefore, cgroup-backed memory/swap/PID enforcement is **BLOCKED / NOT_PROVEN**
-on that host. A cgroup path or OCI resource object is configuration, not proof
-that runsc applied it. Do not set `CapabilityReport.enforced_controls` from
-these observations.
+This is positive evidence that the direct `runsc` path created, configured,
+populated, and removed a cgroup v2 workload directory on this VPS for the
+tested idle/sleep workload. It is stronger than merely inspecting OCI JSON.
 
-## Execution protocol
+A separate earlier Docker runtime feature report advertised
+`cgroup.v2=false` and `systemd=false`; `system.slice` also reported
+`Delegate=no`. Those observations are a metadata/configuration discrepancy
+that still needs explanation. They do not negate the direct-runsc observations,
+because ZEN invokes `runsc` directly rather than through Docker. Do not
+interpret the metadata report as proof that direct-runsc cgroup v2 failed.
 
-1. Use a disposable Linux host with no tenant workloads or production secrets.
-2. Confirm runsc build provenance and advertised cgroup mode before testing.
-3. Run unit tests first.
-4. Run the opt-in suite only after confirming the host is disposable:
-   `ZEN_REAL_RUNSC=1 PYTHONPATH=src python3 -m pytest -q tests/test_gvisor_real_runsc.py`.
-5. Preserve each test result and host evidence separately. A failure caused by
-   cgroup incompatibility must remain a failure; do not bypass the cgroup path
-   to make the suite green.
-6. Do not change Docker's default runtime, systemd delegation, host cgroup
+**Still NOT_PROVEN:** memory limit behavior under memory pressure, PID limit
+behavior under fork pressure, aggregate CPU bandwidth enforcement, and
+supervisor survival when the sandbox cgroup reaches its limits.
+
+## Execution and security boundaries
+
+1. Run the real-runsc suite only on a disposable Linux host with no tenant
+   workloads or production secrets.
+2. Run unit tests before the opt-in real-runsc suite.
+3. The test harness opens the execution gate only in its test-only backend.
+4. The workspace `noexec` mutation is confined to a validated private
+   temporary OCI bundle; the production `noexec` behavior is tested separately.
+5. Do not change Docker's default runtime, systemd delegation, host cgroup
    configuration, or install/replace runsc as part of this test suite.
+6. Do not bypass a failing cgroup path to make a test green.
 
-## Explicitly not covered yet
+Production `GVisorBackend.probe()` continues to return an empty
+`enforced_controls` set. No control may be marked PROVEN solely from these
+bounded probes.
 
-- Memory pressure/OOM behavior under an independently verified memory cgroup.
-- PID/task pressure and cleanup of all host-side Sentry/Gofer threads.
-- Aggregate CPU bandwidth quota (the current OCI configuration uses
-  per-process `RLIMIT_CPU`, not a cgroup CPU quota).
-- Cross-sandbox filesystem, network, process, and secret non-interference.
-- Secret delivery from a future secret broker or descriptor-based injection.
+## Explicitly not tested
+
+- Memory pressure/OOM behavior under the workload cgroup.
+- PID/task pressure and complete Sentry/Gofer thread cleanup under pressure.
+- Aggregate CPU bandwidth quota; current OCI configuration uses per-process
+  `RLIMIT_CPU`, not a cgroup CPU quota.
+- Simultaneous cross-sandbox process, filesystem, network, and secret
+  non-interference.
+- Secret delivery through a future secret broker or descriptor-based injection.
 - Host-level audit of every Sentry and Gofer process after termination.
+- Adversarial syscall, kernel attack-surface, and sustained concurrency testing.
 
-These remain **NOT_TESTED**. The production `GVisorBackend` remains fail-closed
-and declares no enforced controls until the evidence standard is satisfied.
+These remain **NOT_TESTED**. Production execution remains fail-closed until
+each required control has independent, host-specific enforcement evidence.
