@@ -76,14 +76,16 @@ The registry does not create an execution lease. Generation is an identity/revoc
 - [ ] Customer installation, upgrade, and recovery workflows.
 - [ ] Billing and operational acceptance.
 
-The checked items describe code and unit-test scope only; they do not claim production readiness.
+The checked items describe implemented code paths and authored unit-test cases only. They do not mean the tests have passed or that production readiness has been established.
 
 ## 7. Verification
 
-Run the focused test module with:
+Focused command:
 
 ```bash
 PYTHONPATH=src python -m pytest -q tests/platform/test_workers.py
 ```
+
+**Execution status for this PR:** `NOT_TESTED` in the available environment. No GitHub Actions run was visible for the PR head when this record was prepared. Run the focused module and platform regression suite before treating the tests as passing.
 
 A passing unit test validates the in-process registry behavior only. It does not establish network security, host enforcement, cross-host isolation, or production readiness.
