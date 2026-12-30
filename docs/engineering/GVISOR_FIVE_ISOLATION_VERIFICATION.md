@@ -1,6 +1,6 @@
 # ZEN gVisor Five-Isolation Verification Plan
 
-**Status:** IMPLEMENTATION IN PROGRESS — real-host verification required  
+**Status:** VERIFICATION HARNESS ADDED — real-host verification pending  
 **Baseline:** PR #118 merge commit `321782008055e33908cd7fc763a5c0cd90685d5b`
 
 This document defines the acceptance probes added for the five mandatory
