@@ -10,6 +10,7 @@ Baseline: `main` at `1208e64f35c51c52d4982844dfbc07b7e28150fa`.
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Platform threats, on top of the sandbox threat model |
 | [ROADMAP.md](ROADMAP.md) | Milestones, acceptance criteria, verification matrix |
 | [BYOC worker registry foundation](../engineering/BYOC_WORKER_REGISTRY_FOUNDATION.md) | Initial worker identity, heartbeat, capability-claim registry, and explicit implementation limits |
+| [Prepaid billing ledger foundation](../engineering/ZEN_PREPAID_BILLING_LEDGER.md) | Tenant-scoped prepaid credits, reservations, settlement, idempotency, and explicit trust/persistence limits |
 
 The sandbox contract set (`docs/engineering/contracts/ZEN_SANDBOX_*.md`,
 0.2.1-draft) stays authoritative for execution semantics. These documents add
