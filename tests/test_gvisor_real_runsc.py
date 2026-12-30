@@ -129,6 +129,10 @@ class RealRunscLifecycleTests(unittest.TestCase):
         base.chmod(0o755)
         cls.workspace = base / "workspace"
         cls.workspace.mkdir(mode=0o755)
+        cls.peer_workspace = base / "peer-workspace"
+        cls.peer_workspace.mkdir(mode=0o755)
+        cls.peer_sentinel = cls.peer_workspace / "peer-only"
+        cls.peer_sentinel.write_text("other-sandbox-only")
         cls.sentinel = base / "host-sentinel"
         cls.sentinel.write_text("host-only")
         source = base / "probe.c"
@@ -272,6 +276,13 @@ class RealRunscLifecycleTests(unittest.TestCase):
 
     def test_host_file_outside_workspace_is_absent(self):
         result = self._run("exists", str(self.sentinel))
+        self.assertEqual(result.stdout.strip(), b"ABSENT")
+
+    def test_other_workspace_is_not_visible(self):
+        # The peer workspace exists on the host but is not mounted into this
+        # sandbox. This is a narrow cross-workspace filesystem boundary probe.
+        self.assertTrue(self.peer_sentinel.is_file())
+        result = self._run("exists", str(self.peer_sentinel))
         self.assertEqual(result.stdout.strip(), b"ABSENT")
 
     def test_root_filesystem_is_not_writable(self):
