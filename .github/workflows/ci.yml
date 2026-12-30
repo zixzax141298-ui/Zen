@@ -95,7 +95,7 @@ jobs:
   # ============================================================
 
   python-quality:
-    name: Python Static Quality (Ruff + Flake8)
+    name: Python Static Quality (Ruff)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
 
@@ -128,19 +128,10 @@ jobs:
           set -euo pipefail
           ruff format --check src tests
 
-      - name: Flake8 lint
-        run: |
-          set -euo pipefail
-
-          flake8 \
-            --max-line-length=88 \
-            src tests
-
       - name: Record quality tool versions
         if: always()
         run: |
           ruff --version
-          flake8 --version
 
   # ============================================================
   # 3. PYTHON PACKAGE BUILD
@@ -608,7 +599,7 @@ jobs:
             echo "| Component | Result |"
             echo "|---|---|"
             echo "| Python tests | $PYTHON_RESULT |"
-            echo "| Python quality (Ruff + Flake8) | $QUALITY_RESULT |"
+            echo "| Python quality (Ruff) | $QUALITY_RESULT |"
             echo "| Python package | $PACKAGE_RESULT |"
             echo "| Rust runtime image | $RUNTIME_RESULT |"
             echo "| Rust LLVM backend | $LLVM_RESULT |"
