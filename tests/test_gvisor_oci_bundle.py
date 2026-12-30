@@ -691,17 +691,17 @@ class GVisorOCIBundleTests(unittest.TestCase):
 
     def test_disables_swap_and_bounds_host_tasks(self):
         resources = self.build()["linux"]["resources"]
-        self.assertEqual(
-            resources["memory"]["swap"], resources["memory"]["limit"]
-        )
+        self.assertEqual(resources["memory"]["swap"], resources["memory"]["limit"])
         self.assertEqual(resources["pids"], {"limit": 256})
 
     def test_writer_accepts_the_sandbox_cgroup_path(self):
         config = self.build(container_id="zen-0123abcd")
         self.assertEqual(config["linux"]["cgroupsPath"], "/zen-0123abcd")
         path = write_oci_bundle(
-            self.policy, config,
-            bundle_dir=self.bundle, workspace_dir=self.workspace,
+            self.policy,
+            config,
+            bundle_dir=self.bundle,
+            workspace_dir=self.workspace,
         )
         self.assertIn("zen-0123abcd", path.read_text(encoding="utf-8"))
 
@@ -726,8 +726,10 @@ class GVisorOCIBundleTests(unittest.TestCase):
             with self.subTest(linux=config["linux"]):
                 with self.assertRaises(OCIBundleError):
                     write_oci_bundle(
-                        self.policy, config,
-                        bundle_dir=self.bundle, workspace_dir=self.workspace,
+                        self.policy,
+                        config,
+                        bundle_dir=self.bundle,
+                        workspace_dir=self.workspace,
                     )
                 self.assertFalse((self.bundle / "config.json").exists())
 

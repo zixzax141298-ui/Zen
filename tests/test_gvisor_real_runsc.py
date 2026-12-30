@@ -179,8 +179,11 @@ class RealRunscLifecycleTests(unittest.TestCase):
                             values = {
                                 name: (cgroup / name).read_text().strip()
                                 for name in (
-                                    "memory.max", "memory.swap.max",
-                                    "pids.max", "pids.current", "cgroup.procs",
+                                    "memory.max",
+                                    "memory.swap.max",
+                                    "pids.max",
+                                    "pids.current",
+                                    "cgroup.procs",
                                 )
                             }
                         except OSError:

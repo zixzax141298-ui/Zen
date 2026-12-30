@@ -730,7 +730,9 @@ def _validate_oci_config(
 
     if "cgroupsPath" in linux:
         cgroups_path = linux["cgroupsPath"]
-        if type(cgroups_path) is not str or not _CGROUPS_PATH_PATTERN.fullmatch(cgroups_path):
+        if type(cgroups_path) is not str or not _CGROUPS_PATH_PATTERN.fullmatch(
+            cgroups_path
+        ):
             raise OCIBundleError("OCI cgroupsPath violates the sandbox contract")
 
     memory = resources.get("memory")
