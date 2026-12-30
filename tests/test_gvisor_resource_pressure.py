@@ -41,6 +41,7 @@ int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "";
 
     if (!strcmp(mode, "memory")) {
+        usleep(50000);
         size_t bytes = 384UL * 1024UL * 1024UL;
         volatile unsigned char *buffer = malloc(bytes);
         if (!buffer) {
@@ -76,6 +77,7 @@ int main(int argc, char **argv) {
             return 4;
         }
         close(fd);
+        usleep(50000);
         int spawned = 0;
         while (spawned < 320) {
             pid_t child = fork();
@@ -198,7 +200,7 @@ class _PressureBackend(GVisorBackend):
                 self.observed.setdefault("pids_events_before", pids_events.copy())
 
         def watch():
-            while not stop.wait(0.01):
+            while not stop.wait(0.005):
                 sample()
 
         watcher = threading.Thread(
