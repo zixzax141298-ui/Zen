@@ -292,7 +292,10 @@ class RealRunscResourcePressureTests(unittest.TestCase):
             if shutil.which(tool) is None:
                 raise AssertionError(f"resource-pressure suite requires {tool}")
 
-        cls._tmp = tempfile.TemporaryDirectory(prefix="zen-gvisor-pressure-")
+        cls._tmp = tempfile.TemporaryDirectory(
+            prefix="zen-gvisor-pressure-",
+            dir="/var/tmp",
+        )
         cls.addClassCleanup(cls._tmp.cleanup)
         base = Path(cls._tmp.name).resolve()
         base.chmod(0o755)
