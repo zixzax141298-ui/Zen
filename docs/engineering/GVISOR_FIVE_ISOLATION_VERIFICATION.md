@@ -13,7 +13,7 @@ certification or make the production backend executable.
 | Control | Required boundary | Real-runsc probe | Evidence limit |
 |---|---|---|---|
 | Process | Guest PID namespace, process lifecycle, verified stop | Host PID invisibility, timeout stop verification, process-group tests | Does not prove absence of every host-side helper leak |
-| Filesystem | Only explicit workspace bind; rootfs read-only; no host credentials | Host sentinel outside workspace is absent; root write denied | Does not prove every path, mount, symlink, or race condition |
+| Filesystem | Only explicit workspace bind; rootfs read-only; no host credentials | Host sentinel outside workspace is absent; peer workspace sentinel is absent; root write denied | Does not prove every path, mount, symlink, or race condition |
 | Network | Default deny; no host networking | Outbound TCP connection is blocked | One destination/protocol probe is not a complete egress policy audit |
 | Resources | CPU, memory, swap, task, wall-clock, stdout/stderr bounds | CPU RLIMIT probe; cgroup memory/swap/PID configuration and removal observation; timeout/output unit tests | Idle cgroup observation is not memory/PID pressure enforcement; CPU RLIMIT is per process, not aggregate CPU bandwidth |
 | Secrets | No ambient host credentials; explicit request allowlist only | Host-only environment sentinel is absent in guest | Does not prove all secret sources, file descriptors, mounted credentials, or logging paths |
