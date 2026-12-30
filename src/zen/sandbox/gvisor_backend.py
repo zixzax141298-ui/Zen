@@ -1127,7 +1127,9 @@ class GVisorBackend:
                     policy,
                     bundle_dir=bundle_dir,
                     rootfs_dir=rootfs_dir,
+                    container_id=container_id,
                 )
+                evidence.append(f"OBSERVED oci_cgroups_path=/{container_id}")
                 write_oci_bundle(
                     policy,
                     config,
