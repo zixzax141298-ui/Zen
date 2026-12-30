@@ -17,15 +17,15 @@ sandbox runtime.
 
 1. Open one billing account per tenant and currency.
 2. A trusted payment integration verifies a successful payment before calling
-   \`credit\`. The provider event ID is the idempotency key; the provider's
+   `credit`. The provider event ID is the idempotency key; the provider's
    canonical payment reference is unique within the tenant.
 3. Before dispatch, the control plane calculates an upper-bound reservation
-   and calls \`reserve\`. Insufficient available credit rejects admission.
+   and calls `reserve`. Insufficient available credit rejects admission.
 4. After execution, a trusted billing component calculates the actual
-   billable amount and calls \`settle\` with a unique usage-event ID.
+   billable amount and calls `settle` with a unique usage-event ID.
 5. The ledger posts the actual charge and releases the unused part of the
    reservation. If execution never starts or is safely cancelled before
-   billable work, the caller may call \`release\`.
+   billable work, the caller may call `release`.
 
 Actual charges greater than the reservation are rejected. The orchestrator
 must enforce the reserved cost ceiling and stop or deny further billable work
@@ -34,9 +34,9 @@ before an overrun; this module does not perform execution control.
 ## 3. Accounting invariants
 
 - One currency per tenant account; currency changes are rejected.
-- Amounts use \`Decimal\`, are finite and non-negative, and support at most
+- Amounts use `Decimal`, are finite and non-negative, and support at most
   eight decimal places. Floats are rejected.
-- Available balance is \`verified credits - settled charges - active holds\`.
+- Available balance is `verified credits - settled charges - active holds`.
 - A reservation reduces available balance before dispatch.
 - Settlement cannot exceed its reservation.
 - Unused reservation value is released after settlement.
@@ -61,7 +61,7 @@ Therefore:
 - Do not post charges directly from unverified Worker claims.
 - Platform-controlled events (for example, authenticated API operations) may
   be billed only under a separately defined and reviewed pricing policy.
-- The caller of \`credit\`, \`reserve\`, \`settle\`, and \`release\` must enforce
+- The caller of `credit`, `reserve`, `settle`, and `release` must enforce
   tenant authorization and execution lifecycle rules. This module is not an
   authentication boundary.
 
@@ -85,9 +85,9 @@ reconciliation, audit retention, spending controls, and independent review.
 
 Focused test command:
 
-\`\`\`bash
+```bash
 PYTHONPATH=src python -m pytest -q tests/platform/test_billing.py
-\`\`\`
+```
 
 Tests cover account currency, credit idempotency, payment-reference
 uniqueness, reservations, insufficient balance, settlement, release,
