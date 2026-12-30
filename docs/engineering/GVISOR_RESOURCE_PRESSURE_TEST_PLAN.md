@@ -15,6 +15,11 @@ tests pass on a disposable host.
 | Memory | 256 MiB (memory.max) | One guest allocation/touch workload capped at 384 MiB; execution timeout 15 seconds | memory.events increments oom and oom_kill; stop verified; cgroup removed |
 | Host tasks | 256 host tasks (pids.max) | One test-only host helper moved into the live workload cgroup; at most 320 fork attempts; children sleep 1.5 seconds; guest timeout 15 seconds | pids.events max increments; observed pids.current never exceeds 256; stop verified; cgroup removed |
 
+The observer first waits for the workload cgroup to appear, records the
+initial memory and PID event counters, and only then publishes a readiness
+marker in the private workspace. Both guest workloads block on that marker, so
+the pressure cannot begin before the baseline has been captured.
+
 The memory test runs a guest allocation workload against the existing 256 MiB
 cgroup limit. The 384 MiB allocation is intended to exceed that limit and
 provoke a cgroup OOM event.
@@ -25,7 +30,7 @@ ceiling on host tasks belonging to the sandbox cgroup (Sentry, Gofer, and
 threads), not an exact guest process count. To test the kernel controller
 without making a false guest-process claim, a small fixed test helper is
 started on the host, moves itself into the exact workload cgroup, and makes at
-most 320 fork attempts. The helper runs only fixed test code, is bounded to
+most 320 fork attempts. The helper waits for the observer's baseline-ready marker before forking. It runs only fixed test code, is bounded to
 1.5-second children, and must exit before runsc cleanup. This proves the
 kernel pids controller rejects additional host tasks in that cgroup; it does
 not prove a guest process quota.
@@ -52,15 +57,17 @@ not prove a guest process quota.
 
 **Memory pressure**
 1. The live cgroup reports memory.max=268435456.
-2. memory.events shows an increase in both oom and oom_kill.
-3. The runsc container stop is independently verified.
-4. Cleanup status is PROVEN and the workload cgroup is absent afterward.
+2. The event baseline is captured before the guest is released.
+3. memory.events shows an increase in both oom and oom_kill.
+4. The runsc container stop is independently verified.
+5. Cleanup status is PROVEN and the workload cgroup is absent afterward.
 
 **Host-task PID pressure**
 1. The live cgroup reports pids.max=256.
 2. pids.current approaches but never exceeds 256.
-3. pids.events max increases during the bounded host-helper fork pressure.
-4. The helper exits, the guest sleep workload is stopped, runsc stop is
+3. The event baseline is captured before the host helper starts forking.
+4. pids.events max increases during the bounded host-helper fork pressure.
+5. The helper exits, the guest sleep workload is stopped, runsc stop is
    independently verified, cleanup status is PROVEN, and the workload cgroup
    is absent afterward.
 

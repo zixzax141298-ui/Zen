@@ -54,12 +54,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ca-certificates curl zstd gcc
           arch="$(uname -m)"
-          runsc_url="https://storage.googleapis.com/gvisor/releases/release/latest/$arch"
+          runsc_version="release-20261230.0"
+          release_path="\${runsc_version#release-}"
+          runsc_url="https://storage.googleapis.com/gvisor/releases/release/$release_path/$arch"
           curl -fsSLo gvisor.tar.zstd "$runsc_url/gvisor.tar.zstd"
           curl -fsSLo gvisor.tar.zstd.sha512 "$runsc_url/gvisor.tar.zstd.sha512"
           sha512sum -c gvisor.tar.zstd.sha512
           sudo tar --zstd -xf gvisor.tar.zstd -C /usr/local/bin
-          runsc --version | tee -a artifacts/host.txt
+          runsc_output="$(runsc --version)"
+          printf '%s\n' "$runsc_output" | tee -a artifacts/host.txt
+          grep -F "$runsc_version" <<< "$runsc_output"
 
       - name: Set up Python
         uses: actions/setup-python@v7

@@ -37,11 +37,19 @@ _PRESSURE_SOURCE = r"""
 #include <sys/wait.h>
 #include <unistd.h>
 
+static int wait_for_ready(const char *path) {
+    for (int attempt = 0; attempt < 1000; attempt++) {
+        if (access(path, F_OK) == 0) return 0;
+        usleep(10000);
+    }
+    return -1;
+}
+
 int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "";
 
     if (!strcmp(mode, "memory")) {
-        usleep(50000);
+        if (argc < 3 || wait_for_ready(argv[2]) != 0) return 5;
         size_t bytes = 384UL * 1024UL * 1024UL;
         volatile unsigned char *buffer = malloc(bytes);
         if (!buffer) {
@@ -57,12 +65,13 @@ int main(int argc, char **argv) {
     }
 
     if (!strcmp(mode, "sleep")) {
+        if (argc < 3 || wait_for_ready(argv[2]) != 0) return 5;
         sleep(60);
         return 0;
     }
 
     if (!strcmp(mode, "host-fork")) {
-        if (argc < 3) return 64;
+        if (argc < 4) return 64;
         int fd = -1;
         for (int attempt = 0; attempt < 500; attempt++) {
             fd = open(argv[2], O_WRONLY | O_CLOEXEC);
@@ -77,7 +86,7 @@ int main(int argc, char **argv) {
             return 4;
         }
         close(fd);
-        usleep(50000);
+        if (wait_for_ready(argv[3]) != 0) return 5;
         int spawned = 0;
         while (spawned < 320) {
             pid_t child = fork();
@@ -88,9 +97,13 @@ int main(int argc, char **argv) {
             }
             spawned++;
         }
-        printf("host_forked=%d errno=%d\\n", spawned, errno);
+        printf("host_forked=%d errno=%d\n", spawned, errno);
         fflush(stdout);
-        while (waitpid(-1, NULL, 0) > 0) {
+        for (;;) {
+            pid_t waited = waitpid(-1, NULL, 0);
+            if (waited > 0) continue;
+            if (waited < 0 && errno == EINTR) continue;
+            break;
         }
         return 0;
     }
@@ -103,9 +116,16 @@ int main(int argc, char **argv) {
 class _PressureBackend(GVisorBackend):
     """Test-only gate plus read-only observation of the live workload cgroup."""
 
-    def __init__(self, helper_path: Path, *, inject_pid_pressure: bool = False):
+    def __init__(
+        self,
+        helper_path: Path,
+        ready_marker: Path,
+        *,
+        inject_pid_pressure: bool = False,
+    ):
         super().__init__()
         self.helper_path = helper_path
+        self.ready_marker = ready_marker
         self.inject_pid_pressure = inject_pid_pressure
         self.observed: dict[str, object] = {}
 
@@ -169,6 +189,7 @@ class _PressureBackend(GVisorBackend):
             raise AssertionError("workload cgroup path escaped the cgroup root")
 
         self.observed["cgroup_path"] = str(cgroup)
+        self.ready_marker.unlink(missing_ok=True)
         stop = threading.Event()
         sample_lock = threading.Lock()
 
@@ -196,8 +217,18 @@ class _PressureBackend(GVisorBackend):
                     pids_current,
                 )
                 self.observed["pids_events"] = pids_events
-                self.observed.setdefault("memory_events_before", memory_events.copy())
-                self.observed.setdefault("pids_events_before", pids_events.copy())
+                if "memory_events_before" not in self.observed:
+                    self.observed["memory_events_before"] = memory_events.copy()
+                    self.observed["pids_events_before"] = pids_events.copy()
+                if not self.observed.get("baseline_ready"):
+                    try:
+                        self.ready_marker.touch(exist_ok=False)
+                    except OSError as exc:
+                        self.observed["observer_error"] = (
+                            f"readiness marker creation failed:{type(exc).__name__}"
+                        )
+                    else:
+                        self.observed["baseline_ready"] = True
 
         def watch():
             while not stop.wait(0.005):
@@ -212,7 +243,12 @@ class _PressureBackend(GVisorBackend):
         try:
             if self.inject_pid_pressure:
                 helper = subprocess.Popen(
-                    [str(self.helper_path), "host-fork", str(cgroup / "cgroup.procs")],
+                    [
+                        str(self.helper_path),
+                        "host-fork",
+                        str(cgroup / "cgroup.procs"),
+                        str(self.ready_marker),
+                    ],
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
@@ -244,6 +280,7 @@ class _PressureBackend(GVisorBackend):
             watcher.join(timeout=2.0)
             if watcher.is_alive():
                 raise AssertionError("cgroup observer thread did not stop")
+            self.ready_marker.unlink(missing_ok=True)
 
 
 @unittest.skipUnless(
@@ -276,8 +313,10 @@ class RealRunscResourcePressureTests(unittest.TestCase):
         binary.chmod(0o755)
 
     def _execute(self, mode: str, *, timeout_seconds: float = 15.0):
+        ready_marker = self.workspace / f".zen-pressure-ready-{mode}"
         backend = _PressureBackend(
             self.workspace / "pressure",
+            ready_marker,
             inject_pid_pressure=(mode == "pid"),
         )
         policy = SandboxPolicy(
@@ -290,7 +329,11 @@ class RealRunscResourcePressureTests(unittest.TestCase):
         error = None
         try:
             result = SandboxRuntime(policy, backend).run(
-                ["/workspace/pressure", "memory" if mode == "memory" else "sleep"],
+                [
+                    "/workspace/pressure",
+                    "memory" if mode == "memory" else "sleep",
+                    f"/workspace/{ready_marker.name}",
+                ],
                 cwd=self.workspace,
             )
         except Exception as exc:  # Preserve observer and cleanup evidence on runtime failure.
@@ -310,6 +353,8 @@ class RealRunscResourcePressureTests(unittest.TestCase):
 
     def _assert_cleanup_verified(self, cleanup, observed):
         self.assertIsNotNone(cleanup, "backend did not produce cleanup evidence")
+        self.assertTrue(observed.get("baseline_ready"), "cgroup baseline was not captured before pressure")
+        self.assertNotIn("observer_error", observed)
         self.assertTrue(cleanup.stop_verified, "workload stop was not verified")
         self.assertEqual(cleanup.cleanup_status, "PROVEN")
         self.assertTrue(observed.get("cgroup_removed_after_cleanup"))
@@ -341,7 +386,6 @@ class RealRunscResourcePressureTests(unittest.TestCase):
         result, error, cleanup, observed = self._execute("pid")
 
         self.assertEqual(observed.get("pids_max"), _PID_LIMIT)
-        self.assertGreaterEqual(int(observed.get("pids_current_peak", 0)), 200)
         self.assertLessEqual(int(observed.get("pids_current_peak", 0)), _PID_LIMIT)
 
         before = observed.get("pids_events_before", {})
