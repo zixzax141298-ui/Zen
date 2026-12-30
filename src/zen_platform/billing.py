@@ -169,6 +169,9 @@ class PrepaidBillingLedger:
                     tenant_id, idempotency_key, "credit", fingerprint, prior_entry
                 )
                 return prior_entry
+            snapshot = self._snapshot_unlocked(tenant_id)
+            if snapshot.credited_total + amount > _MAX_AMOUNT:
+                raise BillingConflict("account credit ceiling reached")
             entry = self._append_entry(
                 tenant_id=tenant_id,
                 kind=EntryKind.CREDIT,
@@ -203,7 +206,7 @@ class PrepaidBillingLedger:
                 tenant_id, idempotency_key, "reserve", fingerprint
             )
             if replay is not None:
-                return replay  # type: ignore[return-value]
+                return self._reservations[replay.reservation_id]  # type: ignore[union-attr]
             snapshot = self._snapshot_unlocked(tenant_id)
             if snapshot.available_balance < amount:
                 raise InsufficientCredit("insufficient available credit")
@@ -428,6 +431,7 @@ class PrepaidBillingLedger:
         reservation_id: str | None = None,
         reference_id: str | None = None,
     ) -> LedgerEntry:
+        created_at = self._now()
         self._sequence += 1
         entry = LedgerEntry(
             entry_id=secrets.token_hex(16),
@@ -440,7 +444,7 @@ class PrepaidBillingLedger:
             execution_id=execution_id,
             reservation_id=reservation_id,
             reference_id=reference_id,
-            created_at=self._now(),
+            created_at=created_at,
         )
         self._entries.append(entry)
         return entry
