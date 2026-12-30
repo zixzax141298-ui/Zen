@@ -98,14 +98,13 @@ class _RealLifecycleBackend(GVisorBackend):
 
     def _run(self, argv, **kwargs):
         if self.allow_workspace_exec and argv[1:2] == ["run"]:
-            bundle = Path(argv[2].removeprefix("--bundle=")).resolve(strict=True)
+            bundle_arg = Path(argv[2].removeprefix("--bundle="))
+            if bundle_arg.is_symlink():
+                raise AssertionError("workspace-exec probe refuses a symlinked bundle")
+            bundle = bundle_arg.resolve(strict=True)
             # Only mutate the backend's private per-execution bundle. Never
             # follow a caller-controlled path or alter a shared/production bundle.
-            if (
-                bundle.name != "bundle"
-                or not bundle.parent.name.startswith("zen-gvisor-")
-                or bundle.is_symlink()
-            ):
+            if bundle.name != "bundle" or not bundle.parent.name.startswith("zen-gvisor-"):
                 raise AssertionError("workspace-exec probe requires a private bundle")
             config_path = bundle / "config.json"
             config = json.loads(config_path.read_text())
