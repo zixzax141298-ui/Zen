@@ -65,7 +65,10 @@ int main(int argc, char **argv) {
     }
 
     if (!strcmp(mode, "sleep")) {
-        if (argc < 3 || wait_for_ready(argv[2]) != 0) return 5;
+        if (argc < 4 || wait_for_ready(argv[2]) != 0) return 5;
+        int ready_fd = open(argv[3], O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+        if (ready_fd < 0) return 6;
+        close(ready_fd);
         sleep(60);
         return 0;
     }
@@ -120,12 +123,14 @@ class _PressureBackend(GVisorBackend):
         self,
         helper_path: Path,
         ready_marker: Path,
+        guest_started_marker: Path,
         *,
         inject_pid_pressure: bool = False,
     ):
         super().__init__()
         self.helper_path = helper_path
         self.ready_marker = ready_marker
+        self.guest_started_marker = guest_started_marker
         self.inject_pid_pressure = inject_pid_pressure
         self.observed: dict[str, object] = {}
 
@@ -243,7 +248,7 @@ class _PressureBackend(GVisorBackend):
                         str(self.helper_path),
                         "host-fork",
                         str(cgroup / "cgroup.procs"),
-                        str(self.ready_marker),
+                        str(self.guest_started_marker),
                     ],
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
@@ -313,9 +318,13 @@ class RealRunscResourcePressureTests(unittest.TestCase):
 
     def _execute(self, mode: str, *, timeout_seconds: float = 15.0):
         ready_marker = self.workspace / f".zen-pressure-ready-{mode}"
+        guest_started_marker = self.workspace / f".zen-guest-started-{mode}"
+        ready_marker.unlink(missing_ok=True)
+        guest_started_marker.unlink(missing_ok=True)
         backend = _PressureBackend(
             self.workspace / "pressure",
             ready_marker,
+            guest_started_marker,
             inject_pid_pressure=(mode == "pid"),
         )
         policy = SandboxPolicy(
@@ -332,6 +341,7 @@ class RealRunscResourcePressureTests(unittest.TestCase):
                     "/workspace/pressure",
                     "memory" if mode == "memory" else "sleep",
                     f"/workspace/{ready_marker.name}",
+                    f"/workspace/{guest_started_marker.name}",
                 ],
                 cwd=self.workspace,
             )
@@ -341,6 +351,7 @@ class RealRunscResourcePressureTests(unittest.TestCase):
             error = exc
             print(f"execution error: {type(exc).__name__}: {exc}")
 
+        guest_started_marker.unlink(missing_ok=True)
         cleanup = backend.last_cleanup
         observed = backend.observed
         cgroup_path = observed.get("cgroup_path")
