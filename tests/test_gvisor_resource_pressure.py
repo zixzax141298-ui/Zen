@@ -26,8 +26,6 @@ from zen.sandbox.gvisor_backend import GVisorBackend
 _ENABLED = os.environ.get("ZEN_REAL_RUNSC_RESOURCE_PRESSURE") == "1"
 _MEMORY_LIMIT = 256 * 1024 * 1024
 _PID_LIMIT = 256
-_MEMORY_ALLOCATION = 384 * 1024 * 1024
-_MAX_FORK_ATTEMPTS = 320
 
 _PRESSURE_SOURCE = r"""
 #include <errno.h>
@@ -115,8 +113,12 @@ class _PressureBackend(GVisorBackend):
         if raw_bundle.is_symlink():
             raise AssertionError("pressure harness refuses a symlinked bundle")
         bundle = raw_bundle.resolve(strict=True)
-        if bundle.name != "bundle" or not bundle.parent.name.startswith("zen-gvisor-"):
-            raise AssertionError("pressure harness requires a private execution bundle")
+        if bundle.name != "bundle" or not bundle.parent.name.startswith(
+            "zen-gvisor-"
+        ):
+            raise AssertionError(
+                "pressure harness requires a private execution bundle"
+            )
 
         config_path = bundle / "config.json"
         config = json.loads(config_path.read_text(encoding="utf-8"))
@@ -178,7 +180,10 @@ class _PressureBackend(GVisorBackend):
             while not stop.wait(0.01):
                 sample()
 
-        watcher = threading.Thread(target=watch, name="zen-cgroup-pressure-observer")
+        watcher = threading.Thread(
+            target=watch,
+            name="zen-cgroup-pressure-observer",
+        )
         watcher.start()
         try:
             return super()._run(argv, **kwargs)
@@ -293,7 +298,10 @@ class RealRunscResourcePressureTests(unittest.TestCase):
             "pids.events max counter did not increase under fork pressure",
         )
         self._assert_cleanup_verified(cleanup, observed)
-        self.assertIsNone(error, "fork-pressure workload should exit after reaping children")
+        self.assertIsNone(
+            error,
+            "fork-pressure workload should exit after reaping children",
+        )
         self.assertIsNotNone(result)
         self.assertEqual(result.exit_code, 0)
         self.assertIn(b"forked=", result.stdout)
