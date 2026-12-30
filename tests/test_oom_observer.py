@@ -38,7 +38,9 @@ class FixtureCase(unittest.TestCase):
         (base or self.cgroup).joinpath(name).write_text(text)
 
     def write_events(self, base, oom, kill):
-        self.put("memory.events", f"low 0\nhigh 0\nmax 0\noom {oom}\noom_kill {kill}\n", base)
+        self.put(
+            "memory.events", f"low 0\nhigh 0\nmax 0\noom {oom}\noom_kill {kill}\n", base
+        )
 
     def write_cgroup(self, *, oom=0, kill=0, current=1000, populated=1):
         self.put("memory.current", f"{current}\n")
@@ -361,7 +363,7 @@ class ProcessTests(FixtureCase):
 
 
 class AbsenceOfOomTests(FixtureCase):
-    """"No OOM" is a claim; each test removes one fact it depends on."""
+    """ "No OOM" is a claim; each test removes one fact it depends on."""
 
     def test_workload_that_never_ran_is_unknown(self):
         self.write_cgroup(populated=0)
@@ -479,8 +481,15 @@ class EvidenceTests(FixtureCase):
             [r["record"] for r in records], ["metadata", "sample", "summary"]
         )
         for key in (
-            "timestamp", "container_id", "cgroup_path", "processes", "metrics",
-            "oom_counters", "observer_status", "classification", "evidence_complete",
+            "timestamp",
+            "container_id",
+            "cgroup_path",
+            "processes",
+            "metrics",
+            "oom_counters",
+            "observer_status",
+            "classification",
+            "evidence_complete",
         ):
             self.assertIn(key, records[1])
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)

@@ -9,7 +9,9 @@ responsibility.
 import json
 import math
 import os
+import re
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from .contracts import SandboxRequest
 from .policy import SandboxPolicy
@@ -23,12 +25,19 @@ def _overlaps(left: Path, right: Path) -> bool:
     return left == right or left in right.parents or right in left.parents
 
 
+# Ceiling on host tasks in the sandbox cgroup (Sentry, gofer and their threads).
+# It is not an exact limit on the number of guest processes.
+SANDBOX_HOST_PIDS_LIMIT = 256
+_CGROUPS_PATH_PATTERN = re.compile(r"/zen-[0-9a-f]{1,60}")
+
+
 def build_oci_config(
     request: SandboxRequest,
     policy: SandboxPolicy,
     *,
     bundle_dir: Path,
     rootfs_dir: Path,
+    container_id: str | None = None,
     uid: int = 65534,
     gid: int = 65534,
 ) -> dict:
@@ -199,7 +208,7 @@ def build_oci_config(
         "/proc/sysrq-trigger",
     ]
 
-    return {
+    config: dict[str, Any] = {
         "ociVersion": "1.0.2",
         "process": {
             "terminal": False,
@@ -236,14 +245,23 @@ def build_oci_config(
                 {"type": "network"},
             ],
             "resources": {
+                # OCI memory.swap is memory plus swap; equal values disable swap.
                 "memory": {
                     "limit": policy.max_memory_bytes,
+                    "swap": policy.max_memory_bytes,
                 },
+                "pids": {"limit": SANDBOX_HOST_PIDS_LIMIT},
             },
             "maskedPaths": masked_paths,
             "readonlyPaths": readonly_paths,
         },
     }
+    if container_id is not None:
+        cgroups_path = f"/{container_id}"
+        if not _CGROUPS_PATH_PATTERN.fullmatch(cgroups_path):
+            raise OCIBundleError("container_id cannot name a sandbox cgroup")
+        config["linux"]["cgroupsPath"] = cgroups_path
+    return config
 
 
 MAX_OCI_CONFIG_BYTES = 1024 * 1024
@@ -509,11 +527,10 @@ def _validate_oci_config(
         },
         "process object",
     )
-    require_exact_keys(
-        linux,
-        {"namespaces", "resources", "maskedPaths", "readonlyPaths"},
-        "linux object",
-    )
+    linux_keys = {"namespaces", "resources", "maskedPaths", "readonlyPaths"}
+    if type(linux) is dict and "cgroupsPath" in linux:
+        linux_keys.add("cgroupsPath")
+    require_exact_keys(linux, linux_keys, "linux object")
 
     if process.get("terminal") is not False:
         raise OCIBundleError("OCI terminal mode must be disabled")
@@ -702,12 +719,28 @@ def _validate_oci_config(
     resources = linux.get("resources")
     if type(resources) is not dict:
         raise OCIBundleError("OCI resources section is invalid")
-    require_exact_keys(resources, {"memory"}, "resources")
+    require_exact_keys(resources, {"memory", "pids"}, "resources")
+
+    pids = resources.get("pids")
+    if type(pids) is not dict:
+        raise OCIBundleError("OCI pids resource section is invalid")
+    require_exact_keys(pids, {"limit"}, "pids resource")
+    if type(pids.get("limit")) is not int or pids["limit"] != SANDBOX_HOST_PIDS_LIMIT:
+        raise OCIBundleError("OCI pids limit does not match the sandbox contract")
+
+    if "cgroupsPath" in linux:
+        cgroups_path = linux["cgroupsPath"]
+        if type(cgroups_path) is not str or not _CGROUPS_PATH_PATTERN.fullmatch(
+            cgroups_path
+        ):
+            raise OCIBundleError("OCI cgroupsPath violates the sandbox contract")
 
     memory = resources.get("memory")
     if type(memory) is not dict:
         raise OCIBundleError("OCI memory resource section is invalid")
-    require_exact_keys(memory, {"limit"}, "memory resource")
+    require_exact_keys(memory, {"limit", "swap"}, "memory resource")
+    if type(memory.get("swap")) is not int or memory["swap"] != memory.get("limit"):
+        raise OCIBundleError("OCI swap limit must disable swap")
     memory_limit = memory.get("limit")
     if type(memory_limit) is not int or memory_limit <= 0:
         raise OCIBundleError("OCI memory limit must be a positive integer")

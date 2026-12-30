@@ -20,6 +20,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -157,6 +158,70 @@ class RealRunscLifecycleTests(unittest.TestCase):
         self.assertNotEqual(result.exit_code, 0)
         self.assertIn(b"permission denied", result.stderr.lower())
         self.assertIs(result.stop_verified, True)
+
+    def test_workload_cgroup_is_configured_and_removed(self):
+        """Read-only look at the live cgroup. No memory pressure is created."""
+        root = Path("/sys/fs/cgroup")
+        self.assertTrue((root / "cgroup.controllers").is_file(), "needs cgroup v2")
+        seen = {}
+        done = threading.Event()
+        test = self
+
+        class Watching(_RealLifecycleBackend):
+            def _run(self, argv, **kwargs):
+                if argv[1:2] != ["run"]:
+                    return super()._run(argv, **kwargs)
+                cgroup = root / argv[3]
+
+                def watch():
+                    while not done.wait(0.05):
+                        try:
+                            values = {
+                                name: (cgroup / name).read_text().strip()
+                                for name in (
+                                    "memory.max",
+                                    "memory.swap.max",
+                                    "pids.max",
+                                    "pids.current",
+                                    "cgroup.procs",
+                                )
+                            }
+                        except OSError:
+                            continue
+                        if values["cgroup.procs"]:
+                            peak = max(
+                                int(values["pids.current"]),
+                                seen.get("peak", 0),
+                            )
+                            seen.update(values, peak=peak, path=cgroup)
+
+                watcher = threading.Thread(target=watch)
+                watcher.start()
+                try:
+                    return super()._run(argv, **kwargs)
+                finally:
+                    done.set()
+                    watcher.join()
+
+        backend = Watching(allow_workspace_exec=True)
+        policy = SandboxPolicy(workspace_root=test.workspace, timeout_seconds=3)
+        result = SandboxRuntime(policy, backend).run(
+            ["/workspace/probe", "sleep"], cwd=test.workspace
+        )
+
+        self.assertTrue(result.timed_out)
+        self.assertIn("path", seen, "workload cgroup was never observed")
+        print(
+            f"cgroup observation: pids_peak={seen['peak']} "
+            f"memory.max={seen['memory.max']} swap={seen['memory.swap.max']}"
+        )
+        self.assertEqual(seen["memory.max"], str(policy.max_memory_bytes))
+        self.assertEqual(seen["memory.swap.max"], "0")
+        self.assertEqual(seen["pids.max"], "256")
+        # Headroom check for an idle workload only; load is not exercised.
+        self.assertLess(seen["peak"], 128)
+        self.assertNotIn(str(os.getpid()), seen["cgroup.procs"].split())
+        self.assertFalse(seen["path"].exists(), "cgroup was not removed")
 
     def test_success_returns_output_with_verified_stop(self):
         result = self._run("hello")

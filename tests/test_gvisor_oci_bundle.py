@@ -689,6 +689,50 @@ class GVisorOCIBundleTests(unittest.TestCase):
                     )
                 self.assertFalse((self.bundle / "config.json").exists())
 
+    def test_disables_swap_and_bounds_host_tasks(self):
+        resources = self.build()["linux"]["resources"]
+        self.assertEqual(resources["memory"]["swap"], resources["memory"]["limit"])
+        self.assertEqual(resources["pids"], {"limit": 256})
+
+    def test_writer_accepts_the_sandbox_cgroup_path(self):
+        config = self.build(container_id="zen-0123abcd")
+        self.assertEqual(config["linux"]["cgroupsPath"], "/zen-0123abcd")
+        path = write_oci_bundle(
+            self.policy,
+            config,
+            bundle_dir=self.bundle,
+            workspace_dir=self.workspace,
+        )
+        self.assertIn("zen-0123abcd", path.read_text(encoding="utf-8"))
+
+    def test_unsafe_container_id_cannot_name_a_cgroup(self):
+        for container_id in ("zen-../x", "zen-a/b", "system.slice", "zen-", ""):
+            with self.subTest(container_id=container_id):
+                with self.assertRaises(OCIBundleError):
+                    self.build(container_id=container_id)
+
+    def test_writer_rejects_weakened_cgroup_settings(self):
+        mutations = (
+            lambda linux: linux.update({"cgroupsPath": "/"}),
+            lambda linux: linux.update({"cgroupsPath": "/system.slice"}),
+            lambda linux: linux["resources"].pop("pids"),
+            lambda linux: linux["resources"]["pids"].update({"limit": 100000}),
+            lambda linux: linux["resources"]["memory"].pop("swap"),
+            lambda linux: linux["resources"]["memory"].update({"swap": -1}),
+        )
+        for mutate in mutations:
+            config = self.build(container_id="zen-0123abcd")
+            mutate(config["linux"])
+            with self.subTest(linux=config["linux"]):
+                with self.assertRaises(OCIBundleError):
+                    write_oci_bundle(
+                        self.policy,
+                        config,
+                        bundle_dir=self.bundle,
+                        workspace_dir=self.workspace,
+                    )
+                self.assertFalse((self.bundle / "config.json").exists())
+
     def test_writer_rejects_memory_limit_above_policy(self):
         config = self.build()
         increased = self.policy.max_memory_bytes * 2

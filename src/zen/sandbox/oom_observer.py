@@ -52,9 +52,7 @@ OPTIONAL_FILES = (
 _KEYED_FILES = frozenset(
     {"memory.events", "memory.events.local", "memory.stat", "cgroup.events"}
 )
-_LIMIT_FILES = frozenset(
-    {"memory.max", "memory.high", "memory.swap.max", "pids.max"}
-)
+_LIMIT_FILES = frozenset({"memory.max", "memory.high", "memory.swap.max", "pids.max"})
 _MEMORY_STAT_KEYS = frozenset(
     {"anon", "file", "kernel", "shmem", "slab", "sock", "pgmajfault"}
 )
@@ -164,7 +162,7 @@ def read_process(proc_root: Path, pid: int) -> ProcessInfo:
         gone = status in ("missing", "error:ProcessLookupError")
         return ProcessInfo(pid, "gone" if gone else "unknown")
     try:
-        fields = text[text.rindex(")") + 2:].split()
+        fields = text[text.rindex(")") + 2 :].split()
         state, ppid, start = fields[0], int(fields[1]), int(fields[19])
     except (ValueError, IndexError):
         return ProcessInfo(pid, "unknown")
@@ -195,7 +193,11 @@ def read_host(proc_root: Path) -> dict[str, int | None]:
         text, _ = _read_text(proc_root / name)
         for line in (text or "").splitlines():
             parts = line.split()
-            if len(parts) >= 2 and parts[0] == key and _non_negative(parts[1]) is not None:
+            if (
+                len(parts) >= 2
+                and parts[0] == key
+                and _non_negative(parts[1]) is not None
+            ):
                 result[target] = int(parts[1]) * scale
     return result
 
@@ -245,7 +247,9 @@ class EvidenceWriter:
         self.truncated = False
 
     def write(self, record: Mapping[str, object], *, final: bool = False) -> bool:
-        line = (json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n").encode()
+        line = (
+            json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n"
+        ).encode()
         limit = self._limit if final else self._limit - self._RESERVE
         if self._written + len(line) > limit:
             self.truncated = True
@@ -795,16 +799,16 @@ def assess(
         ),
         # One known failure is a FAIL even when other facts are missing.
         "cleanup_cp2": judge(
-            False if False in cleanup_facts
-            else None if None in cleanup_facts
-            else True
+            False if False in cleanup_facts else None if None in cleanup_facts else True
         ),
         "cgroup_unpopulated": judge(True if summary.populated_zero_observed else None),
         "container_absent": judge(cleanup.container_absent_verified),
         "host_healthy": judge(host_healthy),
         "evidence_complete_and_checksummed": judge(
-            False if checksum_valid is False
-            else None if checksum_valid is None or not summary.complete
+            False
+            if checksum_valid is False
+            else None
+            if checksum_valid is None or not summary.complete
             else True
         ),
     }
