@@ -1,28 +1,29 @@
-"""Real runsc tests for the GVisorBackend lifecycle.
+"""Opt-in real-runsc acceptance probes for ZEN's five isolation dimensions.
 
-Opt in with ZEN_REAL_RUNSC=1 on a disposable Linux host, as root, with runsc
-and a static-capable gcc installed. When opted in, a missing prerequisite is a
-FAILURE, never a skip.
+Run only on a disposable Linux host as root with runsc and static-capable gcc:
+    ZEN_REAL_RUNSC=1 PYTHONPATH=src python3 -m pytest -q tests/test_gvisor_real_runsc.py
 
-Scope: each test observes one concrete behavior under real runsc. Together they
-do NOT prove the five isolation controls, cgroup enforcement, or cleanup of
-host processes. The test-only backend declares controls so the lifecycle can
-run; production GVisorBackend still refuses to execute.
+The test-only backend opens the production execution gate solely for these
+probes. It does not make production GVisorBackend trusted or prove all controls.
+Each test covers a narrow observable. In particular, cgroup file observation
+without resource pressure is configuration evidence, not enforcement proof.
 
-KNOWN DEVIATION: the production bundle mounts /workspace noexec and ships no
-binaries, so it cannot execute anything. To exercise the lifecycle, the test
-harness removes noexec from the written bundle. One test runs the unmodified
-bundle and asserts that execution fails.
+KNOWN DEVIATION: production /workspace is mounted noexec and ships no binaries.
+The harness removes noexec only in its private temporary OCI bundle for probes;
+the unmodified noexec behavior is tested separately. Never use this harness for
+tenant workloads or on a host whose state is not disposable.
 """
 
 import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from zen.sandbox import SandboxPolicy, SandboxRuntime
 from zen.sandbox.contracts import REQUIRED_CONTROLS, CapabilityReport
@@ -35,6 +36,7 @@ _PROBE_SOURCE = r"""
 #include <errno.h>
 #include <netinet/in.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -44,6 +46,14 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "hello")) { puts("hello-from-guest"); return 0; }
     if (!strcmp(mode, "exit7")) { return 7; }
     if (!strcmp(mode, "sleep")) { sleep(60); return 0; }
+    if (!strcmp(mode, "env")) {
+        puts(getenv(argv[2]) ? "PRESENT" : "ABSENT");
+        return 0;
+    }
+    if (!strcmp(mode, "spin")) {
+        volatile unsigned long long counter = 0;
+        for (;;) { counter++; }
+    }
     if (!strcmp(mode, "exists")) {
         puts(access(argv[2], F_OK) == 0 ? "PRESENT" : "ABSENT");
         return 0;
@@ -88,12 +98,32 @@ class _RealLifecycleBackend(GVisorBackend):
 
     def _run(self, argv, **kwargs):
         if self.allow_workspace_exec and argv[1:2] == ["run"]:
-            bundle = Path(argv[2].removeprefix("--bundle="))
-            config = json.loads((bundle / "config.json").read_text())
-            for mount in config["mounts"]:
-                if mount["destination"] == "/workspace":
-                    mount["options"].remove("noexec")
-            (bundle / "config.json").write_text(json.dumps(config))
+            bundle_arg = Path(argv[2].removeprefix("--bundle="))
+            if bundle_arg.is_symlink():
+                raise AssertionError("workspace-exec probe refuses a symlinked bundle")
+            bundle = bundle_arg.resolve(strict=True)
+            # Only mutate the backend's private per-execution bundle. Never
+            # follow a caller-controlled path or alter a shared/production bundle.
+            if bundle.name != "bundle" or not bundle.parent.name.startswith(
+                "zen-gvisor-"
+            ):
+                raise AssertionError("workspace-exec probe requires a private bundle")
+            config_path = bundle / "config.json"
+            config = json.loads(config_path.read_text())
+            workspace_mounts = [
+                mount
+                for mount in config["mounts"]
+                if mount.get("destination") == "/workspace"
+            ]
+            if len(workspace_mounts) != 1:
+                raise AssertionError("expected exactly one /workspace mount")
+            options = workspace_mounts[0].get("options", [])
+            if "noexec" not in options:
+                raise AssertionError(
+                    "production workspace mount unexpectedly lacks noexec"
+                )
+            options.remove("noexec")
+            config_path.write_text(json.dumps(config))
         return super()._run(argv, **kwargs)
 
     def execute(self, request, policy, output):
@@ -115,13 +145,18 @@ class RealRunscLifecycleTests(unittest.TestCase):
                 raise AssertionError(f"ZEN_REAL_RUNSC=1 requires {tool}")
 
         cls._tmp = tempfile.TemporaryDirectory()
+        # Register cleanup immediately: later setup steps can fail.
+        cls.addClassCleanup(cls._tmp.cleanup)
         base = Path(cls._tmp.name).resolve()
         base.chmod(0o755)
         cls.workspace = base / "workspace"
         cls.workspace.mkdir(mode=0o755)
+        cls.peer_workspace = base / "peer-workspace"
+        cls.peer_workspace.mkdir(mode=0o755)
+        cls.peer_sentinel = cls.peer_workspace / "peer-only"
+        cls.peer_sentinel.write_text("other-sandbox-only")
         cls.sentinel = base / "host-sentinel"
         cls.sentinel.write_text("host-only")
-
         source = base / "probe.c"
         source.write_text(_PROBE_SOURCE)
         binary = cls.workspace / "probe"
@@ -130,17 +165,35 @@ class RealRunscLifecycleTests(unittest.TestCase):
             check=True,
         )
         binary.chmod(0o755)
+        cls.host_process = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        cls.addClassCleanup(cls._stop_host_process, cls.host_process)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls._tmp.cleanup()
+    @staticmethod
+    def _stop_host_process(process):
+        if process.poll() is not None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=3)
 
-    def _run(self, *args, timeout_seconds=10, allow_workspace_exec=True):
+    def _run(
+        self, *args, timeout_seconds=10, allow_workspace_exec=True, **policy_overrides
+    ):
         backend = _RealLifecycleBackend(allow_workspace_exec=allow_workspace_exec)
         runtime = SandboxRuntime(
             SandboxPolicy(
                 workspace_root=self.workspace,
                 timeout_seconds=timeout_seconds,
+                **policy_overrides,
             ),
             backend,
         )
@@ -171,7 +224,29 @@ class RealRunscLifecycleTests(unittest.TestCase):
             def _run(self, argv, **kwargs):
                 if argv[1:2] != ["run"]:
                     return super()._run(argv, **kwargs)
-                cgroup = root / argv[3]
+                container_id = argv[3]
+                bundle_arg = argv[2]
+                if not bundle_arg.startswith("--bundle="):
+                    raise AssertionError("runsc invocation has no explicit bundle")
+                bundle = Path(bundle_arg.split("=", 1)[1]).resolve(strict=True)
+                config = json.loads((bundle / "config.json").read_text())
+                configured_path = config.get("linux", {}).get("cgroupsPath")
+                expected_path = f"/{container_id}"
+                if configured_path != expected_path:
+                    raise AssertionError(
+                        f"OCI cgroupsPath mismatch: {configured_path!r} != {expected_path!r}"
+                    )
+                # OCI cgroupsPath is absolute within the cgroup hierarchy.
+                # Validate components before mapping it beneath the mounted root.
+                parts = Path(configured_path).parts[1:]
+                if len(parts) != 1 or parts[0] in ("", ".", ".."):
+                    raise AssertionError("OCI cgroupsPath is not a safe direct child")
+                cgroup_root = root.resolve(strict=True)
+                cgroup = cgroup_root.joinpath(*parts)
+                if cgroup.parent != cgroup_root:
+                    raise AssertionError(
+                        "resolved workload cgroup escaped hierarchy root"
+                    )
 
                 def watch():
                     while not done.wait(0.05):
@@ -237,13 +312,37 @@ class RealRunscLifecycleTests(unittest.TestCase):
         self.assertTrue(result.timed_out)
         self.assertIs(result.stop_verified, True)
 
+    def test_host_process_is_not_visible_in_guest_pid_namespace(self):
+        self.assertIsNone(self.host_process.poll(), "host sentinel exited before probe")
+        result = self._run("exists", f"/proc/{self.host_process.pid}")
+        self.assertEqual(result.stdout.strip(), b"ABSENT")
+        self.assertIs(result.stop_verified, True)
+
     def test_host_file_outside_workspace_is_absent(self):
         result = self._run("exists", str(self.sentinel))
+        self.assertEqual(result.stdout.strip(), b"ABSENT")
+
+    def test_other_workspace_is_not_visible(self):
+        # The peer workspace exists on the host but is not mounted into this
+        # sandbox. This is a narrow cross-workspace filesystem boundary probe.
+        self.assertTrue(self.peer_sentinel.is_file())
+        result = self._run("exists", str(self.peer_sentinel))
         self.assertEqual(result.stdout.strip(), b"ABSENT")
 
     def test_root_filesystem_is_not_writable(self):
         result = self._run("write", "/should-not-exist")
         self.assertEqual(result.stdout.strip(), b"DENIED")
+
+    def test_host_environment_secret_is_not_inherited(self):
+        secret_name = "ZEN_HOST_ONLY_SECRET_SENTINEL"
+        with mock.patch.dict(os.environ, {secret_name: "never-print-this"}):
+            result = self._run("env", secret_name)
+        self.assertEqual(result.stdout.strip(), b"ABSENT")
+
+    def test_cpu_time_limit_is_enforced(self):
+        result = self._run("spin", timeout_seconds=5, max_cpu_seconds=1)
+        self.assertNotEqual(result.exit_code, 0)
+        self.assertIs(result.stop_verified, True)
 
     def test_outbound_tcp_is_blocked(self):
         result = self._run("connect")
