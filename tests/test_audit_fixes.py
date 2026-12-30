@@ -67,12 +67,15 @@ def test_reserved_message_mentions_name():
     assert matching, "expected ZSS-S025 diagnostic"
     msg = matching[0].message
     assert "length" in msg, f"message must name the symbol: {msg!r}"
-    assert "reserved" in msg.lower(), f"message must state reservation explicitly: {msg!r}"
+    assert "reserved" in msg.lower(), (
+        f"message must state reservation explicitly: {msg!r}"
+    )
 
 
 # ============================================================
 # Bagian 3 — ArrayValue homogenitas
 # ============================================================
+
 
 def test_array_rejects_heterogeneous_construction():
     assert _INT_KEY is not None, "element key untuk int tidak terdeteksi"
@@ -146,6 +149,7 @@ def test_array_attributes_are_read_only():
 # Bagian 4 — const tidak boleh dimutasi
 # ============================================================
 
+
 def test_const_reassign_rejected(run_program):
     result = run_program("const arr = [1]\narr = append(arr, 2)")
     assert result.error is not None, f"harus error, dapat: {result}"
@@ -167,6 +171,7 @@ def test_let_reassign_allowed(run_program):
 # Bagian 5 — Batas (adaptif terhadap sintaks parser)
 # ============================================================
 
+
 def test_empty_array_without_context_rejected(run_program):
     """[] tanpa anotasi tipe harus ditolak dengan pesan yang menyebut tipe."""
     result = run_program("let a = []")
@@ -182,6 +187,7 @@ def test_empty_array_with_type_context(run_program):
     assert result.error is None, (
         f"Array<Integer> dengan literal kosong harus valid: {result.error}"
     )
+
 
 def test_negative_index_nested(run_program):
     result = run_program("let a = [[1, 2]]\nlet x = a[0][-1]")

@@ -42,7 +42,6 @@ def legacy_program():
 
 
 class LegacyAstAdapterTests(unittest.TestCase):
-
     def test_adapter_clones_tree_and_preserves_original(self):
         original = legacy_program()
         source_id = SourceIdentifier.new()
@@ -87,10 +86,7 @@ class LegacyAstAdapterTests(unittest.TestCase):
         self.assertIsNone(adapted_function.parameter_spans)
         self.assertIn(
             "AST_FUNCTION_METADATA_MISSING",
-            {
-                item.code
-                for item in validate_ast(adapted).diagnostics
-            },
+            {item.code for item in validate_ast(adapted).diagnostics},
         )
 
     def test_adapter_requires_explicit_source_identifier(self):
@@ -123,7 +119,6 @@ class LegacyAstAdapterTests(unittest.TestCase):
                 LiteralExpr(sp(5, 6), 1),
                 False,
             ),
-
             FunctionDecl(
                 sp(11, 20),
                 "f",
@@ -140,22 +135,18 @@ class LegacyAstAdapterTests(unittest.TestCase):
                 name_span=sp(11, 12),
                 parameter_spans=(sp(13, 14),),
             ),
-
             IfStmt(
                 sp(21, 40),
                 IdentifierExpr(sp(22, 23), "c"),
                 BlockStmt(sp(24, 30), ()),
                 BlockStmt(sp(31, 39), ()),
             ),
-
             WhileStmt(
                 sp(41, 50),
                 IdentifierExpr(sp(42, 43), "w"),
                 BlockStmt(sp(44, 49), ()),
             ),
-
             ReturnStmt(sp(51, 55), None),
-
             ExpressionStmt(
                 sp(56, 64),
                 CallExpr(
@@ -164,7 +155,6 @@ class LegacyAstAdapterTests(unittest.TestCase):
                     (LiteralExpr(sp(61, 62), 3),),
                 ),
             ),
-
             ExpressionStmt(
                 sp(65, 70),
                 UnaryExpr(
@@ -173,7 +163,6 @@ class LegacyAstAdapterTests(unittest.TestCase):
                     IdentifierExpr(sp(67, 68), "x"),
                 ),
             ),
-
             ExpressionStmt(
                 sp(71, 77),
                 GroupingExpr(
@@ -181,7 +170,6 @@ class LegacyAstAdapterTests(unittest.TestCase):
                     LiteralExpr(sp(73, 74), 4),
                 ),
             ),
-
             ExpressionStmt(
                 sp(78, 85),
                 AssignExpr(
@@ -190,7 +178,6 @@ class LegacyAstAdapterTests(unittest.TestCase):
                     LiteralExpr(sp(82, 83), 5),
                 ),
             ),
-
             ExpressionStmt(
                 sp(86, 95),
                 BinaryExpr(

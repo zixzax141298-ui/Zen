@@ -6,6 +6,7 @@ Scope and limits (stated explicitly):
 - They do not exercise SandboxRuntime.run() and do not prove any isolation
   control. Integration status remains NOT_TESTED until CI runs real runsc.
 """
+
 import pytest
 
 from zen.sandbox.contracts import SandboxExecutionError, SandboxRequest
@@ -28,6 +29,7 @@ def _fake_runsc(tmp_path, exit_code=0):
 
 # ---- P1-03: device isolation -------------------------------------------------
 
+
 def test_rootfs_creates_no_device_nodes(tmp_path):
     rootfs = tmp_path / "rootfs"
     request = SandboxRequest(("/workspace/main.py",), tmp_path)
@@ -47,6 +49,7 @@ def test_host_path_executable_is_rejected(tmp_path):
 
 
 # ---- P1-04: lifecycle termination --------------------------------------------
+
 
 def test_kill_container_invokes_runsc_kill_all_and_records_success(tmp_path):
     runsc, log = _fake_runsc(tmp_path, exit_code=0)

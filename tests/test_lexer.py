@@ -6,21 +6,25 @@ from src.zen.lexer import Lexer, LexerError, TokenType
 
 
 class LexerTests(unittest.TestCase):
-
     def test_empty_source(self):
         tokens = Lexer("").tokenize()
         self.assertEqual(tokens[0].type, TokenType.EOF)
 
     def test_keywords(self):
-        tokens = Lexer(
-            "let const fn if else while true false null return"
-        ).tokenize()
+        tokens = Lexer("let const fn if else while true false null return").tokenize()
 
         expected = [
-            TokenType.LET, TokenType.CONST, TokenType.FN,
-            TokenType.IF, TokenType.ELSE, TokenType.WHILE,
-            TokenType.TRUE, TokenType.FALSE, TokenType.NULL,
-            TokenType.RETURN, TokenType.EOF,
+            TokenType.LET,
+            TokenType.CONST,
+            TokenType.FN,
+            TokenType.IF,
+            TokenType.ELSE,
+            TokenType.WHILE,
+            TokenType.TRUE,
+            TokenType.FALSE,
+            TokenType.NULL,
+            TokenType.RETURN,
+            TokenType.EOF,
         ]
 
         self.assertEqual([t.type for t in tokens], expected)
@@ -82,13 +86,21 @@ class LexerTests(unittest.TestCase):
         tokens = Lexer(source).tokenize()
 
         expected = [
-            TokenType.PLUS, TokenType.MINUS,
-            TokenType.STAR, TokenType.SLASH,
-            TokenType.PERCENT, TokenType.ASSIGN,
-            TokenType.EQUAL, TokenType.NOT_EQUAL,
-            TokenType.LESS, TokenType.LESS_EQUAL,
-            TokenType.GREATER, TokenType.GREATER_EQUAL,
-            TokenType.BANG, TokenType.AND, TokenType.OR,
+            TokenType.PLUS,
+            TokenType.MINUS,
+            TokenType.STAR,
+            TokenType.SLASH,
+            TokenType.PERCENT,
+            TokenType.ASSIGN,
+            TokenType.EQUAL,
+            TokenType.NOT_EQUAL,
+            TokenType.LESS,
+            TokenType.LESS_EQUAL,
+            TokenType.GREATER,
+            TokenType.GREATER_EQUAL,
+            TokenType.BANG,
+            TokenType.AND,
+            TokenType.OR,
             TokenType.EOF,
         ]
 
@@ -99,11 +111,16 @@ class LexerTests(unittest.TestCase):
         tokens = Lexer(source).tokenize()
 
         expected = [
-            TokenType.LEFT_PAREN, TokenType.RIGHT_PAREN,
-            TokenType.LEFT_BRACE, TokenType.RIGHT_BRACE,
-            TokenType.LEFT_BRACKET, TokenType.RIGHT_BRACKET,
-            TokenType.COMMA, TokenType.COLON,
-            TokenType.SEMICOLON, TokenType.EOF,
+            TokenType.LEFT_PAREN,
+            TokenType.RIGHT_PAREN,
+            TokenType.LEFT_BRACE,
+            TokenType.RIGHT_BRACE,
+            TokenType.LEFT_BRACKET,
+            TokenType.RIGHT_BRACKET,
+            TokenType.COMMA,
+            TokenType.COLON,
+            TokenType.SEMICOLON,
+            TokenType.EOF,
         ]
 
         self.assertEqual([t.type for t in tokens], expected)
@@ -224,8 +241,9 @@ class LexerTests(unittest.TestCase):
         tokens = Lexer("a\r\nb\rc\nd").tokenize()
         newlines = [t for t in tokens if t.type == TokenType.NEWLINE]
         self.assertEqual([t.lexeme for t in newlines], ["\r\n", "\r", "\n"])
-        self.assertEqual([(t.line, t.column) for t in newlines],
-                         [(1, 2), (2, 2), (3, 2)])
+        self.assertEqual(
+            [(t.line, t.column) for t in newlines], [(1, 2), (2, 2), (3, 2)]
+        )
         self.assertEqual((tokens[-1].line, tokens[-1].column), (4, 2))
 
     def test_tab_counts_as_one_column(self):
@@ -247,8 +265,7 @@ class LexerTests(unittest.TestCase):
         tokens = Lexer("a/*x\r\ny\rz*/b").tokenize()
         newlines = [t for t in tokens if t.type == TokenType.NEWLINE]
         self.assertEqual([t.lexeme for t in newlines], ["\r\n", "\r"])
-        self.assertEqual([(t.line, t.column) for t in newlines],
-                         [(1, 5), (2, 2)])
+        self.assertEqual([(t.line, t.column) for t in newlines], [(1, 5), (2, 2)])
         self.assertEqual((tokens[-2].line, tokens[-2].column), (3, 4))
 
     def test_escaped_newline_is_not_physical_newline(self):
@@ -363,7 +380,7 @@ class LexerTests(unittest.TestCase):
             ("illegal character", lambda nl: ("a" + nl + "@", (2, 1))),
             ("unterminated string", lambda nl: ('"abc' + nl + "def", (1, 1))),
             ("unterminated comment", lambda nl: ("a" + nl + "/* open", (2, 1))),
-            ("unknown escape", lambda nl: ('a' + nl + '"x\\q"', (2, 3))),
+            ("unknown escape", lambda nl: ("a" + nl + '"x\\q"', (2, 3))),
         ]
 
         for newline_name, newline in newlines.items():
@@ -450,9 +467,7 @@ class TokenSafetyTests(unittest.TestCase):
 
         for value in (None, 42, 3.14, "hello"):
             with self.subTest(value=value):
-                token = Token(
-                    TokenType.IDENTIFIER, "name", value, 1, 1
-                )
+                token = Token(TokenType.IDENTIFIER, "name", value, 1, 1)
                 self.assertEqual(token.literal, value)
 
     def test_tokenize_returns_independent_lists(self):
@@ -483,7 +498,6 @@ class TokenSafetyTests(unittest.TestCase):
 
 
 class ResourceSafetyTests(unittest.TestCase):
-
     def test_resource_limits_are_fixed(self):
         self.assertEqual(lexer_module.MAX_SOURCE_CHARS, 2_097_152)
         self.assertEqual(lexer_module.MAX_IDENTIFIER_CHARS, 256)

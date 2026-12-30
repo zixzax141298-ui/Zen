@@ -30,9 +30,7 @@ class IndexWriteTests(unittest.TestCase):
         self.assertEqual(execute("let a = [[1], [2]]\na[1][0] = 7\na[1][0]"), 7)
 
     def test_value_semantics_alias_unchanged(self):
-        self.assertEqual(
-            execute("let a = [1, 2]\nlet b = a\nb[0] = 9\na[0]"), 1
-        )
+        self.assertEqual(execute("let a = [1, 2]\nlet b = a\nb[0] = 9\na[0]"), 1)
 
     def test_write_element_type_checked_statically(self):
         self.assertIn("ZSS-S022", _codes("let a = [1]\na[0] = true"))
@@ -61,6 +59,7 @@ class IndexWriteTests(unittest.TestCase):
 
     def test_write_to_non_identifier_root_rejected_by_parser(self):
         from zen.parser.diagnostics import ParseError
+
         with self.assertRaises(ParseError):
             parse("1[0] = 2")
 
@@ -97,11 +96,15 @@ class BuiltinTests(unittest.TestCase):
         self.assertEqual(execute("let a: Array<Integer> = []\nlength(a)"), 0)
 
     def test_append_returns_new_array(self):
-        self.assertEqual(execute("let a = [1]\nlet b = append(a, 2)\nlength(a) + length(b)"), 3)
+        self.assertEqual(
+            execute("let a = [1]\nlet b = append(a, 2)\nlength(a) + length(b)"), 3
+        )
 
     def test_append_empty_literal_with_context(self):
         self.assertEqual(
-            execute("let a: Array<Array<Integer>> = []\nlet b = append(a, [])\nlength(b)"),
+            execute(
+                "let a: Array<Array<Integer>> = []\nlet b = append(a, [])\nlength(b)"
+            ),
             1,
         )
 
@@ -114,7 +117,9 @@ class BuiltinTests(unittest.TestCase):
 
     def test_remove_returns_new_array(self):
         self.assertEqual(execute("let a = [1, 2, 3]\nlet b = remove(a, 0)\nb[0]"), 2)
-        self.assertEqual(execute("let a = [1, 2, 3]\nlet b = remove(a, 0)\nlength(a)"), 3)
+        self.assertEqual(
+            execute("let a = [1, 2, 3]\nlet b = remove(a, 0)\nlength(a)"), 3
+        )
 
     def test_remove_out_of_bounds(self):
         with self.assertRaisesRegex(ZenRuntimeError, "out of bounds"):

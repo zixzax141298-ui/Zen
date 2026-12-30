@@ -37,8 +37,7 @@ def test_install_and_uninstall_preserve_user_config(shell, isolated_home):
     assert installed.count(installer._END) == 1
 
     completion_file = (
-        data_home / "zen" / "completions"
-        / ("zen.bash" if shell == "bash" else "_zen")
+        data_home / "zen" / "completions" / ("zen.bash" if shell == "bash" else "_zen")
     )
     installed_script = completion_file.read_text(encoding="utf-8")
     if shell == "zsh":
@@ -56,9 +55,7 @@ def test_install_and_uninstall_preserve_user_config(shell, isolated_home):
 
 
 @pytest.mark.parametrize("shell", ["bash", "zsh"])
-def test_install_refuses_to_overwrite_unowned_completion_file(
-    shell, isolated_home
-):
+def test_install_refuses_to_overwrite_unowned_completion_file(shell, isolated_home):
     _, data_home = isolated_home
     completion_dir = data_home / "zen" / "completions"
     completion_dir.mkdir(parents=True)
@@ -87,9 +84,7 @@ def test_install_rejects_symlink_completion_file(isolated_home, tmp_path):
     assert target.read_text(encoding="utf-8") == "outside data\n"
 
 
-def test_install_rejects_symlink_data_directory(
-    isolated_home, tmp_path, monkeypatch
-):
+def test_install_rejects_symlink_data_directory(isolated_home, tmp_path, monkeypatch):
     home, _ = isolated_home
     real_data = tmp_path / "real-data"
     real_data.mkdir()
@@ -112,10 +107,14 @@ def test_install_rejects_duplicate_config_markers(isolated_home):
     home, _ = isolated_home
     rc_file = home / ".bashrc"
     rc_file.write_text(
-        installer._START + "\n"
-        + installer._END + "\n"
-        + installer._START + "\n"
-        + installer._END + "\n",
+        installer._START
+        + "\n"
+        + installer._END
+        + "\n"
+        + installer._START
+        + "\n"
+        + installer._END
+        + "\n",
         encoding="utf-8",
     )
     with pytest.raises(installer.CompletionInstallError):
@@ -198,7 +197,9 @@ def test_uninstall_rolls_back_both_files_if_config_write_fails_after_replace(
         return result
 
     monkeypatch.setattr(installer, "_atomic_write", fail_after_rc_replace)
-    with pytest.raises(installer.CompletionInstallError, match="uninstall config failure"):
+    with pytest.raises(
+        installer.CompletionInstallError, match="uninstall config failure"
+    ):
         installer.uninstall_completion("bash")
 
     assert rc_file.read_text(encoding="utf-8") == installed_config
@@ -281,15 +282,12 @@ def test_cli_install_uninstall_round_trip(tmp_path, monkeypatch, capsys, shell):
     assert install_output.err == ""
 
     completion_file = (
-        data_home / "zen" / "completions"
-        / ("zen.bash" if shell == "bash" else "_zen")
+        data_home / "zen" / "completions" / ("zen.bash" if shell == "bash" else "_zen")
     )
     assert completion_file.is_file()
     installed_script = completion_file.read_text(encoding="utf-8")
     if shell == "bash":
-        assert installed_script.startswith(
-            "# ZEN-COMPLETION-MANAGED: bash\n"
-        )
+        assert installed_script.startswith("# ZEN-COMPLETION-MANAGED: bash\n")
     else:
         assert installed_script.startswith(
             "#compdef zen\n# ZEN-COMPLETION-MANAGED: zsh\n"
@@ -322,7 +320,9 @@ def test_existing_rc_permissions_are_preserved(shell, isolated_home):
     rc_file.write_text("# user config\n", encoding="utf-8")
     rc_file.chmod(0o600)
 
-    script = "# bash completion\n" if shell == "bash" else "#compdef zen\n# zsh completion\n"
+    script = (
+        "# bash completion\n" if shell == "bash" else "#compdef zen\n# zsh completion\n"
+    )
     installer.install_completion(shell, script)
     assert stat.S_IMODE(rc_file.stat().st_mode) == 0o600
 

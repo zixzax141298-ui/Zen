@@ -31,7 +31,14 @@ def run_program():
     def _run(src: str) -> RunResult:
         try:
             return RunResult(value=execute(src))
-        except (TypeError, LexerError, ParseError, ValueError, SemanticError, ZenRuntimeError) as exc:
+        except (
+            TypeError,
+            LexerError,
+            ParseError,
+            ValueError,
+            SemanticError,
+            ZenRuntimeError,
+        ) as exc:
             return RunResult(error=exc)
 
     return _run

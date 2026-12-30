@@ -234,8 +234,7 @@ def fingerprint_ast(program: Program) -> str:
 
     if not validation.is_valid or not validation.complete:
         diagnostic_codes = tuple(
-            diagnostic.code
-            for diagnostic in validation.diagnostics
+            diagnostic.code for diagnostic in validation.diagnostics
         )
 
         codes_text = (
@@ -245,8 +244,7 @@ def fingerprint_ast(program: Program) -> str:
         )
 
         raise ASTFingerprintError(
-            "AST validation failed; fingerprint generation refused: "
-            + codes_text,
+            "AST validation failed; fingerprint generation refused: " + codes_text,
             diagnostic_codes=diagnostic_codes,
         )
 

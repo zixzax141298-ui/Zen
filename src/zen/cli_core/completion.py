@@ -3,6 +3,7 @@
 The parser is the single source of truth for commands, aliases, options,
 choices, and positional argument types. No command names are maintained here.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -11,7 +12,9 @@ from pathlib import Path
 from typing import Any
 
 
-def _subparser_action(parser: argparse.ArgumentParser) -> argparse._SubParsersAction | None:
+def _subparser_action(
+    parser: argparse.ArgumentParser,
+) -> argparse._SubParsersAction | None:
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
             return action
@@ -28,8 +31,14 @@ def _positionals(parser: argparse.ArgumentParser) -> list[argparse.Action]:
 
 def _takes_value(action: argparse.Action) -> bool:
     return action.nargs != 0 and not isinstance(
-        action, (argparse._StoreTrueAction, argparse._StoreFalseAction,
-                 argparse._CountAction, argparse._HelpAction, argparse._VersionAction)
+        action,
+        (
+            argparse._StoreTrueAction,
+            argparse._StoreFalseAction,
+            argparse._CountAction,
+            argparse._HelpAction,
+            argparse._VersionAction,
+        ),
     )
 
 
@@ -55,7 +64,14 @@ def _metadata(parser: argparse.ArgumentParser) -> dict[str, Any]:
     if sub is not None:
         for name, child in sub.choices.items():
             commands.append(name)
-            root = next((n for n, p in sub.choices.items() if p is child and n not in canonical), name)
+            root = next(
+                (
+                    n
+                    for n, p in sub.choices.items()
+                    if p is child and n not in canonical
+                ),
+                name,
+            )
             canonical[name] = root
             parsers.setdefault(root, child)
     return {
@@ -77,8 +93,12 @@ def render_bash_completion(parser: argparse.ArgumentParser) -> str:
     program = m["program"]
     func = "_" + program.replace("-", "_") + "_complete"
     commands = _bash_words(m["commands"])
-    global_opts = _bash_words([o for a in m["global_options"] for o in a.option_strings])
-    global_values = _bash_words([o for a in m["global_options"] if _takes_value(a) for o in a.option_strings])
+    global_opts = _bash_words(
+        [o for a in m["global_options"] for o in a.option_strings]
+    )
+    global_values = _bash_words(
+        [o for a in m["global_options"] if _takes_value(a) for o in a.option_strings]
+    )
 
     command_cases: list[str] = []
     value_completion_cases: list[str] = []
@@ -95,15 +115,15 @@ def render_bash_completion(parser: argparse.ArgumentParser) -> str:
                 if choices_for_option:
                     equals_completion_cases.append(
                         f"        {shlex.quote(alias + ':' + option)}) "
-                        'COMPREPLY=(); while IFS= read -r candidate; do '
+                        "COMPREPLY=(); while IFS= read -r candidate; do "
                         'COMPREPLY+=("${cur%%=*}=${candidate}"); done '
                         f'< <(compgen -W {shlex.quote(_bash_words(choices_for_option))} -- "${{cur#*=}}"); '
-                        'return 0 ;;'
+                        "return 0 ;;"
                     )
                 elif action.type is Path:
                     equals_completion_cases.append(
                         f"        {shlex.quote(alias + ':' + option)}) "
-                        'COMPREPLY=(); while IFS= read -r candidate; do '
+                        "COMPREPLY=(); while IFS= read -r candidate; do "
                         '[[ "$candidate" == *.zen ]] && '
                         'COMPREPLY+=("${cur%%=*}=${candidate}"); done '
                         '< <(compgen -f -- "${cur#*=}"); return 0 ;;'
@@ -111,23 +131,27 @@ def render_bash_completion(parser: argparse.ArgumentParser) -> str:
                 else:
                     equals_completion_cases.append(
                         f"        {shlex.quote(alias + ':' + option)}) "
-                        'COMPREPLY=(); return 0 ;;'
+                        "COMPREPLY=(); return 0 ;;"
                     )
                 if choices_for_option:
-                    value_completion_cases.append(f"        {shlex.quote(alias + ':' + option)}) COMPREPLY=( $(compgen -W {shlex.quote(_bash_words(choices_for_option))} -- \"$cur\") ); return 0 ;;")
+                    value_completion_cases.append(
+                        f'        {shlex.quote(alias + ":" + option)}) COMPREPLY=( $(compgen -W {shlex.quote(_bash_words(choices_for_option))} -- "$cur") ); return 0 ;;'
+                    )
                 elif action.type is Path:
                     value_completion_cases.append(
                         f"        {shlex.quote(alias + ':' + option)}) "
-                        'COMPREPLY=(); while IFS= read -r candidate; do '
+                        "COMPREPLY=(); while IFS= read -r candidate; do "
                         'COMPREPLY+=("$candidate"); done '
                         '< <(compgen -f -- "$cur"); '
-                        'local filtered=() item; '
+                        "local filtered=() item; "
                         'for item in "${COMPREPLY[@]}"; do '
                         '[[ "$item" == *.zen ]] && filtered+=("$item"); '
                         'done; COMPREPLY=("${filtered[@]}"); return 0 ;;'
                     )
                 else:
-                    value_completion_cases.append(f"        {shlex.quote(alias + ':' + option)}) COMPREPLY=(); return 0 ;;")
+                    value_completion_cases.append(
+                        f"        {shlex.quote(alias + ':' + option)}) COMPREPLY=(); return 0 ;;"
+                    )
         positional = _positionals(child)
         kinds = _bash_words([_kind(a) for a in positional])
         choices = "|".join(",".join(_choices(a)) for a in positional)
@@ -145,23 +169,22 @@ def render_bash_completion(parser: argparse.ArgumentParser) -> str:
             if choices_for_option:
                 global_equals_completion_cases.append(
                     f"        *:{shlex.quote(option)}) "
-                    'COMPREPLY=(); while IFS= read -r candidate; do '
+                    "COMPREPLY=(); while IFS= read -r candidate; do "
                     'COMPREPLY+=("${cur%%=*}=${candidate}"); done '
                     f'< <(compgen -W {shlex.quote(_bash_words(choices_for_option))} -- "${{cur#*=}}"); '
-                    'return 0 ;;'
+                    "return 0 ;;"
                 )
             elif action.type is Path:
                 global_equals_completion_cases.append(
                     f"        *:{shlex.quote(option)}) "
-                    'COMPREPLY=(); while IFS= read -r candidate; do '
+                    "COMPREPLY=(); while IFS= read -r candidate; do "
                     '[[ "$candidate" == *.zen ]] && '
                     'COMPREPLY+=("${cur%%=*}=${candidate}"); done '
                     '< <(compgen -f -- "${cur#*=}"); return 0 ;;'
                 )
             else:
                 global_equals_completion_cases.append(
-                    f"        *:{shlex.quote(option)}) "
-                    'COMPREPLY=(); return 0 ;;'
+                    f"        *:{shlex.quote(option)}) COMPREPLY=(); return 0 ;;"
                 )
 
     return f'''# Bash completion for {program}; generated from argparse metadata.
@@ -252,7 +275,9 @@ def render_bash_completion(parser: argparse.ArgumentParser) -> str:
     return 0
 }}
 complete -F {func} {shlex.quote(program)}
-'''.replace("    for ((i=command_index_placeholder; i<COMP_CWORD; i++)); do :; done\n", "")
+'''.replace(
+        "    for ((i=command_index_placeholder; i<COMP_CWORD; i++)); do :; done\n", ""
+    )
 
 
 def render_zsh_completion(parser: argparse.ArgumentParser) -> str:
@@ -271,10 +296,12 @@ def render_zsh_completion(parser: argparse.ArgumentParser) -> str:
                 help_text = (action.help or "option").replace("[", "").replace("]", "")
                 if _takes_value(action):
                     if _choices(action):
-                        vals = " ".join(shlex.quote(value) for value in _choices(action))
+                        vals = " ".join(
+                            shlex.quote(value) for value in _choices(action)
+                        )
                         specs.append(f"{option}[{help_text}]:value:({vals})")
                     elif action.type is Path:
-                        specs.append(f"{option}[{help_text}]:file:_files -g \"*.zen\"")
+                        specs.append(f'{option}[{help_text}]:file:_files -g "*.zen"')
                     else:
                         specs.append(f"{option}[{help_text}]:value:")
                 else:
@@ -285,7 +312,7 @@ def render_zsh_completion(parser: argparse.ArgumentParser) -> str:
                 vals = " ".join(shlex.quote(v) for v in choices)
                 specs.append(f":{action.help or action.dest}:({vals})")
             elif action.type is Path:
-                specs.append(f":{action.help or action.dest}:_files -g \"*.zen\"")
+                specs.append(f':{action.help or action.dest}:_files -g "*.zen"')
             else:
                 specs.append(f"{action.dest}:value:")
         command_cases.append(
@@ -312,38 +339,36 @@ def render_zsh_completion(parser: argparse.ArgumentParser) -> str:
     ]
     global_value_skip = ""
     if global_value_options:
-        patterns = "|".join(
-            shlex.quote(option) for option in global_value_options
-        )
+        patterns = "|".join(shlex.quote(option) for option in global_value_options)
         equals_patterns = "|".join(
             shlex.quote(option + "=") + "*" for option in global_value_options
         )
-        global_value_skip = f'''                case "${{words[i]}}" in
+        global_value_skip = f"""                case "${{words[i]}}" in
                     {patterns}) i=$((i + 1)); continue ;;
                     {equals_patterns}) continue ;;
                 esac
-'''
+"""
 
-    return f'''#compdef {program}
+    return f"""#compdef {program}
 # Generated from argparse metadata.
 {func}() {{
     local state command="" i
     local -a command_specs
     _arguments -C \\
-        {' '.join(shlex.quote(spec) for spec in global_specs)} \\
+        {" ".join(shlex.quote(spec) for spec in global_specs)} \\
         '1:command:->command' \\
         '*::argument:->argument'
     case "$state" in
         command)
             command_specs=(
-{chr(10).join('                ' + shlex.quote(s) for s in command_specs)}
+{chr(10).join("                " + shlex.quote(s) for s in command_specs)}
             )
             _describe 'command' command_specs
             ;;
         argument)
             for ((i=1; i<CURRENT; i++)); do
 {global_value_skip}                case "${{words[i]}}" in
-{chr(10).join('                    ' + shlex.quote(n) + ') command="${words[i]}"; break ;;' for n in m["commands"])}
+{chr(10).join("                    " + shlex.quote(n) + ') command="${words[i]}"; break ;;' for n in m["commands"])}
                 esac
             done
             case "$command" in
@@ -354,7 +379,7 @@ def render_zsh_completion(parser: argparse.ArgumentParser) -> str:
     esac
 }}
 compdef {func} {program}
-'''
+"""
 
 
 def render_completion(shell: str, parser: argparse.ArgumentParser) -> str:

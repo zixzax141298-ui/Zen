@@ -22,34 +22,22 @@ def _tuple_of(
     """Materialize an iterable without exceeding its configured bound."""
 
     if isinstance(values, (str, bytes)):
-        raise TypeError(
-            f"{field_name} must be a collection, not text"
-        )
+        raise TypeError(f"{field_name} must be a collection, not text")
 
-    limit = (
-        MAX_DIRECT_CHILDREN
-        if child_collection
-        else max_items
-    )
+    limit = MAX_DIRECT_CHILDREN if child_collection else max_items
 
     try:
         iterator = iter(values)
     except TypeError as exc:
-        raise TypeError(
-            f"{field_name} must be iterable"
-        ) from exc
+        raise TypeError(f"{field_name} must be iterable") from exc
 
     result = []
 
     for item in iterator:
         if limit is not None and len(result) >= limit:
             if child_collection:
-                raise ValueError(
-                    f"{field_name} exceeds MAX_DIRECT_CHILDREN"
-                )
-            raise ValueError(
-                f"{field_name} exceeds configured item limit"
-            )
+                raise ValueError(f"{field_name} exceeds MAX_DIRECT_CHILDREN")
+            raise ValueError(f"{field_name} exceeds configured item limit")
 
         result.append(item)
 
@@ -77,13 +65,10 @@ class Node:
         if not isinstance(self.span, SourceSpan):
             raise TypeError("AST node span must be a SourceSpan")
 
-        if (
-            self.source_id is not None
-            and not isinstance(self.source_id, SourceIdentifier)
+        if self.source_id is not None and not isinstance(
+            self.source_id, SourceIdentifier
         ):
-            raise TypeError(
-                "AST node source_id must be a SourceIdentifier or None"
-            )
+            raise TypeError("AST node source_id must be a SourceIdentifier or None")
 
     @property
     def location(self) -> SourceLocation | None:
@@ -126,11 +111,15 @@ class VarDecl(Statement):
         super(VarDecl, self).__post_init__()
         if not isinstance(self.name, str):
             raise TypeError("Variable name must be a string")
-        if self.initializer is not None and not isinstance(self.initializer, Expression):
+        if self.initializer is not None and not isinstance(
+            self.initializer, Expression
+        ):
             raise TypeError("Variable initializer must be an Expression")
         if type(self.is_const) is not bool:
             raise TypeError("is_const must be a boolean")
-        if self.type_annotation is not None and not isinstance(self.type_annotation, TypeNode):
+        if self.type_annotation is not None and not isinstance(
+            self.type_annotation, TypeNode
+        ):
             raise TypeError("Variable type annotation must be a TypeNode")
         _validate_children(
             self,
@@ -184,14 +173,9 @@ class FunctionDecl(Statement):
 
         if self.parameter_spans is not None:
             if type(self.parameter_spans) is not tuple:
-                raise TypeError(
-                    "Function parameter_spans must be a tuple or None"
-                )
+                raise TypeError("Function parameter_spans must be a tuple or None")
 
-            if any(
-                not isinstance(item, SourceSpan)
-                for item in self.parameter_spans
-            ):
+            if any(not isinstance(item, SourceSpan) for item in self.parameter_spans):
                 raise TypeError(
                     "Function parameter_spans must contain SourceSpan values"
                 )
@@ -224,9 +208,19 @@ class IfStmt(Statement):
             raise TypeError("If condition must be an Expression")
         if not isinstance(self.then_branch, BlockStmt):
             raise TypeError("If then_branch must be a BlockStmt")
-        if self.else_branch is not None and not isinstance(self.else_branch, (BlockStmt, IfStmt)):
+        if self.else_branch is not None and not isinstance(
+            self.else_branch, (BlockStmt, IfStmt)
+        ):
             raise TypeError("If else_branch must be a BlockStmt, IfStmt, or None")
-        _validate_children(self, tuple(x for x in (self.condition, self.then_branch, self.else_branch) if x is not None), "branches")
+        _validate_children(
+            self,
+            tuple(
+                x
+                for x in (self.condition, self.then_branch, self.else_branch)
+                if x is not None
+            ),
+            "branches",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,7 +245,9 @@ class ReturnStmt(Statement):
         super(ReturnStmt, self).__post_init__()
         if self.value is not None and not isinstance(self.value, Expression):
             raise TypeError("Return value must be an Expression or None")
-        _validate_children(self, tuple(x for x in (self.value,) if x is not None), "value")
+        _validate_children(
+            self, tuple(x for x in (self.value,) if x is not None), "value"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -310,7 +306,9 @@ class BinaryExpr(Expression):
 
     def __post_init__(self) -> None:
         super(BinaryExpr, self).__post_init__()
-        if not isinstance(self.left, Expression) or not isinstance(self.right, Expression):
+        if not isinstance(self.left, Expression) or not isinstance(
+            self.right, Expression
+        ):
             raise TypeError("Binary operands must be Expressions")
         if not isinstance(self.operator, str):
             raise TypeError("Binary operator must be a string")

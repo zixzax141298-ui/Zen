@@ -69,38 +69,26 @@ class Diagnostic:
             raise ValueError("diagnostic message must be non-empty")
 
         if not isinstance(self.severity, DiagnosticSeverity):
-            raise TypeError(
-                "diagnostic severity must be DiagnosticSeverity"
-            )
+            raise TypeError("diagnostic severity must be DiagnosticSeverity")
 
         if type(self.component) is not str or not self.component:
             raise ValueError("diagnostic component must be non-empty")
 
-        if (
-            self.source_location is not None
-            and not isinstance(self.source_location, SourceLocation)
+        if self.source_location is not None and not isinstance(
+            self.source_location, SourceLocation
         ):
-            raise TypeError(
-                "source_location must be a SourceLocation or None"
-            )
+            raise TypeError("source_location must be a SourceLocation or None")
 
-        if self.line is not None and (
-            type(self.line) is not int or self.line < 1
-        ):
-            raise ValueError(
-                "diagnostic line must be a positive integer or None"
-            )
+        if self.line is not None and (type(self.line) is not int or self.line < 1):
+            raise ValueError("diagnostic line must be a positive integer or None")
 
         if self.column is not None and (
             type(self.column) is not int or self.column < 1
         ):
-            raise ValueError(
-                "diagnostic column must be a positive integer or None"
-            )
+            raise ValueError("diagnostic column must be a positive integer or None")
 
         if type(self.related_locations) is not tuple or any(
-            not isinstance(item, SourceLocation)
-            for item in self.related_locations
+            not isinstance(item, SourceLocation) for item in self.related_locations
         ):
             raise TypeError(
                 "related_locations must be a tuple of SourceLocation values"
@@ -132,9 +120,7 @@ class ASTValidationLimits:
             value = getattr(self, name)
 
             if type(value) is not int or value < 1:
-                raise ValueError(
-                    f"{name} must be a positive integer"
-                )
+                raise ValueError(f"{name} must be a positive integer")
 
             if value > ceiling:
                 raise ValueError(
@@ -186,10 +172,7 @@ def _node_location(node: Node) -> SourceLocation | None:
     source_id = getattr(node, "source_id", None)
     span = getattr(node, "span", None)
 
-    if (
-        isinstance(source_id, SourceIdentifier)
-        and isinstance(span, SourceSpan)
-    ):
+    if isinstance(source_id, SourceIdentifier) and isinstance(span, SourceSpan):
         try:
             span.__post_init__()
             return SourceLocation(source_id, span)
@@ -255,9 +238,7 @@ def _children_for_node(
             )
             complete = False
 
-        for index, value in enumerate(
-            islice(values, max_direct_children)
-        ):
+        for index, value in enumerate(islice(values, max_direct_children)):
             if not isinstance(value, expected):
                 emit(
                     "AST_CHILD_TYPE_INVALID",
@@ -368,9 +349,8 @@ def _children_for_node(
                 )
                 metadata_valid = False
             else:
-                if (
-                    type(parameters) is tuple
-                    and len(parameter_spans) != len(parameters)
+                if type(parameters) is tuple and len(parameter_spans) != len(
+                    parameters
                 ):
                     emit(
                         "AST_FUNCTION_PARAMETER_SPAN_COUNT_MISMATCH",
@@ -438,10 +418,7 @@ def _children_for_node(
                         metadata_valid = False
                         break
 
-                    if (
-                        previous_end is not None
-                        and item.start < previous_end
-                    ):
+                    if previous_end is not None and item.start < previous_end:
                         emit(
                             "AST_FUNCTION_METADATA_ORDER_INVALID",
                             "function name, parameter, and body spans must be ordered and non-overlapping",
@@ -768,11 +745,7 @@ def _validate_ast(
         *,
         related_nodes: tuple[object, ...] = (),
     ) -> None:
-        location = (
-            _node_location(node)
-            if isinstance(node, Node)
-            else None
-        )
+        location = _node_location(node) if isinstance(node, Node) else None
         related_locations = tuple(
             related
             for candidate in related_nodes
@@ -903,10 +876,7 @@ def _validate_ast(
         else:
             source_id = getattr(node, "source_id", None)
 
-            if (
-                source_id is not None
-                and not isinstance(source_id, SourceIdentifier)
-            ):
+            if source_id is not None and not isinstance(source_id, SourceIdentifier):
                 emit(
                     "AST_SOURCE_ID_INVALID",
                     "source_id must be a SourceIdentifier or None",
@@ -953,13 +923,11 @@ def _validate_ast(
                 complete = False
                 break
 
-        children, node_parameters, children_complete = (
-            _children_for_node(
-                node,
-                emit,
-                limits.max_direct_children,
-                require_function_metadata=require_function_metadata,
-            )
+        children, node_parameters, children_complete = _children_for_node(
+            node,
+            emit,
+            limits.max_direct_children,
+            require_function_metadata=require_function_metadata,
         )
 
         complete = complete and children_complete
@@ -997,10 +965,7 @@ def _validate_ast(
                         child,
                         related_nodes=(node,),
                     )
-                elif (
-                    previous_span is not None
-                    and child_span.start < previous_span.end
-                ):
+                elif previous_span is not None and child_span.start < previous_span.end:
                     emit(
                         "AST_SOURCE_ORDER_INVALID",
                         "child spans must be ordered and non-overlapping",
@@ -1017,8 +982,7 @@ def _validate_ast(
             stack.append((child, depth + 1, False))
 
     is_valid = not any(
-        item.severity is DiagnosticSeverity.ERROR
-        for item in diagnostics
+        item.severity is DiagnosticSeverity.ERROR for item in diagnostics
     )
 
     return ASTValidationResult(
@@ -1043,9 +1007,7 @@ def validate_ast(
         limits = ASTValidationLimits()
 
     if not isinstance(limits, ASTValidationLimits):
-        raise TypeError(
-            "limits must be ASTValidationLimits or None"
-        )
+        raise TypeError("limits must be ASTValidationLimits or None")
 
     return _validate_ast(
         program,
@@ -1065,9 +1027,7 @@ def require_child_span(
         raise TypeError("parent and child must be AST Nodes")
 
     if not parent.span.contains(child.span):
-        raise ValueError(
-            f"{field_name} span must be contained in parent span"
-        )
+        raise ValueError(f"{field_name} span must be contained in parent span")
 
 
 def require_ordered_children(
@@ -1083,19 +1043,12 @@ def require_ordered_children(
 
     for child in children:
         if not isinstance(child, Node):
-            raise TypeError(
-                f"{field_name} must contain only AST Nodes"
-            )
+            raise TypeError(f"{field_name} must contain only AST Nodes")
 
         require_child_span(parent, child, field_name)
 
-        if (
-            previous is not None
-            and child.span.start < previous.span.end
-        ):
-            raise ValueError(
-                f"{field_name} spans must be ordered and non-overlapping"
-            )
+        if previous is not None and child.span.start < previous.span.end:
+            raise ValueError(f"{field_name} spans must be ordered and non-overlapping")
 
         previous = child
 
@@ -1131,9 +1084,7 @@ def detect_cycles(root: Node) -> None:
 
         if child_id not in visited:
             visiting.add(child_id)
-            stack.append(
-                (child, iter_child_nodes(child))
-            )
+            stack.append((child, iter_child_nodes(child)))
 
 
 def detect_reused_nodes(root: Node) -> None:
@@ -1175,9 +1126,7 @@ def _unique_preorder(root: Node):
         seen.add(node_id)
         yield node
 
-        stack.extend(
-            reversed(tuple(iter_child_nodes(node)))
-        )
+        stack.extend(reversed(tuple(iter_child_nodes(node))))
 
 
 def count_nodes(root: Node) -> int:
@@ -1204,9 +1153,6 @@ def measure_depth(root: Node) -> int:
         seen.add(id(node))
         maximum = max(maximum, depth)
 
-        stack.extend(
-            (child, depth + 1)
-            for child in iter_child_nodes(node)
-        )
+        stack.extend((child, depth + 1) for child in iter_child_nodes(node))
 
     return maximum

@@ -125,12 +125,16 @@ class NewlineSeparationTests(unittest.TestCase):
 class DiagnosticQualityTests(unittest.TestCase):
     # AUD-Q-01: null assigned to an Array variable reports a type mismatch, not an element message.
     def test_null_assignment_message(self):
-        with self.assertRaisesRegex(ZenRuntimeError, "null does not match Array<Integer>"):
+        with self.assertRaisesRegex(
+            ZenRuntimeError, "null does not match Array<Integer>"
+        ):
             execute("fn f() { return null }\nlet a = [1]\na = f()")
 
     # AUD-Q-02: null in a typed declaration reports a type mismatch.
     def test_null_typed_declaration_message(self):
-        with self.assertRaisesRegex(ZenRuntimeError, "null does not match Array<Integer>"):
+        with self.assertRaisesRegex(
+            ZenRuntimeError, "null does not match Array<Integer>"
+        ):
             execute("fn f() { return null }\nlet a: Array<Integer> = f()")
 
     # AUD-Q-03: null as an element still reports the element-type message.
@@ -147,13 +151,13 @@ class StepLimitTests(unittest.TestCase):
             self.assertRaisesRegex(ZenRuntimeError, "step limit"),
         ):
             execute(
-                    "fn f(n) {\n"
-                    "if (n == 0) { return 1 }\n"
-                    "return [f(n - 1), f(n - 1)]\n"
-                    "}\n"
-                    "let r = f(12)\n"
-                    "r"
-                )
+                "fn f(n) {\n"
+                "if (n == 0) { return 1 }\n"
+                "return [f(n - 1), f(n - 1)]\n"
+                "}\n"
+                "let r = f(12)\n"
+                "r"
+            )
 
 
 if __name__ == "__main__":

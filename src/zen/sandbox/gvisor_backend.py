@@ -115,35 +115,33 @@ class CleanupReport:
             f"OBSERVED cleanup_termination_attempted={self.termination_attempted}",
             f"OBSERVED cleanup_termination_command_succeeded={self.termination_command_succeeded}",
         ]
-        lines.extend([
-            f"OBSERVED cleanup_stop_verification_attempted={self.stop_verification_attempted}",
-            f"OBSERVED cleanup_stop_verified={self.stop_verified}",
-            f"OBSERVED cleanup_stop_verification_result={self.stop_verification_result}",
-        ])
+        lines.extend(
+            [
+                f"OBSERVED cleanup_stop_verification_attempted={self.stop_verification_attempted}",
+                f"OBSERVED cleanup_stop_verified={self.stop_verified}",
+                f"OBSERVED cleanup_stop_verification_result={self.stop_verification_result}",
+            ]
+        )
         if self.stop_verification_error:
             lines.append(
                 f"OBSERVED cleanup_stop_verification_error={self.stop_verification_error[:256]}"
             )
         if self.state_dir_path:
-            lines.append(
-                f"OBSERVED cleanup_state_dir_path={self.state_dir_path}"
-            )
-        lines.append(
-            f"OBSERVED cleanup_state_dir_retained={self.state_dir_retained}"
-        )
-        lines.append(
-            f"OBSERVED cleanup_state_dir_status={self.state_dir_status}"
-        )
+            lines.append(f"OBSERVED cleanup_state_dir_path={self.state_dir_path}")
+        lines.append(f"OBSERVED cleanup_state_dir_retained={self.state_dir_retained}")
+        lines.append(f"OBSERVED cleanup_state_dir_status={self.state_dir_status}")
         if self.termination_error:
             lines.append(
                 f"OBSERVED cleanup_termination_error={self.termination_error[:256]}"
             )
-        lines.extend([
-            f"OBSERVED cleanup_delete_attempted={self.delete_attempted}",
-            f"OBSERVED cleanup_delete_succeeded={self.delete_succeeded}",
-            f"OBSERVED cleanup_delete_verification_attempted={self.delete_verification_attempted}",
-            f"OBSERVED cleanup_delete_verified={self.delete_verified}",
-        ])
+        lines.extend(
+            [
+                f"OBSERVED cleanup_delete_attempted={self.delete_attempted}",
+                f"OBSERVED cleanup_delete_succeeded={self.delete_succeeded}",
+                f"OBSERVED cleanup_delete_verification_attempted={self.delete_verification_attempted}",
+                f"OBSERVED cleanup_delete_verified={self.delete_verified}",
+            ]
+        )
         if self.delete_error:
             lines.append(f"OBSERVED cleanup_delete_error={self.delete_error[:256]}")
         if self.delete_verification_error:
@@ -152,7 +150,9 @@ class CleanupReport:
             )
         lines.append(f"OBSERVED cleanup_state_dir_removed={self.state_dir_removed}")
         if self.state_dir_error:
-            lines.append(f"OBSERVED cleanup_state_dir_error={self.state_dir_error[:256]}")
+            lines.append(
+                f"OBSERVED cleanup_state_dir_error={self.state_dir_error[:256]}"
+            )
         if self.cleanup_error:
             lines.append(f"OBSERVED cleanup_error={self.cleanup_error[:1024]}")
         lines.append(f"OBSERVED cleanup_status={self.cleanup_status}")
@@ -166,13 +166,9 @@ class CleanupReport:
             and not self.termination_command_succeeded
             and not self.stop_verified
         )
-        container_cleanup_failed = (
-            self.delete_attempted and not self.delete_verified
-        )
+        container_cleanup_failed = self.delete_attempted and not self.delete_verified
         state_cleanup_failed = bool(self.state_dir_error)
-        stop_unverified = (
-            self.stop_verification_attempted and not self.stop_verified
-        )
+        stop_unverified = self.stop_verification_attempted and not self.stop_verified
         return (
             termination_failed
             or container_cleanup_failed
@@ -211,7 +207,6 @@ class RunscDiscoveryError(SandboxUnavailableError):
     """Raised when runsc cannot be located or validated for execution."""
 
 
-
 def _kill_process_group(
     proc: subprocess.Popen[bytes],
     process_group_id: int | None = None,
@@ -242,8 +237,6 @@ def _kill_process_group(
             proc.wait(timeout=2.0)
         except (subprocess.TimeoutExpired, OSError):
             pass
-
-
 
 
 def _stream_bounded(
@@ -283,8 +276,6 @@ def _stream_bounded(
         pass
 
     return buf, exceeded
-
-
 
 
 def _bounded_run(
@@ -329,9 +320,7 @@ def _bounded_run(
             bufsize=0,
         )
     except OSError as exc:
-        raise SandboxUnavailableError(
-            f"failed to spawn process: {argv[0]}"
-        ) from exc
+        raise SandboxUnavailableError(f"failed to spawn process: {argv[0]}") from exc
 
     # start_new_session=True makes the child's PID its initial PGID.
     # Capture this value immediately; getpgid(pid) can fail after leader exit.
@@ -443,7 +432,7 @@ def _bounded_run(
                             continue
 
                         chunk = stdin_data[
-                            stdin_offset:stdin_offset + min(65536, remaining)
+                            stdin_offset : stdin_offset + min(65536, remaining)
                         ]
 
                         written = os.write(stream.fileno(), chunk)
@@ -520,9 +509,7 @@ def _bounded_run(
                     pass
 
     if timed_out:
-        raise SandboxUnavailableError(
-            f"command timed out after {timeout}s: {argv[0]}"
-        )
+        raise SandboxUnavailableError(f"command timed out after {timeout}s: {argv[0]}")
 
     if exceeded:
         raise SandboxUnavailableError(
@@ -535,7 +522,6 @@ def _bounded_run(
         stdout=bytes(stdout_buf),
         stderr=bytes(stderr_buf),
     )
-
 
 
 def discover_runsc(
@@ -575,13 +561,9 @@ def discover_runsc(
     try:
         result = runner([path, "--version"])
     except SandboxUnavailableError as exc:
-        raise RunscDiscoveryError(
-            "runsc version command failed"
-        ) from exc
+        raise RunscDiscoveryError("runsc version command failed") from exc
     except Exception as exc:
-        raise RunscDiscoveryError(
-            "failed to obtain runsc version"
-        ) from exc
+        raise RunscDiscoveryError("failed to obtain runsc version") from exc
 
     raw = (result.stdout or b"") + b"\n" + (result.stderr or b"")
     text = raw.decode("utf-8", errors="replace").strip()
@@ -691,18 +673,16 @@ class GVisorBackend:
         executable_lookup: Callable[[str], str | None] = shutil.which,
         command_runner: Callable[..., subprocess.CompletedProcess[bytes]] | None = None,
     ):
-        self.host_probe = (
-            GVisorHostProbe() if host_probe is None else host_probe
-        )
+        self.host_probe = GVisorHostProbe() if host_probe is None else host_probe
         self._configured_runsc_path = runsc_path
         self._executable_lookup = executable_lookup
         self._command_runner = command_runner
         self._cached_runtime: RunscRuntimeInfo | None = None
-        self._last_cleanup_context: ContextVar[CleanupReport | None] = (
-            ContextVar("zen_gvisor_last_cleanup", default=None)
+        self._last_cleanup_context: ContextVar[CleanupReport | None] = ContextVar(
+            "zen_gvisor_last_cleanup", default=None
         )
-        self._last_evidence_context: ContextVar[tuple[str, ...]] = (
-            ContextVar("zen_gvisor_last_evidence", default=())
+        self._last_evidence_context: ContextVar[tuple[str, ...]] = ContextVar(
+            "zen_gvisor_last_evidence", default=()
         )
 
     @property
@@ -772,9 +752,7 @@ class GVisorBackend:
 
     def probe(self, policy: SandboxPolicy) -> CapabilityReport:
         if type(policy) is not SandboxPolicy:
-            raise SandboxUnavailableError(
-                "gVisor probe requires a valid SandboxPolicy"
-            )
+            raise SandboxUnavailableError("gVisor probe requires a valid SandboxPolicy")
 
         host_evidence = self.host_probe.collect()
         lines = [host_evidence.to_text(), ""]
@@ -785,14 +763,10 @@ class GVisorBackend:
             lines.append("OBSERVED runsc_discovery=success")
         except RunscDiscoveryError as exc:
             lines.append(f"OBSERVED runsc_discovery=failed:{exc}")
-            lines.append(
-                "NOTICE: runsc is unavailable; execution will be rejected"
-            )
+            lines.append("NOTICE: runsc is unavailable; execution will be rejected")
         except Exception as exc:  # noqa: BLE001 - Convert unexpected discovery failures into a fail-closed probe observation.
             lines.append(f"OBSERVED runsc_discovery=error:{type(exc).__name__}")
-            lines.append(
-                "NOTICE: runsc discovery failed; execution will be rejected"
-            )
+            lines.append("NOTICE: runsc discovery failed; execution will be rejected")
 
         lines.append("")
         lines.append(
@@ -843,14 +817,10 @@ class GVisorBackend:
                         max_output_bytes=8192,
                         env=env,
                     )
-                    report.termination_command_succeeded = (
-                        result.returncode == 0
-                    )
+                    report.termination_command_succeeded = result.returncode == 0
 
                     if result.returncode != 0:
-                        detail = (
-                            result.stderr or result.stdout or b""
-                        )[:256]
+                        detail = (result.stderr or result.stdout or b"")[:256]
                         report.termination_error = (
                             detail.decode("utf-8", errors="replace")
                             or f"runsc kill --all exited {result.returncode}"
@@ -858,17 +828,13 @@ class GVisorBackend:
 
                 except Exception as exc:  # noqa: BLE001 - Record unexpected termination failures and continue independent stop verification.
                     report.termination_command_succeeded = False
-                    report.termination_error = (
-                        f"{type(exc).__name__}:{exc}"
-                    )[:256]
+                    report.termination_error = (f"{type(exc).__name__}:{exc}")[:256]
 
             # A kill command's exit code is not proof of termination.
             # Verify independently, even when kill returned an error.
             report.stop_verification_attempted = True
             try:
-                verified, stop_detail = self._verify_stopped(
-                    runtime, container_id, env
-                )
+                verified, stop_detail = self._verify_stopped(runtime, container_id, env)
             except Exception as exc:  # noqa: BLE001 - Treat unexpected stop-verification failures as unverified.
                 verified = False
                 stop_detail = f"state query error:{type(exc).__name__}"
@@ -893,9 +859,7 @@ class GVisorBackend:
                     report.delete_succeeded = result.returncode == 0
 
                     if result.returncode != 0:
-                        detail = (
-                            result.stderr or result.stdout or b""
-                        )[:256]
+                        detail = (result.stderr or result.stdout or b"")[:256]
                         report.delete_error = (
                             detail.decode("utf-8", errors="replace")
                             or f"runsc delete exited {result.returncode}"
@@ -903,9 +867,7 @@ class GVisorBackend:
 
                 except Exception as exc:  # noqa: BLE001 - Record unexpected deletion failures and still verify container absence.
                     report.delete_succeeded = False
-                    report.delete_error = (
-                        f"{type(exc).__name__}:{exc}"
-                    )[:256]
+                    report.delete_error = (f"{type(exc).__name__}:{exc}")[:256]
 
                 # A zero exit from runsc delete is not proof of absence.
                 # Verify independently; preserve state unless absence is proven.
@@ -916,9 +878,7 @@ class GVisorBackend:
                     )
                 except Exception as exc:  # noqa: BLE001 - Treat unexpected absence-verification failures as unverified.
                     absent = False
-                    absence_detail = (
-                        f"state query error:{type(exc).__name__}"
-                    )
+                    absence_detail = f"state query error:{type(exc).__name__}"
                 report.delete_verified = absent
                 if not absent:
                     report.delete_verification_error = absence_detail[:256]
@@ -927,17 +887,11 @@ class GVisorBackend:
         # - no container was registered; or
         # - the container is verified stopped and then independently verified absent; or
         # - runsc explicitly reports that its state no longer exists.
-        state_cleanup_safe = (
-            not container_was_registered
-            or (
-                report.stop_verified
-                and (
-                    stop_detail == "absent"
-                    or (
-                        report.delete_attempted
-                        and report.delete_verified
-                    )
-                )
+        state_cleanup_safe = not container_was_registered or (
+            report.stop_verified
+            and (
+                stop_detail == "absent"
+                or (report.delete_attempted and report.delete_verified)
             )
         )
 
@@ -961,9 +915,7 @@ class GVisorBackend:
                 report.state_dir_removed = False
                 report.state_dir_retained = True
                 report.state_dir_status = "retained"
-                report.state_dir_error = (
-                    f"{type(exc).__name__}:{exc}"
-                )[:256]
+                report.state_dir_error = (f"{type(exc).__name__}:{exc}")[:256]
 
         self.last_cleanup = report
         return report
@@ -1010,14 +962,8 @@ class GVisorBackend:
                 continue
 
             if result.returncode != 0:
-                output = (
-                    (result.stderr or b"")
-                    + b"\n"
-                    + (result.stdout or b"")
-                )
-                detail = output.decode(
-                    "utf-8", errors="replace"
-                ).strip()
+                output = (result.stderr or b"") + b"\n" + (result.stdout or b"")
+                detail = output.decode("utf-8", errors="replace").strip()
 
                 expected_absent_message = (
                     f'FetchSpec failed: loading container "{container_id}": '
@@ -1027,9 +973,8 @@ class GVisorBackend:
                 if detail == expected_absent_message:
                     return True, "absent"
 
-                last_detail = (
-                    f"runsc state exited {result.returncode}"
-                    + (f": {detail[:192]}" if detail else "")
+                last_detail = f"runsc state exited {result.returncode}" + (
+                    f": {detail[:192]}" if detail else ""
                 )
                 continue
 
@@ -1038,11 +983,7 @@ class GVisorBackend:
             if status == "stopped":
                 return True, "stopped"
 
-            last_detail = (
-                "status unparseable"
-                if status is None
-                else f"status={status}"
-            )
+            last_detail = "status unparseable" if status is None else f"status={status}"
 
         return False, last_detail
 
@@ -1075,23 +1016,16 @@ class GVisorBackend:
                 continue
 
             if result.returncode != 0:
-                output = (
-                    (result.stderr or b"")
-                    + b"\n"
-                    + (result.stdout or b"")
-                )
-                detail = output.decode(
-                    "utf-8", errors="replace"
-                ).strip()
+                output = (result.stderr or b"") + b"\n" + (result.stdout or b"")
+                detail = output.decode("utf-8", errors="replace").strip()
                 expected_absent_message = (
                     f'FetchSpec failed: loading container "{container_id}": '
                     "file does not exist"
                 )
                 if detail == expected_absent_message:
                     return True, "absent"
-                last_detail = (
-                    f"runsc state exited {result.returncode}"
-                    + (f": {detail[:192]}" if detail else "")
+                last_detail = f"runsc state exited {result.returncode}" + (
+                    f": {detail[:192]}" if detail else ""
                 )
                 continue
 
@@ -1143,9 +1077,7 @@ class GVisorBackend:
         if type(policy) is not SandboxPolicy:
             raise SandboxExecutionError("policy must be a SandboxPolicy")
         if not isinstance(output, SandboxOutputCollector):
-            raise SandboxExecutionError(
-                "output must be a SandboxOutputCollector"
-            )
+            raise SandboxExecutionError("output must be a SandboxOutputCollector")
 
         # Gate on the backend itself, not only in SandboxRuntime: a direct
         # caller must not run a workload while any required control is unproven.
@@ -1173,18 +1105,14 @@ class GVisorBackend:
         evidence: list[str] = []
 
         try:
-            state_path = Path(
-                tempfile.mkdtemp(prefix="zen-gvisor-")
-            ).resolve()
+            state_path = Path(tempfile.mkdtemp(prefix="zen-gvisor-")).resolve()
             state_dir = state_path
             bundle_dir = state_path / "bundle"
             rootfs_dir = bundle_dir / "rootfs"
             bundle_dir.mkdir(parents=True, exist_ok=False)
 
             try:
-                rootfs_evidence = _prepare_minimal_rootfs(
-                    rootfs_dir, request, policy
-                )
+                rootfs_evidence = _prepare_minimal_rootfs(rootfs_dir, request, policy)
                 evidence.extend(rootfs_evidence)
             except SandboxExecutionError:
                 raise
@@ -1264,9 +1192,7 @@ class GVisorBackend:
                     ) from exc
                 else:
                     evidence.append(f"OBSERVED lifecycle=run_failed:{exc}")
-                    raise SandboxExecutionError(
-                        f"runsc run failed: {exc}"
-                    ) from exc
+                    raise SandboxExecutionError(f"runsc run failed: {exc}") from exc
 
             if timed_out:
                 evidence.append("OBSERVED stop_reason=timeout")
@@ -1310,14 +1236,10 @@ class GVisorBackend:
 
                 if cleanup.state_dir_error:
                     failures.append(
-                        "state directory cleanup failed: "
-                        + cleanup.state_dir_error
+                        "state directory cleanup failed: " + cleanup.state_dir_error
                     )
 
-                if (
-                    cleanup.stop_verification_attempted
-                    and not cleanup.stop_verified
-                ):
+                if cleanup.stop_verification_attempted and not cleanup.stop_verified:
                     failures.append(
                         "workload stop not verified: "
                         + (cleanup.stop_verification_error or "unknown")
@@ -1325,8 +1247,7 @@ class GVisorBackend:
 
                 evidence.append(
                     _single_line(
-                        "FAIL cleanup_security_relevant_failure="
-                        + "; ".join(failures)
+                        "FAIL cleanup_security_relevant_failure=" + "; ".join(failures)
                     )
                 )
 
@@ -1336,8 +1257,7 @@ class GVisorBackend:
                 # If execution already raised, Python retains that
                 # original exception as the new exception's context.
                 raise SandboxExecutionError(
-                    "fail-closed cleanup failure: "
-                    + "; ".join(failures)
+                    "fail-closed cleanup failure: " + "; ".join(failures)
                 )
 
             self.last_evidence_lines = list(evidence)

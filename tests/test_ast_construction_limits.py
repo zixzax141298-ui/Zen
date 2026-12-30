@@ -17,7 +17,6 @@ def span():
 
 
 class ASTConstructionLimitTests(unittest.TestCase):
-
     def test_bounded_iterable_stops_after_first_excess_item(self):
         consumed = []
 

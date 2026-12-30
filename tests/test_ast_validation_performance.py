@@ -15,7 +15,6 @@ from zen.ast import (
 
 
 class AstValidationMeasurementTests(unittest.TestCase):
-
     def test_validation_measurement_wide_program(self):
         count = 1000
         source_id = SourceIdentifier.new()

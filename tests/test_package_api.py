@@ -16,10 +16,19 @@ from zen import (
 class TestPackageAPI(unittest.TestCase):
     def test_public_exports_contain_core(self):
         required = {
-            "Lexer", "LexerError", "Token", "TokenType",
-            "parse", "ParseError", "analyze", "SemanticAnalyzer",
-            "SemanticError", "interpret", "Interpreter",
-            "RuntimeError", "execute",
+            "Lexer",
+            "LexerError",
+            "Token",
+            "TokenType",
+            "parse",
+            "ParseError",
+            "analyze",
+            "SemanticAnalyzer",
+            "SemanticError",
+            "interpret",
+            "Interpreter",
+            "RuntimeError",
+            "execute",
         }
         self.assertTrue(required.issubset(set(zen.__all__)))
 

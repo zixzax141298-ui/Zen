@@ -13,14 +13,10 @@ class SourceLocation:
 
     def __post_init__(self) -> None:
         if not isinstance(self.source_id, SourceIdentifier):
-            raise TypeError(
-                "SourceLocation source_id must be a SourceIdentifier"
-            )
+            raise TypeError("SourceLocation source_id must be a SourceIdentifier")
 
         if not isinstance(self.span, SourceSpan):
-            raise TypeError(
-                "SourceLocation span must be a SourceSpan"
-            )
+            raise TypeError("SourceLocation span must be a SourceSpan")
 
         self.span.__post_init__()
 

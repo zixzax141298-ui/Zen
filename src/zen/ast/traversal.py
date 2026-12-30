@@ -90,8 +90,6 @@ def iter_child_nodes(node: Node) -> Iterator[Node]:
             continue
 
         if not isinstance(child, Node):
-            raise TypeError(
-                "AST child field contains a non-Node value"
-            )
+            raise TypeError("AST child field contains a non-Node value")
 
         yield child

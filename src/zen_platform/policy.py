@@ -8,6 +8,7 @@ HMAC authenticates decisions but a shared symmetric key in one process is not
 a security boundary between components. Production isolation needs separately
 protected key custody and durable policy storage.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -24,12 +25,14 @@ from .identity import Principal
 
 # Equal to the current SandboxPolicy defaults. Raising any of them is a
 # resource-limit change that requires Owner approval.
-PLATFORM_CEILINGS: Mapping[str, int] = MappingProxyType({
-    "timeout_seconds": 10,
-    "max_memory_bytes": 256 * 1024 * 1024,
-    "max_cpu_seconds": 10,
-    "max_output_bytes": 1024 * 1024,
-})
+PLATFORM_CEILINGS: Mapping[str, int] = MappingProxyType(
+    {
+        "timeout_seconds": 10,
+        "max_memory_bytes": 256 * 1024 * 1024,
+        "max_cpu_seconds": 10,
+        "max_output_bytes": 1024 * 1024,
+    }
+)
 SUPPORTED_RUNTIMES = frozenset({("python", "3.12")})
 _MIN_KEY_BYTES = 32
 
@@ -236,9 +239,8 @@ class PolicyEngine:
             raise ValueError("principal scopes must be a frozenset")
         if not isinstance(limits, Mapping):
             raise TypeError("limits must be a mapping")
-        if (
-            type(egress) is not tuple
-            or any(type(host) is not str or not host.strip() for host in egress)
+        if type(egress) is not tuple or any(
+            type(host) is not str or not host.strip() for host in egress
         ):
             raise ValueError("egress must be a tuple of non-empty strings")
         if "executions:create" not in principal.scopes:
@@ -305,6 +307,7 @@ class DecisionVerifier:
             raise InvalidDecision("not a valid decision")
 
         try:
+
             def validated_limits(value: object, name: str) -> dict[str, int]:
                 if type(value) is not Limits:
                     raise InvalidDecision(f"{name} is invalid")
@@ -335,14 +338,11 @@ class DecisionVerifier:
                 decision.policy_version,
             )
             if any(
-                type(value) is not str or not value.strip()
-                for value in string_fields
+                type(value) is not str or not value.strip() for value in string_fields
             ):
                 raise InvalidDecision("not a valid decision")
 
-            decision_limits = validated_limits(
-                decision.limits, "decision limits"
-            )
+            decision_limits = validated_limits(decision.limits, "decision limits")
             tenant_ceilings = validated_limits(
                 decision.policy_ceilings, "tenant policy ceilings"
             )
@@ -354,10 +354,7 @@ class DecisionVerifier:
             if any(
                 type(runtime) is not tuple
                 or len(runtime) != 2
-                or any(
-                    type(part) is not str or not part.strip()
-                    for part in runtime
-                )
+                or any(type(part) is not str or not part.strip() for part in runtime)
                 for runtime in allowed_runtimes
             ):
                 raise InvalidDecision("not a valid decision")
@@ -370,22 +367,16 @@ class DecisionVerifier:
                 decision.runtime_version,
             )
             if runtime_binding not in allowed_runtimes:
-                raise InvalidDecision(
-                    "decision runtime is not allowed by its policy"
-                )
+                raise InvalidDecision("decision runtime is not allowed by its policy")
 
             if any(
                 decision_limits[name] > tenant_ceilings[name]
                 for name in decision_limits
             ):
-                raise InvalidDecision(
-                    "decision exceeds tenant policy ceilings"
-                )
+                raise InvalidDecision("decision exceeds tenant policy ceilings")
 
             now = _read_clock(self._clock)
-            expires_at = _finite_float(
-                decision.expires_at, "decision expires_at"
-            )
+            expires_at = _finite_float(decision.expires_at, "decision expires_at")
             if now >= expires_at:
                 raise InvalidDecision("decision expired")
 
@@ -414,9 +405,7 @@ class DecisionVerifier:
                 or decision.tenant_id != tenant_id
                 or decision.request_digest != request_digest
             ):
-                raise InvalidDecision(
-                    "decision belongs to another request"
-                )
+                raise InvalidDecision("decision belongs to another request")
 
             return decision
 

@@ -25,6 +25,7 @@ def _run(interpreter: Interpreter, source: str):
 
 # ---------------------------------------------------------------- PERSISTENT
 
+
 def test_persistent_function_defined_earlier_is_callable_later():
     interp = Interpreter()
     _run(interp, "fn double(n) { return n * 2 }")
@@ -39,6 +40,7 @@ def test_persistent_state_survives_a_successful_second_call():
 
 
 # -------------------------------------------------------------------- RETAIN
+
 
 def test_retain_keeps_new_binding_created_before_failure():
     interp = Interpreter()
@@ -65,6 +67,7 @@ def test_retain_leaves_interpreter_usable_after_failure():
 
 # ------------------------------------------------- transaction API misuse
 
+
 def test_nested_begin_transaction_is_rejected_and_state_is_recoverable():
     interp = Interpreter()
     interp.begin_transaction()
@@ -86,6 +89,7 @@ def test_rollback_without_transaction_is_rejected():
 
 
 # ------------------------------------------------------------------ ROLLBACK
+
 
 def test_repl_rolls_back_function_defined_in_failed_submission():
     repl = _ReplSession()

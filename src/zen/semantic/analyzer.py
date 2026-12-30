@@ -1,4 +1,5 @@
 """Semantic analyzer — OQ-01..OQ-09 with symbol-identity definite assignment."""
+
 from __future__ import annotations
 
 from zen.ast.nodes import (
@@ -213,9 +214,7 @@ class SemanticAnalyzer:
         seen: set[str] = set()
         for i, param in enumerate(node.parameters):
             pspan = (
-                node.parameter_spans[i]
-                if i < len(node.parameter_spans)
-                else node.span
+                node.parameter_spans[i] if i < len(node.parameter_spans) else node.span
             )
             self._check_reserved_name(param, pspan)
             if param in seen:
@@ -309,9 +308,7 @@ class SemanticAnalyzer:
                         symbol=name,
                     )
                 elif sym.kind is SymbolKind.CONSTANT:
-                    related = (
-                        sym.span if isinstance(sym.span, SourceSpan) else None
-                    )
+                    related = sym.span if isinstance(sym.span, SourceSpan) else None
                     self._error(
                         ZSS_S004_CONST_ASSIGN,
                         f"Cannot assign to constant '{name}'",
@@ -478,7 +475,9 @@ class SemanticAnalyzer:
         root = expr.target
         while isinstance(root, IndexExpr):
             root = root.target
-        sym = self._scope.resolve(root.name) if isinstance(root, IdentifierExpr) else None
+        sym = (
+            self._scope.resolve(root.name) if isinstance(root, IdentifierExpr) else None
+        )
         if sym is not None and sym.kind is SymbolKind.CONSTANT:
             self._error(
                 ZSS_S004_CONST_ASSIGN,
@@ -487,7 +486,11 @@ class SemanticAnalyzer:
                 symbol=root.name,
             )
         value_type = self._static_type(expr.value, element_type)
-        if element_type is not None and value_type is not None and value_type != element_type:
+        if (
+            element_type is not None
+            and value_type is not None
+            and value_type != element_type
+        ):
             self._error(
                 ZSS_S022_ARRAY_TYPE,
                 f"Cannot store value of type {value_type} in an element of type {element_type}",
@@ -589,7 +592,7 @@ def _element_key(key: str) -> str:
     """Return the element type key of ``Array<T>``; fail closed if malformed."""
     if not _is_array_key(key) or len(key) <= len("Array<>"):
         raise ValueError(f"malformed array type key: {key!r}")
-    return key[len("Array<"):-1]
+    return key[len("Array<") : -1]
 
 
 def analyze(program: Program) -> list[SemanticDiagnostic]:

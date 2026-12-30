@@ -1,4 +1,5 @@
 """Shared shapes between the gateway and the execution service."""
+
 from __future__ import annotations
 
 import hashlib

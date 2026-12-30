@@ -27,9 +27,15 @@ class FakeService:
     def admit(self, principal, key, spec, decision):
         self.admitted += 1
         view = ExecutionView(
-            decision.execution_id, principal.tenant_id, principal.project_id,
-            decision.request_digest, "UNDECIDED", "ADMITTING", "RESERVED",
-            "NOT_STARTED", decision.policy_digest,
+            decision.execution_id,
+            principal.tenant_id,
+            principal.project_id,
+            decision.request_digest,
+            "UNDECIDED",
+            "ADMITTING",
+            "RESERVED",
+            "NOT_STARTED",
+            decision.policy_digest,
         )
         self.records[(principal.tenant_id, principal.project_id, key)] = view
         return view
@@ -37,7 +43,8 @@ class FakeService:
     def get(self, principal, execution_id):
         for view in self.records.values():
             if (view.tenant_id, view.execution_id) == (
-                principal.tenant_id, execution_id
+                principal.tenant_id,
+                execution_id,
             ):
                 return view
         return None

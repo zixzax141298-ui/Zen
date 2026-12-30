@@ -188,9 +188,7 @@ def test_tampered_foreign_swapped_or_expired_decision_is_refused(
     engine.set_policy("acme", make_policy())
     decision = evaluate(engine, principal)
     verifier = DecisionVerifier(KEY, clock)
-    widened = replace(
-        decision, limits=replace(decision.limits, timeout_seconds=10)
-    )
+    widened = replace(decision, limits=replace(decision.limits, timeout_seconds=10))
     for call in (
         lambda: verify(verifier, widened),
         lambda: verify(verifier, replace(decision, mac="")),
@@ -214,9 +212,7 @@ class _LockProbe:
         self._lock = lock
         self._watched_names = set(watched_names)
         self._gate_name = gate_name
-        self.attempted = {
-            name: threading.Event() for name in self._watched_names
-        }
+        self.attempted = {name: threading.Event() for name in self._watched_names}
         self.gate_acquired = threading.Event()
         self.gate_release = threading.Event()
 
@@ -425,20 +421,27 @@ def test_revoking_original_key_revokes_multiple_rotation_generations(identity):
 
 # Strict numeric and constructor input validation regressions.
 
-@pytest.mark.parametrize("bad_ttl", [True, False, 0, -1, float("nan"), float("inf"), "10", None])
+
+@pytest.mark.parametrize(
+    "bad_ttl", [True, False, 0, -1, float("nan"), float("inf"), "10", None]
+)
 def test_issue_key_rejects_invalid_ttl(identity, bad_ttl):
     with pytest.raises(ValueError):
         identity.issue_key("acme", "bot", SCOPES, bad_ttl)
 
 
-@pytest.mark.parametrize("bad_ttl", [True, False, 0, -1, float("nan"), float("inf"), "10", None])
+@pytest.mark.parametrize(
+    "bad_ttl", [True, False, 0, -1, float("nan"), float("inf"), "10", None]
+)
 def test_rotate_key_rejects_invalid_ttl(identity, bad_ttl):
     key = identity.issue_key("acme", "bot", SCOPES, 60)
     with pytest.raises(ValueError):
         identity.rotate_key(key.split("_")[1], bad_ttl)
 
 
-@pytest.mark.parametrize("bad_overlap", [True, False, -1, float("nan"), float("inf"), "1", None])
+@pytest.mark.parametrize(
+    "bad_overlap", [True, False, -1, float("nan"), float("inf"), "1", None]
+)
 def test_rotate_key_rejects_invalid_overlap(identity, bad_overlap):
     key = identity.issue_key("acme", "bot", SCOPES, 60)
     with pytest.raises(ValueError):
@@ -548,12 +551,14 @@ def test_evaluate_rejects_non_principal(engine):
 
 # F-01: platform ceilings must be immutable at runtime.
 
+
 def test_platform_ceilings_are_immutable():
     with pytest.raises(TypeError):
         PLATFORM_CEILINGS["timeout_seconds"] = 999
 
 
 # F-02: clock values and computed expiry values must be finite.
+
 
 @pytest.mark.parametrize(
     "bad_clock",
@@ -640,9 +645,7 @@ def test_policy_engine_rejects_invalid_clock_before_decision(
 
 
 def test_policy_engine_rejects_overflowing_decision_expiry(principal, clock):
-    engine = PolicyEngine(
-        KEY, clock=lambda: 1e308, decision_ttl_seconds=1e308
-    )
+    engine = PolicyEngine(KEY, clock=lambda: 1e308, decision_ttl_seconds=1e308)
     engine.set_policy("acme", make_policy())
 
     with pytest.raises(ValueError):
@@ -653,9 +656,7 @@ def test_policy_engine_rejects_overflowing_decision_expiry(principal, clock):
     "bad_clock",
     [True, None, "1000", float("nan"), float("inf"), float("-inf")],
 )
-def test_decision_verifier_rejects_invalid_clock(
-    bad_clock, engine, principal
-):
+def test_decision_verifier_rejects_invalid_clock(bad_clock, engine, principal):
     engine.set_policy("acme", make_policy())
     decision = evaluate(engine, principal)
     verifier = DecisionVerifier(KEY, clock=lambda: bad_clock)
@@ -666,9 +667,8 @@ def test_decision_verifier_rejects_invalid_clock(
 
 # F-03: policy digest and decision digest have separate contracts.
 
-def test_policy_digest_excludes_request_specific_decision_fields(
-    engine, principal
-):
+
+def test_policy_digest_excludes_request_specific_decision_fields(engine, principal):
     engine.set_policy("acme", make_policy())
     first = evaluate(engine, principal)
     second = evaluate(
@@ -682,33 +682,29 @@ def test_policy_digest_excludes_request_specific_decision_fields(
     assert first.decision_digest != second.decision_digest
 
 
-def test_policy_digest_changes_when_effective_policy_changes(
-    engine, principal
-):
+def test_policy_digest_changes_when_effective_policy_changes(engine, principal):
     engine.set_policy("acme", make_policy())
     decision = evaluate(engine, principal)
 
-    assert replace(
-        decision, policy_version="2"
-    ).policy_digest != decision.policy_digest
+    assert replace(decision, policy_version="2").policy_digest != decision.policy_digest
 
-    assert replace(
-        decision, runtime_version="3.13"
-    ).policy_digest != decision.policy_digest
+    assert (
+        replace(decision, runtime_version="3.13").policy_digest
+        != decision.policy_digest
+    )
 
-    assert replace(
-        decision,
-        limits=replace(decision.limits, timeout_seconds=6),
-    ).policy_digest != decision.policy_digest
+    assert (
+        replace(
+            decision,
+            limits=replace(decision.limits, timeout_seconds=6),
+        ).policy_digest
+        != decision.policy_digest
+    )
 
-    assert replace(
-        decision, tenant_id="other"
-    ).policy_digest != decision.policy_digest
+    assert replace(decision, tenant_id="other").policy_digest != decision.policy_digest
 
 
-def test_policy_digest_covers_allowed_runtimes_and_tenant_ceilings(
-    engine, principal
-):
+def test_policy_digest_covers_allowed_runtimes_and_tenant_ceilings(engine, principal):
     engine.set_policy("acme", make_policy())
     decision = evaluate(engine, principal)
 
@@ -752,18 +748,14 @@ def test_verifier_rejects_validly_signed_decision_above_tenant_ceiling(
         )
 
 
-def test_verifier_rejects_unsupported_runtime_in_policy(
-    engine, principal
-):
+def test_verifier_rejects_unsupported_runtime_in_policy(engine, principal):
     engine.set_policy("acme", make_policy())
     decision = evaluate(engine, principal)
 
     unsupported = ("unsupported-runtime", "0")
     forged = replace(
         decision,
-        allowed_runtimes=frozenset(
-            set(decision.allowed_runtimes) | {unsupported}
-        ),
+        allowed_runtimes=frozenset(set(decision.allowed_runtimes) | {unsupported}),
     )
     object.__setattr__(forged, "mac", _mac(KEY, forged))
 
@@ -775,6 +767,7 @@ def test_verifier_rejects_unsupported_runtime_in_policy(
             tenant_id=forged.tenant_id,
             request_digest=forged.request_digest,
         )
+
 
 # F-04/F-05: malformed Decision objects must fail closed with InvalidDecision.
 

@@ -156,8 +156,8 @@ def _write_c_and_invoke_cc(
             capture_output=True,
             text=True,
             timeout=timeout,
-
-            check=False,)
+            check=False,
+        )
     except subprocess.TimeoutExpired as exc:
         raise CompileError("C compiler timed out", phase="cc") from exc
     except OSError as exc:
@@ -238,8 +238,8 @@ def run_compiled_binary(
             capture_output=True,
             text=True,
             timeout=timeout,
-
-            check=False,)
+            check=False,
+        )
     except subprocess.TimeoutExpired as exc:
         raise CompileError("compiled binary timed out", phase="run") from exc
     except OSError as exc:

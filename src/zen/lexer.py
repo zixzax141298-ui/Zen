@@ -163,9 +163,7 @@ class Lexer:
             raise TypeError("source must be a string")
 
         if len(source) > MAX_SOURCE_CHARS:
-            raise LexerError(
-                f"Source exceeds {MAX_SOURCE_CHARS} characters", 1, 1
-            )
+            raise LexerError(f"Source exceeds {MAX_SOURCE_CHARS} characters", 1, 1)
 
         self.source = source
         self._tokens = []
@@ -222,7 +220,7 @@ class Lexer:
         if len(self._tokens) >= MAX_TOKENS:
             raise self._error_at_start(f"Token count exceeds {MAX_TOKENS}")
 
-        lexeme = self.source[self.start:self.current]
+        lexeme = self.source[self.start : self.current]
 
         self._tokens.append(
             Token(
@@ -256,9 +254,7 @@ class Lexer:
             self._tokens = []
             raise
 
-        self._tokens.append(
-            Token(TokenType.EOF, "", None, self.line, self.column)
-        )
+        self._tokens.append(Token(TokenType.EOF, "", None, self.line, self.column))
         self._finished = True
         return self._tokens.copy()
 
@@ -348,11 +344,7 @@ class Lexer:
                 return
 
             # CRLF is one logical newline but two source code points.
-            width = (
-                2
-                if self._peek() == "\r" and self._peek_next() == "\n"
-                else 1
-            )
+            width = 2 if self._peek() == "\r" and self._peek_next() == "\n" else 1
             if self.current - comment_start + width > MAX_COMMENT_CHARS:
                 raise LexerError(
                     f"Comment exceeds {MAX_COMMENT_CHARS} characters",
@@ -369,9 +361,7 @@ class Lexer:
             else:
                 self._advance()
 
-        raise LexerError(
-            "Unterminated block comment", comment_line, comment_column
-        )
+        raise LexerError("Unterminated block comment", comment_line, comment_column)
 
     def _string(self, quote):
         chars = []
@@ -429,15 +419,14 @@ class Lexer:
             while self._peek().isascii() and self._peek().isdigit():
                 self._advance()
 
-        text = self.source[self.start:self.current]
+        text = self.source[self.start : self.current]
 
         # Numeric suffixes are not supported in Zen v0.1.
         # The error points at the offending suffix character.
         next_char = self._peek()
         if next_char.isascii() and (next_char.isalpha() or next_char == "_"):
             raise LexerError(
-                "Numeric literal cannot be immediately followed "
-                "by an identifier",
+                "Numeric literal cannot be immediately followed by an identifier",
                 self.line,
                 self.column,
             )
@@ -477,7 +466,7 @@ class Lexer:
             else:
                 break
 
-        text = self.source[self.start:self.current]
+        text = self.source[self.start : self.current]
         token_type = KEYWORDS.get(text, TokenType.IDENTIFIER)
 
         literal = text if token_type == TokenType.IDENTIFIER else None

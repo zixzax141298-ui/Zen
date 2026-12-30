@@ -14,7 +14,9 @@ class CommandRegistry:
         keys = (command.name, *command.aliases)
         collisions = [key for key in keys if key in self._names]
         if collisions:
-            raise ValueError(f"command name or alias already registered: {collisions[0]}")
+            raise ValueError(
+                f"command name or alias already registered: {collisions[0]}"
+            )
         self._commands[command.name] = command
         for key in keys:
             self._names[key] = command.name

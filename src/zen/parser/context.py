@@ -33,32 +33,21 @@ class ParseContext:
 
     def __post_init__(self) -> None:
         if type(self.depth) is not int or self.depth < 0:
-            raise ValueError(
-                "parser depth must be a non-negative integer"
-            )
+            raise ValueError("parser depth must be a non-negative integer")
 
         if type(self.node_count) is not int or self.node_count < 0:
-            raise ValueError(
-                "node_count must be a non-negative integer"
-            )
+            raise ValueError("node_count must be a non-negative integer")
 
         if self.depth > MAX_PARSER_DEPTH:
-            raise ValueError(
-                "parser depth exceeds MAX_PARSER_DEPTH"
-            )
+            raise ValueError("parser depth exceeds MAX_PARSER_DEPTH")
 
         if self.node_count > MAX_AST_NODES:
-            raise ValueError(
-                "node_count exceeds MAX_AST_NODES"
-            )
+            raise ValueError("node_count exceeds MAX_AST_NODES")
 
-        if (
-            self.source_id is not None
-            and not isinstance(self.source_id, SourceIdentifier)
+        if self.source_id is not None and not isinstance(
+            self.source_id, SourceIdentifier
         ):
-            raise TypeError(
-                "source_id must be a SourceIdentifier or None"
-            )
+            raise TypeError("source_id must be a SourceIdentifier or None")
 
     @property
     def parser_depth(self) -> int:

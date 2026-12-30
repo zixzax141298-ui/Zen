@@ -64,9 +64,7 @@ def diagnostic_from_exception(error: BaseException) -> Diagnostic:
             component="Validation",
         )
 
-    raise TypeError(
-        f"unsupported diagnostic exception: {type(error).__name__}"
-    )
+    raise TypeError(f"unsupported diagnostic exception: {type(error).__name__}")
 
 
 def diagnostic_to_dict(diagnostic: Diagnostic) -> dict[str, Any]:
@@ -80,12 +78,9 @@ def diagnostic_to_dict(diagnostic: Diagnostic) -> dict[str, Any]:
         "component": diagnostic.component,
         "line": diagnostic.line,
         "column": diagnostic.column,
-        "location": (
-            _location_payload(location) if location is not None else None
-        ),
+        "location": (_location_payload(location) if location is not None else None),
         "related_locations": [
-            _location_payload(item)
-            for item in diagnostic.related_locations
+            _location_payload(item) for item in diagnostic.related_locations
         ],
     }
     return result
@@ -100,10 +95,7 @@ def diagnostics_payload(
 def format_diagnostic(path: str, diagnostic: Diagnostic) -> str:
     """Render one stable, human-readable CLI diagnostic."""
     if diagnostic.line is not None and diagnostic.column is not None:
-        location = (
-            f"{path}: line {diagnostic.line}, "
-            f"column {diagnostic.column}"
-        )
+        location = f"{path}: line {diagnostic.line}, column {diagnostic.column}"
     elif diagnostic.line is not None:
         location = f"{path}: line {diagnostic.line}"
     else:

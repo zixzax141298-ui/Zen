@@ -102,9 +102,7 @@ def _read_snapshot(path: Path) -> _FileSnapshot | None:
     file_fd = -1
     try:
         parent_fd = _open_parent(path, create=False)
-        file_fd = os.open(
-            path.name, os.O_RDONLY | _FILE_NOFOLLOW, dir_fd=parent_fd
-        )
+        file_fd = os.open(path.name, os.O_RDONLY | _FILE_NOFOLLOW, dir_fd=parent_fd)
         info = os.fstat(file_fd)
         if not stat.S_ISREG(info.st_mode):
             raise CompletionInstallError(f"not a regular file: {path}")
@@ -197,9 +195,7 @@ def _atomic_write(
             except FileExistsError:
                 continue
         if file_fd < 0 or temporary is None:
-            raise CompletionInstallError(
-                f"cannot allocate temporary file for {path}"
-            )
+            raise CompletionInstallError(f"cannot allocate temporary file for {path}")
 
         data = content.encode("utf-8")
         view = memoryview(data)
@@ -225,9 +221,7 @@ def _atomic_write(
     except CompletionInstallError:
         raise
     except OSError as exc:
-        raise CompletionInstallError(
-            f"cannot safely write {path}: {exc}"
-        ) from exc
+        raise CompletionInstallError(f"cannot safely write {path}: {exc}") from exc
     finally:
         if file_fd >= 0:
             os.close(file_fd)
@@ -245,11 +239,7 @@ def _managed_block(shell: str, completion_file: Path) -> str:
     if shell == "bash":
         body = f"[ -r {source} ] && source {source}"
     else:
-        body = (
-            "autoload -Uz compinit\n"
-            "compinit\n"
-            f"[ -r {source} ] && source {source}"
-        )
+        body = f"autoload -Uz compinit\ncompinit\n[ -r {source} ] && source {source}"
     return f"{_START}\n{body}\n{_END}"
 
 
@@ -257,9 +247,7 @@ def _replace_managed_block(current: str, block: str) -> str:
     start_count = current.count(_START)
     end_count = current.count(_END)
     if start_count != end_count or start_count > 1:
-        raise CompletionInstallError(
-            "invalid or duplicate ZEN markers in shell config"
-        )
+        raise CompletionInstallError("invalid or duplicate ZEN markers in shell config")
     if start_count == 1:
         start = current.index(_START)
         end = current.index(_END) + len(_END)
@@ -275,9 +263,7 @@ def _remove_managed_block(current: str) -> str:
     if start_count == 0 and end_count == 0:
         return current
     if start_count != 1 or end_count != 1:
-        raise CompletionInstallError(
-            "invalid or duplicate ZEN markers in shell config"
-        )
+        raise CompletionInstallError("invalid or duplicate ZEN markers in shell config")
     start = current.index(_START)
     end = current.index(_END) + len(_END)
     if end < start:
@@ -358,9 +344,7 @@ def install_completion(shell: str, script: str) -> None:
 
     old_completion = _read_snapshot(completion_file)
     old_rc = _read_snapshot(rc_file)
-    old_completion_text = (
-        None if old_completion is None else old_completion.content
-    )
+    old_completion_text = None if old_completion is None else old_completion.content
     old_rc_text = None if old_rc is None else old_rc.content
 
     if old_completion_text is not None and not _is_owned_file(
@@ -389,9 +373,7 @@ def uninstall_completion(shell: str) -> None:
     completion_file, rc_file = _paths(shell)
     old_completion = _read_snapshot(completion_file)
     old_rc = _read_snapshot(rc_file)
-    old_completion_text = (
-        None if old_completion is None else old_completion.content
-    )
+    old_completion_text = None if old_completion is None else old_completion.content
     old_rc_text = None if old_rc is None else old_rc.content
 
     if old_completion_text is not None and not _is_owned_file(

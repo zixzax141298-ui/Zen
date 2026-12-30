@@ -36,7 +36,9 @@ def test_dispatch_invokes_registered_command_and_returns_integer():
     output = StringIO()
     registry = CommandRegistry()
     registry.register(Command("demo", lambda _c, _a: ExitCode.OK))
-    result = dispatch(registry, CLIContext(stdout=output, stderr=output), "demo", Namespace())
+    result = dispatch(
+        registry, CLIContext(stdout=output, stderr=output), "demo", Namespace()
+    )
     assert result == 0
     assert isinstance(result, int)
 

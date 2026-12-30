@@ -116,15 +116,15 @@ def test_compiled_binary_matches_interpreter(src, expected):
             [cc, "-O2", "-std=gnu11", str(c_path), "-o", str(bin_path), "-lm"],
             capture_output=True,
             text=True,
-
-            check=False,)
+            check=False,
+        )
         assert proc.returncode == 0, proc.stderr
         run = subprocess.run(
             [str(bin_path)],
             capture_output=True,
             text=True,
             timeout=10,
-
-            check=False,)
+            check=False,
+        )
         assert run.returncode == 0, run.stderr
         assert run.stdout.strip() == expected

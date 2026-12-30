@@ -54,6 +54,7 @@ class SourceSpanTests(unittest.TestCase):
 
     def test_source_positions_compare_lexicographically(self):
         from zen.ast import SourcePosition
+
         self.assertLess(SourcePosition(1, 9), SourcePosition(2, 1))
         self.assertLess(SourcePosition(2, 1), SourcePosition(2, 2))
 

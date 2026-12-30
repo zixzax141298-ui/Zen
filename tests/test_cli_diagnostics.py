@@ -36,6 +36,7 @@ def test_lexer_error_normalization_does_not_invent_span():
     )
 
     from zen.cli_core.diagnostics import diagnostic_from_lexer_error
+
     diagnostic = diagnostic_from_lexer_error(error)
 
     assert diagnostic.code == "LEXER_ERROR"
@@ -121,11 +122,8 @@ def test_human_diagnostic_format_includes_path_code_and_location():
         column=3,
     )
 
-    assert format_diagnostic(
-        "sample.zen", diagnostic
-    ) == (
-        "zen: sample.zen: line 8, column 3: "
-        "error[PARSER_ERROR]: expected expression"
+    assert format_diagnostic("sample.zen", diagnostic) == (
+        "zen: sample.zen: line 8, column 3: error[PARSER_ERROR]: expected expression"
     )
 
 

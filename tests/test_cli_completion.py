@@ -16,7 +16,10 @@ def test_completion_command_writes_script_to_stdout(shell, capsys):
     assert captured.out
     assert captured.err == ""
     if shell == "bash":
-        assert "# Bash completion for zen; generated from argparse metadata." in captured.out
+        assert (
+            "# Bash completion for zen; generated from argparse metadata."
+            in captured.out
+        )
         assert "complete -F" in captured.out
     else:
         assert captured.out.startswith("#compdef zen")

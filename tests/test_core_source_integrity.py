@@ -25,7 +25,10 @@ CORE_MODULES = {
     "ast/nodes.py": ("zen.ast.nodes", ("Program",)),
     "ast/validation.py": ("zen.ast.validation", ()),
     "semantic/analyzer.py": ("zen.semantic.analyzer", ("SemanticAnalyzer", "analyze")),
-    "runtime/interpreter.py": ("zen.runtime.interpreter", ("Interpreter", "ZenRuntimeError")),
+    "runtime/interpreter.py": (
+        "zen.runtime.interpreter",
+        ("Interpreter", "ZenRuntimeError"),
+    ),
     "compiler.py": ("zen.compiler", ()),
 }
 
@@ -80,6 +83,7 @@ def test_no_source_module_is_a_stub():
 
 
 # --- the checker itself must detect the failures it exists to catch ---
+
 
 def test_checker_detects_placeholder_overwrite(tmp_path):
     bad = tmp_path / "interpreter.py"
