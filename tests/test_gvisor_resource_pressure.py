@@ -335,7 +335,7 @@ class RealRunscResourcePressureTests(unittest.TestCase):
         if result is None:
             self.assertIsNotNone(error)
 
-    def test_pid_limit_blocks_fork_pressure_and_cleans_cgroup(self):
+    def test_pid_limit_blocks_host_task_fork_pressure_and_cleans_cgroup(self):
         result, error, cleanup, observed = self._execute("pid")
 
         self.assertEqual(observed.get("pids_max"), _PID_LIMIT)
@@ -352,7 +352,10 @@ class RealRunscResourcePressureTests(unittest.TestCase):
         self._assert_cleanup_verified(cleanup, observed)
         self.assertEqual(observed.get("host_helper_exit"), 0)
         self.assertIn("host_forked=", str(observed.get("host_helper_stdout", "")))
-        self.assertIsNone(error, "sleeping guest should stop through its wall-clock timeout")
+        self.assertIsNone(
+            error,
+            "sleeping guest should stop through its wall-clock timeout",
+        )
         self.assertIsNotNone(result)
         self.assertTrue(result.timed_out)
         self.assertTrue(result.stop_verified)
