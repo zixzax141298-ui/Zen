@@ -262,7 +262,7 @@ class _PressureBackend(GVisorBackend):
                     guest_started_signal.set()
                     stdout_probe.clear()
                 elif len(stdout_probe) > len(guest_started_token):
-                    del stdout_probe[:-len(guest_started_token)]
+                    del stdout_probe[: -len(guest_started_token)]
 
             if original_stdout_collector is not None:
                 original_stdout_collector(chunk)
