@@ -1,4 +1,3 @@
-
 name: ZEN Continuous Assurance CI
 
 on:
@@ -185,8 +184,6 @@ jobs:
           set -euo pipefail
 
           python -m venv "$RUNNER_TEMP/zen-wheel-test"
-
-          "$RUNNER_TEMP/zen-wheel-test/bin/python" \
 
           "$RUNNER_TEMP/zen-wheel-test/bin/python" \
             -m pip install --no-deps "$GITHUB_WORKSPACE"/dist/*.whl
