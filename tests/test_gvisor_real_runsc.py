@@ -98,12 +98,28 @@ class _RealLifecycleBackend(GVisorBackend):
 
     def _run(self, argv, **kwargs):
         if self.allow_workspace_exec and argv[1:2] == ["run"]:
-            bundle = Path(argv[2].removeprefix("--bundle="))
-            config = json.loads((bundle / "config.json").read_text())
-            for mount in config["mounts"]:
-                if mount["destination"] == "/workspace":
-                    mount["options"].remove("noexec")
-            (bundle / "config.json").write_text(json.dumps(config))
+            bundle = Path(argv[2].removeprefix("--bundle=")).resolve(strict=True)
+            # Only mutate the backend's private per-execution bundle. Never
+            # follow a caller-controlled path or alter a shared/production bundle.
+            if (
+                bundle.name != "bundle"
+                or not bundle.parent.name.startswith("zen-gvisor-")
+                or bundle.is_symlink()
+            ):
+                raise AssertionError("workspace-exec probe requires a private bundle")
+            config_path = bundle / "config.json"
+            config = json.loads(config_path.read_text())
+            workspace_mounts = [
+                mount for mount in config["mounts"]
+                if mount.get("destination") == "/workspace"
+            ]
+            if len(workspace_mounts) != 1:
+                raise AssertionError("expected exactly one /workspace mount")
+            options = workspace_mounts[0].get("options", [])
+            if "noexec" not in options:
+                raise AssertionError("production workspace mount unexpectedly lacks noexec")
+            options.remove("noexec")
+            config_path.write_text(json.dumps(config))
         return super()._run(argv, **kwargs)
 
     def execute(self, request, policy, output):
@@ -125,6 +141,8 @@ class RealRunscLifecycleTests(unittest.TestCase):
                 raise AssertionError(f"ZEN_REAL_RUNSC=1 requires {tool}")
 
         cls._tmp = tempfile.TemporaryDirectory()
+        # Register cleanup immediately: later setup steps can fail.
+        cls.addClassCleanup(cls._tmp.cleanup)
         base = Path(cls._tmp.name).resolve()
         base.chmod(0o755)
         cls.workspace = base / "workspace"
@@ -150,18 +168,18 @@ class RealRunscLifecycleTests(unittest.TestCase):
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
+        cls.addClassCleanup(cls._stop_host_process, cls.host_process)
 
-    @classmethod
-    def tearDownClass(cls):
-        process = getattr(cls, "host_process", None)
-        if process is not None and process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=3)
-        cls._tmp.cleanup()
+    @staticmethod
+    def _stop_host_process(process):
+        if process.poll() is not None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=3)
 
     def _run(
         self, *args, timeout_seconds=10, allow_workspace_exec=True, **policy_overrides
@@ -202,7 +220,27 @@ class RealRunscLifecycleTests(unittest.TestCase):
             def _run(self, argv, **kwargs):
                 if argv[1:2] != ["run"]:
                     return super()._run(argv, **kwargs)
-                cgroup = root / argv[3]
+                container_id = argv[3]
+                bundle_arg = argv[2]
+                if not bundle_arg.startswith("--bundle="):
+                    raise AssertionError("runsc invocation has no explicit bundle")
+                bundle = Path(bundle_arg.split("=", 1)[1]).resolve(strict=True)
+                config = json.loads((bundle / "config.json").read_text())
+                configured_path = config.get("linux", {}).get("cgroupsPath")
+                expected_path = f"/{container_id}"
+                if configured_path != expected_path:
+                    raise AssertionError(
+                        f"OCI cgroupsPath mismatch: {configured_path!r} != {expected_path!r}"
+                    )
+                # OCI cgroupsPath is absolute within the cgroup hierarchy.
+                # Validate components before mapping it beneath the mounted root.
+                parts = Path(configured_path).parts[1:]
+                if len(parts) != 1 or parts[0] in ("", ".", ".."):
+                    raise AssertionError("OCI cgroupsPath is not a safe direct child")
+                cgroup_root = root.resolve(strict=True)
+                cgroup = cgroup_root.joinpath(*parts)
+                if cgroup.parent != cgroup_root:
+                    raise AssertionError("resolved workload cgroup escaped hierarchy root")
 
                 def watch():
                     while not done.wait(0.05):
