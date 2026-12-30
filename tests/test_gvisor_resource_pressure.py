@@ -1,0 +1,303 @@
+"""Opt-in, bounded real-runsc cgroup pressure tests.
+
+Run only on a disposable Linux host as root:
+    ZEN_REAL_RUNSC_RESOURCE_PRESSURE=1 PYTHONPATH=src \
+        python3 -m pytest -v -s tests/test_gvisor_resource_pressure.py
+
+This suite deliberately applies memory and PID pressure. It is separate from
+the ordinary real-runsc acceptance suite and is never enabled by default.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from zen.sandbox import SandboxPolicy, SandboxRuntime
+from zen.sandbox.contracts import REQUIRED_CONTROLS, CapabilityReport
+from zen.sandbox.gvisor_backend import GVisorBackend
+
+_ENABLED = os.environ.get("ZEN_REAL_RUNSC_RESOURCE_PRESSURE") == "1"
+_MEMORY_LIMIT = 256 * 1024 * 1024
+_PID_LIMIT = 256
+_MEMORY_ALLOCATION = 384 * 1024 * 1024
+_MAX_FORK_ATTEMPTS = 320
+
+_PRESSURE_SOURCE = r"""
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+int main(int argc, char **argv) {
+    const char *mode = argc > 1 ? argv[1] : "";
+
+    if (!strcmp(mode, "memory")) {
+        size_t bytes = 384UL * 1024UL * 1024UL;
+        volatile unsigned char *buffer = malloc(bytes);
+        if (!buffer) {
+            printf("malloc_failed errno=%d\n", errno);
+            return 2;
+        }
+        for (size_t offset = 0; offset < bytes; offset += 4096) {
+            buffer[offset] = 1;
+        }
+        puts("memory_touched");
+        free((void *)buffer);
+        return 0;
+    }
+
+    if (!strcmp(mode, "fork")) {
+        int spawned = 0;
+        while (spawned < 320) {
+            pid_t child = fork();
+            if (child < 0) {
+                break;
+            }
+            if (child == 0) {
+                usleep(1500000);
+                _exit(0);
+            }
+            spawned++;
+        }
+        printf("forked=%d errno=%d\n", spawned, errno);
+        fflush(stdout);
+        while (waitpid(-1, NULL, 0) > 0) {
+        }
+        return 0;
+    }
+
+    return 64;
+}
+"""
+
+
+class _PressureBackend(GVisorBackend):
+    """Test-only gate plus read-only observation of the live workload cgroup."""
+
+    def __init__(self):
+        super().__init__()
+        self.observed: dict[str, object] = {}
+
+    def probe(self, policy):
+        return CapabilityReport(
+            enforced_controls=REQUIRED_CONTROLS,
+            evidence="TEST ONLY: pressure harness gate; not production proof",
+        )
+
+    @staticmethod
+    def _parse_events(path: Path) -> dict[str, int]:
+        values: dict[str, int] = {}
+        for line in path.read_text(encoding="utf-8").splitlines():
+            fields = line.split()
+            if len(fields) == 2:
+                values[fields[0]] = int(fields[1])
+        return values
+
+    def _run(self, argv, **kwargs):
+        if len(argv) < 4 or argv[1] != "run":
+            return super()._run(argv, **kwargs)
+
+        bundle_arg = argv[2]
+        if not bundle_arg.startswith("--bundle="):
+            raise AssertionError("runsc invocation lacks an explicit OCI bundle")
+
+        raw_bundle = Path(bundle_arg.split("=", 1)[1])
+        if raw_bundle.is_symlink():
+            raise AssertionError("pressure harness refuses a symlinked bundle")
+        bundle = raw_bundle.resolve(strict=True)
+        if bundle.name != "bundle" or not bundle.parent.name.startswith("zen-gvisor-"):
+            raise AssertionError("pressure harness requires a private execution bundle")
+
+        config_path = bundle / "config.json"
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        mounts = [
+            mount
+            for mount in config.get("mounts", [])
+            if mount.get("destination") == "/workspace"
+        ]
+        if len(mounts) != 1:
+            raise AssertionError("expected exactly one /workspace mount")
+        options = mounts[0].get("options", [])
+        if "noexec" not in options:
+            raise AssertionError("private workspace mount unexpectedly lacks noexec")
+        options.remove("noexec")
+        config_path.write_text(json.dumps(config), encoding="utf-8")
+
+        container_id = argv[3]
+        configured_path = config.get("linux", {}).get("cgroupsPath")
+        if configured_path != f"/{container_id}":
+            raise AssertionError("OCI cgroupsPath does not match runsc container ID")
+
+        cgroup_root = Path("/sys/fs/cgroup").resolve(strict=True)
+        cgroup = (cgroup_root / container_id).resolve(strict=False)
+        if cgroup.parent != cgroup_root or cgroup.name != container_id:
+            raise AssertionError("workload cgroup path escaped the cgroup root")
+
+        self.observed["cgroup_path"] = str(cgroup)
+        stop = threading.Event()
+        sample_lock = threading.Lock()
+
+        def sample():
+            try:
+                memory_max = int((cgroup / "memory.max").read_text().strip())
+                memory_current = int((cgroup / "memory.current").read_text().strip())
+                memory_events = self._parse_events(cgroup / "memory.events")
+                pids_max = int((cgroup / "pids.max").read_text().strip())
+                pids_current = int((cgroup / "pids.current").read_text().strip())
+                pids_events = self._parse_events(cgroup / "pids.events")
+            except (OSError, ValueError):
+                return
+
+            with sample_lock:
+                self.observed["memory_max"] = memory_max
+                self.observed["memory_current_peak"] = max(
+                    int(self.observed.get("memory_current_peak", 0)),
+                    memory_current,
+                )
+                self.observed["memory_events"] = memory_events
+                self.observed["pids_max"] = pids_max
+                self.observed["pids_current_peak"] = max(
+                    int(self.observed.get("pids_current_peak", 0)),
+                    pids_current,
+                )
+                self.observed["pids_events"] = pids_events
+                self.observed.setdefault("memory_events_before", memory_events.copy())
+                self.observed.setdefault("pids_events_before", pids_events.copy())
+
+        def watch():
+            while not stop.wait(0.01):
+                sample()
+
+        watcher = threading.Thread(target=watch, name="zen-cgroup-pressure-observer")
+        watcher.start()
+        try:
+            return super()._run(argv, **kwargs)
+        finally:
+            sample()
+            stop.set()
+            watcher.join(timeout=2.0)
+            if watcher.is_alive():
+                raise AssertionError("cgroup observer thread did not stop")
+
+
+@unittest.skipUnless(
+    _ENABLED,
+    "set ZEN_REAL_RUNSC_RESOURCE_PRESSURE=1 on a disposable root Linux host",
+)
+class RealRunscResourcePressureTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if os.geteuid() != 0:
+            raise AssertionError("resource-pressure suite requires root")
+        for tool in ("runsc", "gcc"):
+            if shutil.which(tool) is None:
+                raise AssertionError(f"resource-pressure suite requires {tool}")
+
+        cls._tmp = tempfile.TemporaryDirectory(prefix="zen-gvisor-pressure-")
+        cls.addClassCleanup(cls._tmp.cleanup)
+        base = Path(cls._tmp.name).resolve()
+        base.chmod(0o755)
+        cls.workspace = base / "workspace"
+        cls.workspace.mkdir(mode=0o755)
+        source = base / "pressure.c"
+        source.write_text(_PRESSURE_SOURCE, encoding="utf-8")
+        binary = cls.workspace / "pressure"
+        subprocess.run(
+            ["gcc", "-static", "-O1", "-o", str(binary), str(source)],
+            check=True,
+            timeout=30,
+        )
+        binary.chmod(0o755)
+
+    def _execute(self, mode: str, *, timeout_seconds: float = 15.0):
+        backend = _PressureBackend()
+        policy = SandboxPolicy(
+            workspace_root=self.workspace,
+            timeout_seconds=timeout_seconds,
+            max_memory_bytes=_MEMORY_LIMIT,
+            max_cpu_seconds=10,
+        )
+        result = None
+        error = None
+        try:
+            result = SandboxRuntime(policy, backend).run(
+                ["/workspace/pressure", mode],
+                cwd=self.workspace,
+            )
+        except Exception as exc:  # Preserve observer and cleanup evidence on runtime failure.
+            error = exc
+            print(f"execution error: {type(exc).__name__}: {exc}")
+
+        cleanup = backend.last_cleanup
+        observed = backend.observed
+        cgroup_path = observed.get("cgroup_path")
+        if isinstance(cgroup_path, str):
+            observed["cgroup_removed_after_cleanup"] = not Path(cgroup_path).exists()
+
+        if cleanup is not None:
+            print("\n".join(cleanup.to_evidence_lines()))
+        print(f"pressure observations: {json.dumps(observed, sort_keys=True)}")
+        return result, error, cleanup, observed
+
+    def _assert_cleanup_verified(self, cleanup, observed):
+        self.assertIsNotNone(cleanup, "backend did not produce cleanup evidence")
+        self.assertTrue(cleanup.stop_verified, "workload stop was not verified")
+        self.assertEqual(cleanup.cleanup_status, "PROVEN")
+        self.assertTrue(observed.get("cgroup_removed_after_cleanup"))
+
+    def test_memory_limit_triggers_cgroup_oom_event_and_cleanup(self):
+        result, error, cleanup, observed = self._execute("memory")
+
+        self.assertEqual(observed.get("memory_max"), _MEMORY_LIMIT)
+        before = observed.get("memory_events_before", {})
+        after = observed.get("memory_events", {})
+        self.assertGreater(
+            int(after.get("oom", 0)),
+            int(before.get("oom", 0)),
+            "memory.events oom counter did not increase",
+        )
+        self.assertGreater(
+            int(after.get("oom_kill", 0)),
+            int(before.get("oom_kill", 0)),
+            "memory.events oom_kill counter did not increase",
+        )
+        self._assert_cleanup_verified(cleanup, observed)
+
+        # An OOM may be surfaced as a nonzero result or a bounded runtime error.
+        # The cgroup event and verified cleanup are the acceptance evidence.
+        if result is None:
+            self.assertIsNotNone(error)
+
+    def test_pid_limit_blocks_fork_pressure_and_cleans_cgroup(self):
+        result, error, cleanup, observed = self._execute("fork")
+
+        self.assertEqual(observed.get("pids_max"), _PID_LIMIT)
+        self.assertGreaterEqual(int(observed.get("pids_current_peak", 0)), 200)
+        self.assertLessEqual(int(observed.get("pids_current_peak", 0)), _PID_LIMIT)
+
+        before = observed.get("pids_events_before", {})
+        after = observed.get("pids_events", {})
+        self.assertGreater(
+            int(after.get("max", 0)),
+            int(before.get("max", 0)),
+            "pids.events max counter did not increase under fork pressure",
+        )
+        self._assert_cleanup_verified(cleanup, observed)
+        self.assertIsNone(error, "fork-pressure workload should exit after reaping children")
+        self.assertIsNotNone(result)
+        self.assertEqual(result.exit_code, 0)
+        self.assertIn(b"forked=", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
