@@ -11,7 +11,7 @@ from zen.sandbox import (
     SandboxRuntime,
     SandboxUnavailableError,
 )
-from zen.sandbox.contracts import (SandboxOutputCollector, SandboxRequest)
+from zen.sandbox.contracts import SandboxOutputCollector, SandboxRequest
 
 
 class FakeBackend:
@@ -79,9 +79,11 @@ class CapabilityReportContractTests(unittest.TestCase):
 
     def test_empty_evidence_is_rejected(self):
         for evidence in ("", "   "):
-            with self.subTest(evidence=repr(evidence)):
-                with self.assertRaises(ValueError):
-                    CapabilityReport(REQUIRED_CONTROLS, evidence)
+            with (
+                self.subTest(evidence=repr(evidence)),
+                self.assertRaises(ValueError),
+            ):
+                CapabilityReport(REQUIRED_CONTROLS, evidence)
 
     def test_non_string_evidence_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -132,9 +134,11 @@ class SandboxPolicyTests(unittest.TestCase):
 
     def test_invalid_workspace_root_type_is_rejected(self):
         for root in (None, 123, object()):
-            with self.subTest(root_type=type(root).__name__):
-                with self.assertRaises(ValueError):
-                    SandboxPolicy(root)
+            with (
+                self.subTest(root_type=type(root).__name__),
+                self.assertRaises(ValueError),
+            ):
+                SandboxPolicy(root)
 
     def test_symlink_to_external_directory_is_rejected(self):
         with tempfile.TemporaryDirectory() as outside:
@@ -403,7 +407,7 @@ class SandboxPolicyTests(unittest.TestCase):
         for cwd in invalid_paths:
             with self.subTest(cwd_type=type(cwd).__name__):
                 backend = FakeBackend()
-                with self.assertRaises(ValueError):
+                with self.assertRaises(TypeError):
                     SandboxRuntime(self.policy, backend).run(
                         ["echo"], cwd=cwd
                     )
@@ -433,7 +437,7 @@ class SandboxPolicyTests(unittest.TestCase):
 
     def test_shell_command_string_is_rejected(self):
         backend = FakeBackend()
-        with self.assertRaises(ValueError):
+        with self.assertRaises(TypeError):
             SandboxRuntime(self.policy, backend).run(
                 "echo ok; id", cwd=self.root
             )
@@ -614,9 +618,8 @@ class SandboxPolicyTests(unittest.TestCase):
             "max_environment_total_bytes",
         )
         for field in fields:
-            with self.subTest(field=field):
-                with self.assertRaises(ValueError):
-                    SandboxPolicy(self.root, **{field: 0})
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                SandboxPolicy(self.root, **{field: 0})
 
     def test_boolean_policy_limit_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -649,9 +652,8 @@ class SandboxPolicyTests(unittest.TestCase):
             float("nan"), float("inf"), -float("inf"), "10"
         )
         for value in invalid_values:
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    SandboxPolicy(self.root, timeout_seconds=value)
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                SandboxPolicy(self.root, timeout_seconds=value)
 
     def test_timeout_rejects_integer_outside_float_range(self):
         with self.assertRaises(ValueError):
@@ -665,15 +667,13 @@ class SandboxPolicyTests(unittest.TestCase):
 
     def test_memory_limit_requires_positive_integer_not_bool(self):
         for value in (True, False, 0, -1, 1.5, "1024"):
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    SandboxPolicy(self.root, max_memory_bytes=value)
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                SandboxPolicy(self.root, max_memory_bytes=value)
 
     def test_cpu_limit_requires_positive_integer_not_bool(self):
         for value in (True, False, 0, -1, 1.5, "10"):
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    SandboxPolicy(self.root, max_cpu_seconds=value)
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                SandboxPolicy(self.root, max_cpu_seconds=value)
 
 
 class SandboxResultContractTests(unittest.TestCase):

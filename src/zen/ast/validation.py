@@ -1,9 +1,9 @@
 """Deterministic, iterative structural validation for canonical Zen ASTs."""
 
+import math
 from dataclasses import dataclass
 from enum import Enum
 from itertools import chain, islice
-import math
 
 from zen.limits import (
     MAX_AST_DEPTH,
@@ -14,31 +14,30 @@ from zen.limits import (
 )
 
 from .nodes import (
+    TYPE_PRIMITIVE_NAMES,
+    ArrayLiteralExpr,
     AssignExpr,
     BinaryExpr,
     BlockStmt,
-    ArrayLiteralExpr,
     CallExpr,
     Expression,
-    IndexAssignExpr,
-    IndexExpr,
-    TypeNode,
-    TYPE_PRIMITIVE_NAMES,
     ExpressionStmt,
     FunctionDecl,
     GroupingExpr,
     IdentifierExpr,
     IfStmt,
+    IndexAssignExpr,
+    IndexExpr,
     LiteralExpr,
     Node,
     Program,
     ReturnStmt,
     Statement,
+    TypeNode,
     UnaryExpr,
     VarDecl,
     WhileStmt,
 )
-
 from .source_identity import SourceIdentifier
 from .source_location import SourceLocation
 from .source_span import SourceSpan

@@ -5,6 +5,7 @@ import json
 from dataclasses import is_dataclass
 from typing import Any
 
+
 def _canonicalize(node: Any) -> Any:
     """Ubah AST menjadi format JSON yang kanonik (mengabaikan span/source_id)."""
     if node is None or isinstance(node, (str, int, float, bool)):

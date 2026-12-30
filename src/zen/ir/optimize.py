@@ -60,7 +60,7 @@ def optimize_module(module: IrModule) -> tuple[IrModule, OptimizeStats]:
 
 
 class _Stats:
-    __slots__ = ("constant_folds", "branch_folds", "dead_stmts_removed")
+    __slots__ = ("branch_folds", "constant_folds", "dead_stmts_removed")
 
     def __init__(self) -> None:
         self.constant_folds = 0

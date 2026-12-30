@@ -12,7 +12,6 @@ from typing import NoReturn
 
 from zen.ast.nodes import (
     ArrayLiteralExpr,
-    IndexAssignExpr,
     AssignExpr,
     BinaryExpr,
     BlockStmt,
@@ -23,6 +22,7 @@ from zen.ast.nodes import (
     GroupingExpr,
     IdentifierExpr,
     IfStmt,
+    IndexAssignExpr,
     IndexExpr,
     LiteralExpr,
     Program,
@@ -800,8 +800,6 @@ class _Parser:
     def _span_merge(self, a: SourceSpan, b: SourceSpan) -> SourceSpan:
         start_line, start_col = a.start_line, a.start_column
         end_line, end_col = b.end_line, b.end_column
-        if (b.start_line, b.start_column) < (start_line, start_col):
-            start_line, start_col = b.start_line, b.start_column
-        if (a.end_line, a.end_column) > (end_line, end_col):
-            end_line, end_col = a.end_line, a.end_column
+        start_line, start_col = min((start_line, start_col), (b.start_line, b.start_column))
+        end_line, end_col = max((end_line, end_col), (a.end_line, a.end_column))
         return SourceSpan(start_line, start_col, end_line, end_col)

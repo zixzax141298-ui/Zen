@@ -7,24 +7,25 @@ from zen.ast.nodes import (
     BinaryExpr,
     BlockStmt,
     CallExpr,
-    IndexAssignExpr,
-    IndexExpr,
-    TypeNode,
     Expression,
     ExpressionStmt,
     FunctionDecl,
     GroupingExpr,
     IdentifierExpr,
     IfStmt,
+    IndexAssignExpr,
+    IndexExpr,
     LiteralExpr,
     Program,
     ReturnStmt,
     Statement,
+    TypeNode,
     UnaryExpr,
     VarDecl,
     WhileStmt,
 )
 from zen.ast.source_span import SourceSpan
+from zen.builtins import BUILTIN_ARITY, BUILTIN_NAMES
 
 from .diagnostics import (
     ZSS_S001_UNDEFINED,
@@ -45,8 +46,6 @@ from .diagnostics import (
     SemanticError,
     SemanticSeverity,
 )
-from zen.builtins import BUILTIN_ARITY, BUILTIN_NAMES
-
 from .scope import Scope, Symbol, SymbolKind
 
 

@@ -12,6 +12,7 @@ from zen.ast.fingerprint import ASTFingerprintError, fingerprint_ast
 from zen.ast.validation import validate_ast
 from zen.ir.lower import LowerError, lower_program
 from zen.parser import parse
+from zen.parser.diagnostics import ParseError
 from zen.runtime.interpreter import Interpreter, ZenRuntimeError
 from zen.semantic.analyzer import SemanticAnalyzer
 from zen.semantic.diagnostics import SemanticError
@@ -144,7 +145,7 @@ class OutOfScopeTests(unittest.TestCase):
     """Operations still blocked: no iteration syntax, no array equality."""
 
     def test_iteration_syntax_rejected(self):
-        with self.assertRaises(Exception):
+        with self.assertRaises(ParseError):
             parse("for x in [1] { x }")
 
     def test_array_equality_fails_closed(self):

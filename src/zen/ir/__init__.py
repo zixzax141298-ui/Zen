@@ -1,7 +1,6 @@
 """Zen intermediate representation (NC-0 / NC-2)."""
 
 from zen.ir.lower import LowerError, lower_program
-from zen.ir.optimize import OptimizeStats, optimize_module
 from zen.ir.nodes import (
     IrAssign,
     IrBinary,
@@ -20,6 +19,7 @@ from zen.ir.nodes import (
     IrVarDecl,
     IrWhile,
 )
+from zen.ir.optimize import OptimizeStats, optimize_module
 
 __all__ = [
     "IrAssign",

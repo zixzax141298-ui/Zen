@@ -6,14 +6,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
-from zen.limits import MAX_CALL_DEPTH, MAX_RUNTIME_STEPS, MAX_INTEGER_BITS
-
-from zen.builtins import BUILTIN_ARITY
 from zen.ast.nodes import (
     ArrayLiteralExpr,
-    IndexAssignExpr,
-    IndexExpr,
-    TypeNode,
     AssignExpr,
     BinaryExpr,
     BlockStmt,
@@ -24,14 +18,19 @@ from zen.ast.nodes import (
     GroupingExpr,
     IdentifierExpr,
     IfStmt,
+    IndexAssignExpr,
+    IndexExpr,
     LiteralExpr,
     Program,
     ReturnStmt,
     Statement,
+    TypeNode,
     UnaryExpr,
     VarDecl,
     WhileStmt,
 )
+from zen.builtins import BUILTIN_ARITY
+from zen.limits import MAX_CALL_DEPTH, MAX_INTEGER_BITS, MAX_RUNTIME_STEPS
 
 
 class ZenRuntimeError(Exception):
@@ -302,7 +301,7 @@ def _runtime_key(value: Any, line: int | None = None) -> str:
 class BuiltinFunction:
     """A reserved Array built-in (length, append, remove). Arguments are evaluated by the caller."""
 
-    __slots__ = ("name", "arity")
+    __slots__ = ("arity", "name")
 
     def __init__(self, name: str) -> None:
         self.name = name

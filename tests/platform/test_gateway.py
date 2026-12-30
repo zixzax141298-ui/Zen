@@ -107,7 +107,7 @@ def test_bad_requests_never_reach_admission(setup, body, status):
 
 
 def test_authentication_scope_and_tenant_isolation(setup):
-    gateway, service, keys = setup
+    gateway, _service, keys = setup
     assert gateway.create("zk_bad", IDEM, BODY).status == 401
     assert gateway.create(keys["reader"], IDEM, BODY).status == 403
     execution_id = gateway.create(keys["acme"], IDEM, BODY).body["execution_id"]

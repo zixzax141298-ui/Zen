@@ -21,16 +21,13 @@ import re
 import secrets
 import shutil
 import signal
-import stat
 import subprocess
 import tempfile
-import threading
-from contextvars import ContextVar
 import time
-import selectors
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping, Sequence
+from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Mapping, Sequence
 
 from .contracts import (
     REQUIRED_CONTROLS,
@@ -44,7 +41,6 @@ from .contracts import (
 from .gvisor_host import GVisorHostProbe
 from .oci_bundle import OCIBundleError, build_oci_config, write_oci_bundle
 from .policy import SandboxPolicy
-
 
 _RUNSC_VERSION_TIMEOUT_SECONDS = 5.0
 _RUNSC_VERSION_MAX_OUTPUT_BYTES = 16 * 1024
@@ -414,11 +410,14 @@ def _bounded_run(
                     leader_exit_handled = True
                     terminate_group()
 
-            if termination_started and cleanup_deadline is not None:
-                if now >= cleanup_deadline:
-                    for key in list(selector.get_map().values()):
-                        close_stream(key.fileobj)
-                    break
+            if (
+                termination_started
+                and cleanup_deadline is not None
+                and now >= cleanup_deadline
+            ):
+                for key in list(selector.get_map().values()):
+                    close_stream(key.fileobj)
+                break
 
             wait_time = 0.02
 
@@ -789,7 +788,7 @@ class GVisorBackend:
             lines.append(
                 "NOTICE: runsc is unavailable; execution will be rejected"
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - Convert unexpected discovery failures into a fail-closed probe observation.
             lines.append(f"OBSERVED runsc_discovery=error:{type(exc).__name__}")
             lines.append(
                 "NOTICE: runsc discovery failed; execution will be rejected"
@@ -857,7 +856,7 @@ class GVisorBackend:
                             or f"runsc kill --all exited {result.returncode}"
                         )
 
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - Record unexpected termination failures and continue independent stop verification.
                     report.termination_command_succeeded = False
                     report.termination_error = (
                         f"{type(exc).__name__}:{exc}"
@@ -870,7 +869,7 @@ class GVisorBackend:
                 verified, stop_detail = self._verify_stopped(
                     runtime, container_id, env
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - Treat unexpected stop-verification failures as unverified.
                 verified = False
                 stop_detail = f"state query error:{type(exc).__name__}"
             report.stop_verified = verified
@@ -902,7 +901,7 @@ class GVisorBackend:
                             or f"runsc delete exited {result.returncode}"
                         )
 
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - Record unexpected deletion failures and still verify container absence.
                     report.delete_succeeded = False
                     report.delete_error = (
                         f"{type(exc).__name__}:{exc}"
@@ -915,7 +914,7 @@ class GVisorBackend:
                     absent, absence_detail = self._verify_absent(
                         runtime, container_id, env
                     )
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - Treat unexpected absence-verification failures as unverified.
                     absent = False
                     absence_detail = (
                         f"state query error:{type(exc).__name__}"
@@ -958,7 +957,7 @@ class GVisorBackend:
                 report.state_dir_removed = True
                 report.state_dir_retained = False
                 report.state_dir_status = "removed"
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - Retain state and report unexpected filesystem cleanup failures.
                 report.state_dir_removed = False
                 report.state_dir_retained = True
                 report.state_dir_status = "retained"
@@ -1006,7 +1005,7 @@ class GVisorBackend:
                     env=dict(env),
                 )
 
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - Keep unexpected runsc state-query failures unverified.
                 last_detail = f"state query error:{type(exc).__name__}"
                 continue
 
@@ -1071,7 +1070,7 @@ class GVisorBackend:
                     max_output_bytes=_RUNSC_STATE_MAX_OUTPUT_BYTES,
                     env=dict(env),
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - Keep unexpected absence-query failures unverified.
                 last_detail = f"state query error:{type(exc).__name__}"
                 continue
 
@@ -1127,7 +1126,7 @@ class GVisorBackend:
                 env={"PATH": "/usr/bin:/bin", "HOME": "/tmp"},
             )
             lines.append(f"OBSERVED guest_kill_exit={result.returncode}")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - Record guest termination errors without claiming successful termination.
             lines.append(f"OBSERVED guest_kill_error={type(exc).__name__}")
         return lines
 

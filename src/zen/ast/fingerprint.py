@@ -30,7 +30,6 @@ from .nodes import (
 )
 from .validation import validate_ast
 
-
 FINGERPRINT_VERSION = 1
 FINGERPRINT_PREFIX = "zen-ast-sha256-v1:"
 _DOMAIN_SEPARATOR = b"ZEN-AST-STRUCTURAL-FINGERPRINT\x00"

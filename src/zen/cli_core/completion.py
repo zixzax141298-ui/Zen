@@ -89,7 +89,6 @@ def render_bash_completion(parser: argparse.ArgumentParser) -> str:
         opts = _bash_words([o for a in _actions(child) for o in a.option_strings])
         value_actions = [a for a in _actions(child) if _takes_value(a)]
         value_opts = _bash_words([o for a in value_actions for o in a.option_strings])
-        value_cases = []
         for action in value_actions:
             for option in action.option_strings:
                 choices_for_option = _choices(action)

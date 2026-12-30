@@ -20,7 +20,6 @@ from zen.ast import (
     WhileStmt,
     validate_ast,
 )
-
 from zen.ast.legacy import adapt_legacy_ast
 from zen.ast.traversal import iter_child_nodes
 

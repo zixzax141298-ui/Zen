@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 
 from .nodes import (
+    ArrayLiteralExpr,
     AssignExpr,
     BinaryExpr,
     BlockStmt,
@@ -11,15 +12,14 @@ from .nodes import (
     FunctionDecl,
     GroupingExpr,
     IfStmt,
+    IndexAssignExpr,
+    IndexExpr,
     Node,
     Program,
     ReturnStmt,
+    TypeNode,
     UnaryExpr,
     VarDecl,
-    ArrayLiteralExpr,
-    IndexAssignExpr,
-    IndexExpr,
-    TypeNode,
     WhileStmt,
 )
 

@@ -60,7 +60,7 @@ def test_kill_container_invokes_runsc_kill_all_and_records_success(tmp_path):
 
 
 def test_kill_container_failure_is_recorded_not_silent(tmp_path):
-    runsc, log = _fake_runsc(tmp_path, exit_code=1)
+    runsc, _log = _fake_runsc(tmp_path, exit_code=1)
     backend = GVisorBackend(runsc_path=str(runsc))
     runtime = backend._resolve_runtime()
 

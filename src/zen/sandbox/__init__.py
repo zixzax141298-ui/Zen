@@ -7,9 +7,9 @@ from .contracts import (
     SandboxResult,
     SandboxUnavailableError,
 )
-from .policy import SandboxPolicy
-from .gvisor_host import GVisorHostProbe, HostCapabilityEvidence
 from .gvisor_backend import GVisorBackend
+from .gvisor_host import GVisorHostProbe, HostCapabilityEvidence
+from .policy import SandboxPolicy
 from .runtime import SandboxRuntime
 
 __all__ = [

@@ -750,7 +750,6 @@ def _validate_oci_config(
         raise OCIBundleError("OCI memory limit does not match SandboxPolicy")
 
     tmp_mount = by_destination["/tmp"]
-    tmp_options = tmp_mount.get("options")
     expected_tmp_options = {
         "nosuid", "nodev", "noexec", "mode=1777", f"size={memory_limit}"
     }

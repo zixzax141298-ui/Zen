@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass, field
 
 from zen.limits import MAX_DIRECT_CHILDREN
+
 from .source_identity import SourceIdentifier
 from .source_location import SourceLocation
 from .source_span import SourceSpan
@@ -55,7 +56,7 @@ def _tuple_of(
     return tuple(result)
 
 
-def _validate_children(parent: "Node", children: tuple, field_name: str) -> None:
+def _validate_children(parent: Node, children: tuple, field_name: str) -> None:
     # Local import avoids a module cycle: validation and traversal depend on Node.
     from .validation import require_ordered_children
 
@@ -119,7 +120,7 @@ class VarDecl(Statement):
     is_const: bool
     # v0.2: optional static type annotation (``let x: Array<T> = ...``).
     # Defaults to None so v0.1 constructors remain compatible.
-    type_annotation: "TypeNode | None" = field(default=None, kw_only=True)
+    type_annotation: TypeNode | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         super(VarDecl, self).__post_init__()
@@ -142,7 +143,7 @@ class VarDecl(Statement):
 class FunctionDecl(Statement):
     name: str
     parameters: tuple[str, ...]
-    body: "BlockStmt"
+    body: BlockStmt
 
     # Optional only for legacy construction compatibility.
     # Canonical AST validation requires both metadata fields.
@@ -215,7 +216,7 @@ class BlockStmt(Statement):
 class IfStmt(Statement):
     condition: Expression
     then_branch: BlockStmt
-    else_branch: BlockStmt | "IfStmt" | None
+    else_branch: BlockStmt | IfStmt | None
 
     def __post_init__(self) -> None:
         super(IfStmt, self).__post_init__()
@@ -374,7 +375,7 @@ class TypeNode(Node):
     """Static type annotation: a primitive name or ``Array<element>``."""
 
     name: str
-    element: "TypeNode | None" = None
+    element: TypeNode | None = None
 
     def __post_init__(self) -> None:
         super(TypeNode, self).__post_init__()
@@ -426,7 +427,7 @@ class IndexExpr(Expression):
 class IndexAssignExpr(Expression):
     """Index write ``a[i] = x`` (value semantics: the root variable is replaced)."""
 
-    target: "IndexExpr"
+    target: IndexExpr
     value: Expression
 
     def __post_init__(self) -> None:

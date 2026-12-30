@@ -2,9 +2,9 @@
 
 import platform
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,7 +111,7 @@ class GVisorHostProbe:
         def observe_lookup(name: str, lookup: Callable[[], str]) -> None:
             try:
                 value = lookup()
-            except Exception:
+            except Exception:  # noqa: BLE001 - An unexpected observation callback failure must remain UNKNOWN.
                 unknown.append(name)
             else:
                 record(name, value)
@@ -122,7 +122,7 @@ class GVisorHostProbe:
 
         try:
             runsc = self.executable_lookup("runsc")
-        except Exception:
+        except Exception:  # noqa: BLE001 - An unexpected executable lookup failure must remain UNKNOWN.
             unknown.append("runsc_path")
         else:
             record("runsc_path", runsc if runsc else "not_found")

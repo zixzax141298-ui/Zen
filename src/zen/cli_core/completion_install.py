@@ -284,10 +284,8 @@ def _remove_managed_block(current: str) -> str:
         raise CompletionInstallError("invalid ZEN marker order")
     prefix = current[:start]
     suffix = current[end:]
-    if prefix.endswith("\n"):
-        prefix = prefix[:-1]
-    if suffix.startswith("\n"):
-        suffix = suffix[1:]
+    prefix = prefix.removesuffix("\n")
+    suffix = suffix.removeprefix("\n")
     return prefix + suffix
 
 
@@ -330,7 +328,7 @@ def _rollback_paths(
     for path, snapshot in reversed(changed):
         try:
             _restore_snapshot(path, snapshot)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - Continue all rollback actions and report every restoration failure.
             errors.append(exc)
     if errors:
         raise _rollback_error(operation, original, errors) from original

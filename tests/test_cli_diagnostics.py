@@ -2,9 +2,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from zen.ast.source_span import SourceSpan
 from zen.ast.source_identity import SourceIdentifier
 from zen.ast.source_location import SourceLocation
+from zen.ast.source_span import SourceSpan
 from zen.ast.validation import Diagnostic, DiagnosticSeverity
 from zen.cli import (
     dump_ast,
@@ -22,9 +22,9 @@ from zen.cli_core.diagnostics import (
 )
 from zen.parser.diagnostics import ParseError
 from zen.semantic.diagnostics import (
+    ZSS_S001_UNDEFINED,
     SemanticDiagnostic,
     SemanticError,
-    ZSS_S001_UNDEFINED,
 )
 
 

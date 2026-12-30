@@ -15,35 +15,17 @@ from __future__ import annotations
 import pytest
 
 from zen.builtins import BUILTIN_NAMES
+from zen.parser import parse as _parse
+from zen.runtime.interpreter import (
+    ArrayValue,
+    HomogeneousViolation,
+    _runtime_key,
+)
 from zen.semantic.analyzer import SemanticAnalyzer
 from zen.semantic.diagnostics import ZSS_S025_RESERVED_NAME
 
 
-def _find_parse():
-    for mod_name, fn_name in [
-        ("zen.parser", "parse"),
-        ("zen.ast.parser", "parse"),
-        ("zen.parse", "parse"),
-        ("zen.parser.parser", "parse"),
-        ("zen.frontend.parser", "parse"),
-        ("zen.ast", "parse"),
-    ]:
-        try:
-            mod = __import__(mod_name, fromlist=[fn_name])
-            fn = getattr(mod, fn_name)
-            if callable(fn):
-                return fn
-        except Exception:
-            continue
-    return None
-
-
-_parse = _find_parse()
-
-
 def _analyze(source: str):
-    if _parse is None:
-        pytest.skip("parse() not detected")
     return SemanticAnalyzer().analyze(_parse(source))
 
 
@@ -51,95 +33,9 @@ def _codes(diagnostics):
     return [d.code for d in diagnostics]
 
 
-ArrayValue = None
-HomogeneousViolation = Exception
-_runtime_key = None
-
-try:
-    from zen.runtime.interpreter import ArrayValue  # type: ignore
-    try:
-        from zen.runtime.interpreter import _runtime_key  # type: ignore
-    except ImportError:
-        pass
-
-    for exc_name in (
-        "HomogeneousViolation", "HeterogeneousArrayError",
-        "ArrayTypeError", "HomogeneousError",
-    ):
-        try:
-            mod = __import__("zen.runtime.interpreter", fromlist=[exc_name])
-            HomogeneousViolation = getattr(mod, exc_name)
-            break
-        except AttributeError:
-            continue
-    else:
-        try:
-            from zen.runtime.interpreter import ZenRuntimeError  # type: ignore
-            HomogeneousViolation = ZenRuntimeError
-        except Exception:
-            pass
-
-    HAS_ARRAY_VALUE = True
-except Exception:
-    HAS_ARRAY_VALUE = False
-
-
-def _probe_key(sample, candidates):
-    for key in candidates:
-        try:
-            ArrayValue(key, [sample])
-            return key
-        except Exception:
-            continue
-    return None
-
-
-_INT_KEY = None
-_BOOL_KEY = None
-_NESTED_INT_KEY = None
-
-
-def _discover_keys():
-    global _INT_KEY, _BOOL_KEY, _NESTED_INT_KEY
-    if not HAS_ARRAY_VALUE:
-        return
-    if _runtime_key is not None:
-        try:
-            _INT_KEY = _runtime_key(1)
-        except Exception:
-            _INT_KEY = None
-    if _INT_KEY is None:
-        _INT_KEY = _probe_key(1, ["int", "Integer", "Int", "Number", "int64", "INT"])
-    if _runtime_key is not None:
-        try:
-            _BOOL_KEY = _runtime_key(True)
-        except Exception:
-            _BOOL_KEY = None
-    if _BOOL_KEY is None:
-        _BOOL_KEY = _probe_key(True, ["bool", "Boolean", "Bool", "BOOL"])
-    if _INT_KEY is not None:
-        try:
-            inner = ArrayValue(_INT_KEY, [1])
-            if _runtime_key is not None:
-                try:
-                    _NESTED_INT_KEY = _runtime_key(inner)
-                except Exception:
-                    _NESTED_INT_KEY = None
-            if _NESTED_INT_KEY is None:
-                _NESTED_INT_KEY = _probe_key(
-                    inner,
-                    [
-                        f"array<{_INT_KEY}>",
-                        f"Array<{_INT_KEY}>",
-                        f"Array[{_INT_KEY}]",
-                        "array", "Array",
-                    ],
-                )
-        except Exception:
-            _NESTED_INT_KEY = None
-
-
-_discover_keys()
+_INT_KEY = _runtime_key(1)
+_BOOL_KEY = _runtime_key(True)
+_NESTED_INT_KEY = _runtime_key(ArrayValue(_INT_KEY, [1]))
 
 
 def test_builtin_names_content():
@@ -178,40 +74,30 @@ def test_reserved_message_mentions_name():
 # Bagian 3 — ArrayValue homogenitas
 # ============================================================
 
-pytestmark_array = pytest.mark.skipif(
-    not HAS_ARRAY_VALUE, reason="ArrayValue tidak tersedia"
-)
-
-
-@pytestmark_array
 def test_array_rejects_heterogeneous_construction():
     assert _INT_KEY is not None, "element key untuk int tidak terdeteksi"
     with pytest.raises(HomogeneousViolation):
         ArrayValue(_INT_KEY, [1, "dua"])
 
 
-@pytestmark_array
 def test_array_accepts_homogeneous():
     assert _INT_KEY is not None
     arr = ArrayValue(_INT_KEY, [1, 2, 3])
     assert list(arr.items) == [1, 2, 3]
 
 
-@pytestmark_array
 def test_array_rejects_bool_in_int():
     assert _INT_KEY is not None
     with pytest.raises(HomogeneousViolation):
         ArrayValue(_INT_KEY, [1, True])
 
 
-@pytestmark_array
 def test_array_accepts_all_bool():
     assert _BOOL_KEY is not None
     arr = ArrayValue(_BOOL_KEY, [True, False])
     assert list(arr.items) == [True, False]
 
 
-@pytestmark_array
 def test_nested_array_type_key():
     assert _NESTED_INT_KEY is not None, "key nested array tidak terdeteksi"
     inner = ArrayValue(_INT_KEY, [1])
@@ -219,14 +105,12 @@ def test_nested_array_type_key():
     assert outer.element_key == _NESTED_INT_KEY
 
 
-@pytestmark_array
 def test_empty_array_allowed():
     assert _INT_KEY is not None
     arr = ArrayValue(_INT_KEY, [])
     assert arr.items == ()
 
 
-@pytestmark_array
 def test_array_snapshots_mutable_input():
     assert _INT_KEY is not None
     source = [1, 2]
@@ -237,7 +121,6 @@ def test_array_snapshots_mutable_input():
     assert arr.items == (1, 2)
 
 
-@pytestmark_array
 def test_array_items_are_immutable():
     assert _INT_KEY is not None
     arr = ArrayValue(_INT_KEY, [1, 2])
@@ -249,7 +132,6 @@ def test_array_items_are_immutable():
         arr.items[0] = 9
 
 
-@pytestmark_array
 def test_array_attributes_are_read_only():
     assert _INT_KEY is not None
     arr = ArrayValue(_INT_KEY, [1])

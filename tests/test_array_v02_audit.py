@@ -142,9 +142,11 @@ class DiagnosticQualityTests(unittest.TestCase):
 class StepLimitTests(unittest.TestCase):
     # AUD-R-01: the step limit still stops an Array-building recursion.
     def test_array_recursion_stops_at_step_limit(self):
-        with mock.patch.object(interp_module, "MAX_RUNTIME_STEPS", 500):
-            with self.assertRaisesRegex(ZenRuntimeError, "step limit"):
-                execute(
+        with (
+            mock.patch.object(interp_module, "MAX_RUNTIME_STEPS", 500),
+            self.assertRaisesRegex(ZenRuntimeError, "step limit"),
+        ):
+            execute(
                     "fn f(n) {\n"
                     "if (n == 0) { return 1 }\n"
                     "return [f(n - 1), f(n - 1)]\n"

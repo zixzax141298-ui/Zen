@@ -14,8 +14,8 @@ import re
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Callable
 
 SCOPES = frozenset({"executions:create", "executions:read", "executions:cancel"})
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
@@ -95,7 +95,7 @@ class IdentityService:
         if type(pepper) is not bytes or len(pepper) < _MIN_PEPPER_BYTES:
             raise ValueError("pepper must be at least 32 bytes")
         if not callable(clock):
-            raise ValueError("clock must be callable")
+            raise TypeError("clock must be callable")
         self._pepper = pepper
         self._clock = clock
         self._lock = threading.Lock()

@@ -3,8 +3,9 @@
 No backend is bundled yet. Until a reviewed OS backend proves every required
 control, workloads are rejected rather than executed with weaker isolation.
 """
+import os
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Mapping
 
 from .contracts import (
     REQUIRED_CONTROLS,
@@ -18,7 +19,6 @@ from .contracts import (
 )
 from .policy import SandboxPolicy
 
-
 _BLOCKED_ENV_MARKERS = (
     "SECRET", "TOKEN", "PASSWORD", "PRIVATE", "CREDENTIAL", "API_KEY",
     "AUTH", "GITHUB", "SSH", "AWS", "AZURE", "GOOGLE_APPLICATION",
@@ -30,7 +30,7 @@ def _safe_environment(
     policy: SandboxPolicy,
 ) -> dict[str, str]:
     if not isinstance(values, Mapping):
-        raise ValueError("environment must be a mapping")
+        raise TypeError("environment must be a mapping")
 
     if len(values) > policy.max_environment_count:
         raise ValueError("environment variable count exceeds the configured limit")
@@ -103,7 +103,7 @@ class SandboxRuntime:
             )
 
         if not isinstance(argv, (tuple, list)):
-            raise ValueError(
+            raise TypeError(
                 "argv must be a tuple or list of arguments, not a shell command string"
             )
 
@@ -135,9 +135,13 @@ class SandboxRuntime:
             command_items.append(arg)
 
         command = tuple(command_items)
+
+        if not isinstance(cwd, (str, os.PathLike)):
+            raise TypeError("cwd must be a string or PathLike")
+
         try:
             workdir = Path(cwd).expanduser().resolve()
-        except (OSError, RuntimeError, TypeError, ValueError):
+        except (OSError, RuntimeError, ValueError):
             raise ValueError(
                 "cwd must be a valid, resolvable filesystem path"
             ) from None

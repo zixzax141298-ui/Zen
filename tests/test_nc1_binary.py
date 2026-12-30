@@ -16,7 +16,6 @@ from zen.compiler import (
     run_compiled_binary,
 )
 
-
 cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
 
 
@@ -63,8 +62,8 @@ def test_compile_file_to_binary(tmp_path: Path):
     [
         ("let x = 1\nx = x + 4\nx", "5"),
         (
-            "let i = 0\nlet sum = 0\n"
-            "while (i < 5) {\n  sum = sum + i\n  i = i + 1\n}\nsum",
+            ("let i = 0\nlet sum = 0\n"
+             "while (i < 5) {\n  sum = sum + i\n  i = i + 1\n}\nsum"),
             "10",
         ),
         ("!false", "True"),

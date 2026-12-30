@@ -112,9 +112,8 @@ class AstNodeTests(unittest.TestCase):
 
     def test_literal_rejects_mutable_values(self):
         for value in ([1, 2], {"answer": 42}, {1, 2}, bytearray(b"zen")):
-            with self.subTest(value=value):
-                with self.assertRaises(TypeError):
-                    LiteralExpr(span(), value)
+            with self.subTest(value=value), self.assertRaises(TypeError):
+                LiteralExpr(span(), value)
 
     def test_literal_rejects_arbitrary_python_objects(self):
         with self.assertRaises(TypeError):
@@ -122,9 +121,8 @@ class AstNodeTests(unittest.TestCase):
 
     def test_literal_rejects_non_finite_floats(self):
         for value in (float("inf"), float("-inf"), float("nan")):
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    LiteralExpr(span(), value)
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                LiteralExpr(span(), value)
 
 
 if __name__ == "__main__":

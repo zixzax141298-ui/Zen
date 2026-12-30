@@ -107,8 +107,8 @@ def _emit_stmt(stmt: IrStmt, *, indent: int, in_function: bool) -> list:
             init = _emit_expr(stmt.initializer)
         return [
             f"{pad}z_tick();",
-            f'{pad}z_define(z_env, "{_escape_c_string(stmt.name)}", {init}, '
-            f"{1 if stmt.is_const else 0});",
+            (f'{pad}z_define(z_env, "{_escape_c_string(stmt.name)}", {init}, '
+             f"{1 if stmt.is_const else 0});"),
         ]
     if isinstance(stmt, IrExprStmt):
         lines = [

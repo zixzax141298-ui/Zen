@@ -15,7 +15,7 @@ from __future__ import annotations
 import pytest
 
 from zen import parse
-from zen.cli import _ReplSession
+from zen.cli import _CLIDiagnosticError, _ReplSession
 from zen.runtime.interpreter import Interpreter, ZenRuntimeError
 
 
@@ -112,7 +112,10 @@ def test_repl_failed_submission_does_not_advance_session():
 def test_repl_semantic_error_leaves_state_intact_and_no_open_transaction():
     repl = _ReplSession()
     repl.execute_submission("let a = 1")
-    with pytest.raises(Exception):
+    with pytest.raises(
+        _CLIDiagnosticError,
+        match="Undefined identifier",
+    ):
         repl.execute_submission("let b = undefined_name")
     assert repl.execute_submission("a") == 1
     # a later submission must be able to begin its own transaction

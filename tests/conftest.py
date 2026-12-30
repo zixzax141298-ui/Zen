@@ -6,7 +6,14 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from zen import execute
+
+from zen import (
+    LexerError,
+    ParseError,
+    SemanticError,
+    execute,
+)
+from zen import RuntimeError as ZenRuntimeError
 
 
 @dataclass
@@ -24,7 +31,7 @@ def run_program():
     def _run(src: str) -> RunResult:
         try:
             return RunResult(value=execute(src))
-        except Exception as exc:
+        except (TypeError, LexerError, ParseError, ValueError, SemanticError, ZenRuntimeError) as exc:
             return RunResult(error=exc)
 
     return _run

@@ -1,5 +1,5 @@
-from dataclasses import replace
 import threading
+from dataclasses import replace
 
 import pytest
 
@@ -13,7 +13,6 @@ from zen_platform.policy import (
     PolicyDenied,
     PolicyEngine,
     TenantPolicy,
-    SUPPORTED_RUNTIMES,
     _mac,
 )
 
@@ -127,13 +126,13 @@ def engine(clock):
 
 
 def evaluate(engine, principal, **overrides):
-    arguments = dict(
-        execution_id="exec-1",
-        request_digest="d" * 64,
-        runtime="python",
-        runtime_version="3.12",
-        limits={},
-    )
+    arguments = {
+        "execution_id": "exec-1",
+        "request_digest": "d" * 64,
+        "runtime": "python",
+        "runtime_version": "3.12",
+        "limits": {},
+    }
     arguments.update(overrides)
     return engine.evaluate(principal, **arguments)
 
@@ -168,9 +167,11 @@ def test_missing_scope_is_denied(engine, principal):
 
 
 def verify(verifier, decision, **overrides):
-    arguments = dict(
-        execution_id="exec-1", tenant_id="acme", request_digest="d" * 64
-    )
+    arguments = {
+        "execution_id": "exec-1",
+        "tenant_id": "acme",
+        "request_digest": "d" * 64,
+    }
     arguments.update(overrides)
     return verifier.verify(decision, **arguments)
 
@@ -260,7 +261,7 @@ class _BlockingClock:
 def _run_thread(target, results, errors):
     try:
         results.append(target())
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - capture worker failures for parent-thread assertions.
         errors.append(exc)
 
 
@@ -445,7 +446,7 @@ def test_rotate_key_rejects_invalid_overlap(identity, bad_overlap):
 
 
 def test_identity_service_rejects_non_callable_clock():
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError):
         IdentityService(PEPPER, clock=42)
 
 
@@ -489,12 +490,12 @@ def test_policy_engine_rejects_invalid_decision_ttl(clock, bad_ttl):
 
 
 def test_policy_engine_rejects_non_callable_clock():
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError):
         PolicyEngine(KEY, clock=42)
 
 
 def test_decision_verifier_rejects_non_callable_clock():
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError):
         DecisionVerifier(KEY, clock=42)
 
 
@@ -516,7 +517,6 @@ def test_set_policy_rejects_wrong_policy_type(engine):
         {"request_digest": ""},
         {"runtime": ""},
         {"runtime_version": ""},
-        {"limits": None},
         {"egress": ["example.com"]},
         {"egress": (None,)},
     ],
@@ -525,6 +525,12 @@ def test_evaluate_rejects_malformed_input(engine, principal, overrides):
     engine.set_policy("acme", make_policy())
     with pytest.raises(ValueError):
         evaluate(engine, principal, **overrides)
+
+
+def test_evaluate_rejects_non_mapping_limits(engine, principal):
+    engine.set_policy("acme", make_policy())
+    with pytest.raises(TypeError):
+        evaluate(engine, principal, limits=None)
 
 
 def test_evaluate_rejects_non_principal(engine):

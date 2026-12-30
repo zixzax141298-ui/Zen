@@ -6,7 +6,6 @@ from collections.abc import Callable
 from .context import CLIContext
 from .registry import CommandRegistry
 
-
 DefaultHandler = Callable[[CLIContext, Namespace], int]
 
 

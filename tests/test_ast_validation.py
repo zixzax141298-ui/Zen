@@ -2,12 +2,25 @@ import unittest
 
 from zen import parse
 from zen.ast import (
-    AssignExpr, BinaryExpr, BlockStmt, CallExpr, ExpressionStmt, IdentifierExpr,
-    IfStmt, LiteralExpr, Program, SourceSpan,
+    AssignExpr,
+    BinaryExpr,
+    BlockStmt,
+    CallExpr,
+    ExpressionStmt,
+    IdentifierExpr,
+    IfStmt,
+    LiteralExpr,
+    Program,
+    SourceSpan,
 )
 from zen.ast.validation import (
-    count_nodes, detect_cycles, detect_reused_nodes, measure_depth,
-    require_child_span, require_ordered_children, validate_ast,
+    count_nodes,
+    detect_cycles,
+    detect_reused_nodes,
+    measure_depth,
+    require_child_span,
+    require_ordered_children,
+    validate_ast,
 )
 
 

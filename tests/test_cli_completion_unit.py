@@ -78,7 +78,6 @@ def test_bash_generator_does_not_depend_on_positional_parameters():
 def test_bash_runtime_smoke_for_commands_choices_and_options():
     import shutil
     import subprocess
-    from pathlib import Path as FilePath
 
     bash = shutil.which("bash")
     if bash is None:
@@ -141,7 +140,8 @@ def test_zsh_quotes_help_text_and_uses_zen_glob():
             input=script,
             capture_output=True,
             text=True,
-        )
+
+            check=False,)
         assert result.returncode == 0, result.stderr
 
 
@@ -224,7 +224,8 @@ _zen_completion
         input=runner,
         capture_output=True,
         text=True,
-    )
+
+        check=False,)
 
     assert result.returncode == 0, result.stderr
     output = result.stdout
@@ -293,7 +294,8 @@ _zen_completion
         input=runner.replace("SCRIPT_UNDER_TEST", script),
         capture_output=True,
         text=True,
-    )
+
+        check=False,)
 
     assert result.returncode == 0, result.stderr
     assert "--check" in result.stdout
@@ -527,7 +529,8 @@ _zen_completion
         input=runner.replace("SCRIPT_UNDER_TEST", script),
         capture_output=True,
         text=True,
-    )
+
+        check=False,)
 
     assert result.returncode == 0, result.stderr
     assert "--run-only" in result.stdout
@@ -580,7 +583,8 @@ _zen_completion
         input=runner.replace("SCRIPT_UNDER_TEST", script),
         capture_output=True,
         text=True,
-    )
+
+        check=False,)
 
     assert result.returncode == 0, result.stderr
     assert "--run-only" in result.stdout

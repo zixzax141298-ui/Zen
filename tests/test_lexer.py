@@ -195,9 +195,8 @@ class LexerTests(unittest.TestCase):
 
     def test_numeric_suffixes_rejected(self):
         for source in ("123abc", "123_foo", "1.2ms", "123true"):
-            with self.subTest(source=source):
-                with self.assertRaises(LexerError):
-                    Lexer(source).tokenize()
+            with self.subTest(source=source), self.assertRaises(LexerError):
+                Lexer(source).tokenize()
 
     def test_nul_character_rejected(self):
         with self.assertRaises(LexerError):
@@ -259,9 +258,11 @@ class LexerTests(unittest.TestCase):
 
     def test_physical_newline_inside_string_is_rejected(self):
         for newline in ("\n", "\r\n", "\r"):
-            with self.subTest(newline=repr(newline)):
-                with self.assertRaises(LexerError):
-                    Lexer('"first' + newline + 'second"').tokenize()
+            with (
+                self.subTest(newline=repr(newline)),
+                self.assertRaises(LexerError),
+            ):
+                Lexer('"first' + newline + 'second"').tokenize()
 
     def test_error_location_after_crlf(self):
         with self.assertRaises(LexerError) as context:
@@ -402,9 +403,11 @@ class TokenSafetyTests(unittest.TestCase):
         from src.zen.lexer import Token
 
         for value in ([], {}, set(), object()):
-            with self.subTest(value_type=type(value).__name__):
-                with self.assertRaises(TypeError):
-                    Token(TokenType.STRING, '"x"', value, 1, 1)
+            with (
+                self.subTest(value_type=type(value).__name__),
+                self.assertRaises(TypeError),
+            ):
+                Token(TokenType.STRING, '"x"', value, 1, 1)
 
     def test_token_rejects_boolean_literal(self):
         from src.zen.lexer import Token
@@ -416,9 +419,8 @@ class TokenSafetyTests(unittest.TestCase):
         from src.zen.lexer import Token
 
         for value in (float("nan"), float("inf"), float("-inf")):
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    Token(TokenType.FLOAT, "1.0", value, 1, 1)
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                Token(TokenType.FLOAT, "1.0", value, 1, 1)
 
     def test_token_rejects_invalid_line_and_column(self):
         from src.zen.lexer import Token
@@ -594,9 +596,11 @@ class ResourceSafetyTests(unittest.TestCase):
         self.assertIsNot(first.exception, second.exception)
 
     def test_newline_tokens_inside_block_comments_count_toward_token_limit(self):
-        with patch.object(lexer_module, "MAX_TOKENS", 1):
-            with self.assertRaises(LexerError) as context:
-                Lexer("a/*\nb*/").tokenize()
+        with (
+            patch.object(lexer_module, "MAX_TOKENS", 1),
+            self.assertRaises(LexerError) as context,
+        ):
+            Lexer("a/*\nb*/").tokenize()
         self.assertEqual(
             (context.exception.line, context.exception.column),
             (1, 4),

@@ -1,19 +1,18 @@
-import os
 import json
+import os
 import tempfile
 import unittest
 from dataclasses import replace
-from unittest import mock
 from pathlib import Path
+from unittest import mock
 
 from zen.sandbox.contracts import SandboxRequest
 from zen.sandbox.oci_bundle import (
-    OCIBundleError,
     MAX_OCI_CONFIG_BYTES,
     MAX_OCI_CONFIG_DEPTH,
     MAX_OCI_CONFIG_ITEMS,
-    MAX_OCI_CONFIG_NODES,
     MAX_OCI_CONFIG_STRING_CHARS,
+    OCIBundleError,
     _encode_bounded_oci_json,
     _snapshot_oci_json,
     build_oci_config,
@@ -199,9 +198,11 @@ class GVisorOCIBundleTests(unittest.TestCase):
         )
 
         for values in invalid_values:
-            with self.subTest(values=values):
-                with self.assertRaises(OCIBundleError):
-                    self.build(**values)
+            with (
+                self.subTest(values=values),
+                self.assertRaises(OCIBundleError),
+            ):
+                self.build(**values)
 
     def test_accepts_maximum_oci_uint32_uid_and_gid(self):
         config = self.build(uid=0xFFFFFFFF, gid=0xFFFFFFFF)
@@ -265,23 +266,22 @@ class GVisorOCIBundleTests(unittest.TestCase):
 
 
     def test_linkat_enoent_attempts_proc_fd_fallback(self):
-        import ctypes
         import errno
+
         from zen.sandbox import oci_bundle
 
         fake_libc = mock.Mock()
         fake_libc.linkat = mock.Mock(side_effect=[-1, 0])
 
-        with mock.patch("ctypes.CDLL", return_value=fake_libc):
-            with mock.patch(
-                "ctypes.get_errno",
-                return_value=errno.ENOENT,
-            ):
-                oci_bundle._link_fd_exclusive_at(
-                    23,
-                    "config.json",
-                    29,
-                )
+        with mock.patch("ctypes.CDLL", return_value=fake_libc), mock.patch(
+            "ctypes.get_errno",
+            return_value=errno.ENOENT,
+        ):
+            oci_bundle._link_fd_exclusive_at(
+                23,
+                "config.json",
+                29,
+            )
 
         self.assertEqual(fake_libc.linkat.call_count, 2)
         self.assertEqual(
@@ -915,15 +915,15 @@ class GVisorOCIBundleTests(unittest.TestCase):
 
     def test_writer_fails_closed_when_descriptor_publication_is_unavailable(self):
         import errno
+
         from zen.sandbox import oci_bundle
 
         with mock.patch.object(
             oci_bundle,
             "_link_fd_exclusive_at",
             side_effect=OSError(errno.ENOTSUP, "descriptor publication unavailable"),
-        ):
-            with self.assertRaises(OCIBundleError):
-                write_oci_bundle(self.policy, self.build(), bundle_dir=self.bundle, workspace_dir=self.workspace)
+        ), self.assertRaises(OCIBundleError):
+            write_oci_bundle(self.policy, self.build(), bundle_dir=self.bundle, workspace_dir=self.workspace)
 
         self.assertFalse((self.bundle / "config.json").exists())
         self.assertEqual(list(self.bundle.glob(".config.json.*.tmp")), [])
@@ -981,9 +981,8 @@ class GVisorOCIBundleTests(unittest.TestCase):
         with mock.patch(
             "zen.sandbox.oci_bundle.os.write",
             side_effect=partial_then_fail,
-        ):
-            with self.assertRaises(OCIBundleError):
-                write_oci_bundle(self.policy, config, bundle_dir=self.bundle, workspace_dir=self.workspace)
+        ), self.assertRaises(OCIBundleError):
+            write_oci_bundle(self.policy, config, bundle_dir=self.bundle, workspace_dir=self.workspace)
 
         self.assertFalse((self.bundle / "config.json").exists())
         self.assertEqual(

@@ -9,16 +9,29 @@ import time
 from collections.abc import Callable, Sequence
 from contextlib import contextmanager
 from dataclasses import is_dataclass, replace
-from enum import IntEnum
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, TextIO
 
-from zen.cli_core import CLIContext, Command, CommandRegistry, ExitCode, dispatch
+from zen import (
+    Interpreter,
+    Lexer,
+    LexerError,
+    ParseError,
+    SemanticAnalyzer,
+    SemanticError,
+    TokenType,
+    parse,
+    validate_ast,
+)
+from zen import RuntimeError as ZenRuntimeError
+from zen.cli_core import CLIContext, CommandRegistry, ExitCode, dispatch
 from zen.cli_core.completion import render_completion
+from zen.cli_core.completion_install import CompletionInstallError
 from zen.cli_core.completion_install import (
-    CompletionInstallError,
     install_completion as install_shell_completion,
+)
+from zen.cli_core.completion_install import (
     uninstall_completion as uninstall_shell_completion,
 )
 from zen.cli_core.diagnostics import (
@@ -26,21 +39,9 @@ from zen.cli_core.diagnostics import (
     diagnostics_payload,
     format_diagnostic,
 )
-
-from zen import (
-    Interpreter,
-    Lexer,
-    LexerError,
-    ParseError,
-    RuntimeError as ZenRuntimeError,
-    SemanticAnalyzer,
-    SemanticError,
-    TokenType,
-    parse,
-    validate_ast,
-)
 from zen.lexer import MAX_SOURCE_CHARS
 from zen.ziif import generate_fingerprint  # <-- TAMBAHAN BARU
+
 
 # ---------------------------------------------------------------------------
 # Terminal Colors (ANSI)

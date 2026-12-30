@@ -20,7 +20,6 @@ from .nodes import (
     VarDecl,
     WhileStmt,
 )
-
 from .source_identity import SourceIdentifier
 from .traversal import iter_child_nodes
 from .validation import ASTValidationLimits, _validate_ast

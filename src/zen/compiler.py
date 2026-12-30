@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
 
 from zen.ast.validation import validate_ast
 from zen.codegen import CodegenError, generate_c
@@ -156,7 +156,8 @@ def _write_c_and_invoke_cc(
             capture_output=True,
             text=True,
             timeout=timeout,
-        )
+
+            check=False,)
     except subprocess.TimeoutExpired as exc:
         raise CompileError("C compiler timed out", phase="cc") from exc
     except OSError as exc:
@@ -237,7 +238,8 @@ def run_compiled_binary(
             capture_output=True,
             text=True,
             timeout=timeout,
-        )
+
+            check=False,)
     except subprocess.TimeoutExpired as exc:
         raise CompileError("compiled binary timed out", phase="run") from exc
     except OSError as exc:

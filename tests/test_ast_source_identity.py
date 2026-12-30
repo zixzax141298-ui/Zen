@@ -36,9 +36,11 @@ class SourceIdentityTests(unittest.TestCase):
         )
 
         for value in values:
-            with self.subTest(value=repr(value)):
-                with self.assertRaises(ValueError):
-                    SourceIdentifier(value)
+            with (
+                self.subTest(value=repr(value)),
+                self.assertRaises(ValueError),
+            ):
+                SourceIdentifier(value)
 
         with self.assertRaises(TypeError):
             SourceIdentifier(42)

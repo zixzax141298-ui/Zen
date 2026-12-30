@@ -4,13 +4,9 @@ import unittest
 from unittest.mock import patch
 
 from zen import parse
-
-from zen.ast.fingerprint import _NODE_SCHEMAS
-from zen.ast.validation import ASTValidationResult
-
 from zen.ast import (
-    ASTFingerprintError,
     AssignExpr,
+    ASTFingerprintError,
     BinaryExpr,
     BlockStmt,
     CallExpr,
@@ -29,6 +25,8 @@ from zen.ast import (
     WhileStmt,
     fingerprint_ast,
 )
+from zen.ast.fingerprint import _NODE_SCHEMAS
+from zen.ast.validation import ASTValidationResult
 
 
 def make_program(
@@ -799,9 +797,8 @@ class ASTIdentityFingerprintTests(unittest.TestCase):
         with patch(
             "zen.ast.fingerprint.validate_ast",
             return_value=incomplete_result,
-        ):
-            with self.assertRaises(ASTFingerprintError):
-                fingerprint_ast(make_program(42))
+        ), self.assertRaises(ASTFingerprintError):
+            fingerprint_ast(make_program(42))
 
 if __name__ == "__main__":
     unittest.main()

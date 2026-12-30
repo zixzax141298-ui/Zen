@@ -1,9 +1,9 @@
 """Typed contracts between the sandbox runtime and an OS isolation backend."""
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from types import MappingProxyType
 from pathlib import Path
-from typing import Mapping, Protocol
-
+from types import MappingProxyType
+from typing import Protocol
 
 REQUIRED_CONTROLS = frozenset({
     "process_isolation",
@@ -33,10 +33,10 @@ class SandboxRequest:
             raise ValueError("argv must be a non-empty tuple of valid strings")
 
         if not isinstance(self.cwd, Path):
-            raise ValueError("cwd must be a Path")
+            raise TypeError("cwd must be a Path")
 
         if not isinstance(self.environment, Mapping):
-            raise ValueError("environment must be a mapping")
+            raise TypeError("environment must be a mapping")
 
         snapshot = {}
         for key, value in self.environment.items():

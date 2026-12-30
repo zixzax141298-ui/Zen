@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import re
 import secrets
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Callable, Mapping
 
 from .contracts import ExecutionService, ExecutionSpec, ServiceError
 from .identity import AuthenticationError, IdentityService, Principal
@@ -151,7 +151,7 @@ class Gateway:
             return self._error("FORBIDDEN", denied.reason)
         except ServiceError as error:
             return self._error(error.code, error.message)
-        except Exception:
+        except Exception:  # noqa: BLE001 - Fail closed and prevent internal exception details from reaching API clients.
             # Fail closed without exposing internals.
             return self._error("INTERNAL_ERROR", "internal error")
 

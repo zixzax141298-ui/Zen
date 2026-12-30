@@ -16,9 +16,9 @@ import json
 import math
 import threading
 import time
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from types import MappingProxyType
-from typing import Callable, Mapping
 
 from .identity import Principal
 
@@ -196,7 +196,7 @@ class PolicyEngine:
             decision_ttl_seconds, "decision_ttl_seconds"
         )
         if not callable(clock):
-            raise ValueError("clock must be callable")
+            raise TypeError("clock must be callable")
         self._key = signing_key
         self._clock = clock
         self._ttl = decision_ttl_seconds
@@ -235,7 +235,7 @@ class PolicyEngine:
         if type(principal.scopes) is not frozenset:
             raise ValueError("principal scopes must be a frozenset")
         if not isinstance(limits, Mapping):
-            raise ValueError("limits must be a mapping")
+            raise TypeError("limits must be a mapping")
         if (
             type(egress) is not tuple
             or any(type(host) is not str or not host.strip() for host in egress)
@@ -289,7 +289,7 @@ class DecisionVerifier:
         if type(signing_key) is not bytes or len(signing_key) < _MIN_KEY_BYTES:
             raise ValueError("signing_key must be at least 32 bytes")
         if not callable(clock):
-            raise ValueError("clock must be callable")
+            raise TypeError("clock must be callable")
         self._key = signing_key
         self._clock = clock
 

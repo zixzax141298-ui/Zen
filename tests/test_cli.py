@@ -4,12 +4,11 @@ import json
 import sys
 from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
+from zen.cli import Color, _ReplSession, main, run_file, run_repl
 from zen.runtime import RuntimeError
-from zen.cli import _ReplSession, main, run_file, run_repl, Color
 
 # MATIKAN WARNA ANSI SAAT TESTING AGAR TIDAK MERUSAK PENTCOCOKAN STRING
 Color.disable()

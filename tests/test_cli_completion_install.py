@@ -1,6 +1,5 @@
-from pathlib import Path
-import os
 import stat
+from pathlib import Path
 
 import pytest
 
@@ -245,8 +244,6 @@ def test_rollback_failure_is_reported(isolated_home, monkeypatch):
         if calls > 2:
             raise installer.CompletionInstallError("rollback failure")
         return original_write(path, content, **kwargs)
-
-    original_unlink = installer._unlink
 
     def fail_rollback_unlink(path, *, missing_ok=False):
         raise installer.CompletionInstallError("rollback cleanup failure")
