@@ -22,8 +22,8 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest import mock
 from pathlib import Path
+from unittest import mock
 
 from zen.sandbox import SandboxPolicy, SandboxRuntime
 from zen.sandbox.contracts import REQUIRED_CONTROLS, CapabilityReport
