@@ -1,7 +1,12 @@
 import unittest
 
 from zen.ast import ExpressionStmt, LiteralExpr, Program, SourceSpan
-from zen.limits import MAX_AST_DEPTH, MAX_AST_NODES, MAX_DIRECT_CHILDREN, MAX_PARSER_DEPTH
+from zen.limits import (
+    MAX_AST_DEPTH,
+    MAX_AST_NODES,
+    MAX_DIRECT_CHILDREN,
+    MAX_PARSER_DEPTH,
+)
 from zen.parser import ParseContext, ParseError
 
 

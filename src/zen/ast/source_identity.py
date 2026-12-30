@@ -20,19 +20,12 @@ class SourceIdentifier:
             raise TypeError("SourceIdentifier value must be a string")
 
         if not self.value or len(self.value) > 128:
-            raise ValueError(
-                "SourceIdentifier must contain 1 to 128 characters"
-            )
+            raise ValueError("SourceIdentifier must contain 1 to 128 characters")
 
         if self.value.strip() != self.value:
-            raise ValueError(
-                "SourceIdentifier cannot have surrounding whitespace"
-            )
+            raise ValueError("SourceIdentifier cannot have surrounding whitespace")
 
-        if any(
-            not char.isprintable() or char.isspace()
-            for char in self.value
-        ):
+        if any(not char.isprintable() or char.isspace() for char in self.value):
             raise ValueError(
                 "SourceIdentifier cannot contain control or whitespace characters"
             )

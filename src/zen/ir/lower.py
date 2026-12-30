@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from zen.builtins import BUILTIN_NAMES
 from zen.ast.nodes import (
     AssignExpr,
     BinaryExpr,
@@ -22,6 +21,7 @@ from zen.ast.nodes import (
     VarDecl,
     WhileStmt,
 )
+from zen.builtins import BUILTIN_NAMES
 from zen.ir.nodes import (
     IrAssign,
     IrBinary,

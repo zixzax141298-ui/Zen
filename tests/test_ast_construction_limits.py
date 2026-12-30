@@ -17,7 +17,6 @@ def span():
 
 
 class ASTConstructionLimitTests(unittest.TestCase):
-
     def test_bounded_iterable_stops_after_first_excess_item(self):
         consumed = []
 
@@ -53,9 +52,11 @@ class ASTConstructionLimitTests(unittest.TestCase):
                 consumed.append(value)
                 yield object()
 
-        with patch("zen.ast.nodes.MAX_DIRECT_CHILDREN", 2):
-            with self.assertRaises(ValueError):
-                Program(span(), statements())
+        with (
+            patch("zen.ast.nodes.MAX_DIRECT_CHILDREN", 2),
+            self.assertRaises(ValueError),
+        ):
+            Program(span(), statements())
 
         self.assertEqual(consumed, [0, 1, 2])
 
@@ -67,9 +68,11 @@ class ASTConstructionLimitTests(unittest.TestCase):
                 consumed.append(value)
                 yield object()
 
-        with patch("zen.ast.nodes.MAX_DIRECT_CHILDREN", 2):
-            with self.assertRaises(ValueError):
-                BlockStmt(span(), statements())
+        with (
+            patch("zen.ast.nodes.MAX_DIRECT_CHILDREN", 2),
+            self.assertRaises(ValueError),
+        ):
+            BlockStmt(span(), statements())
 
         self.assertEqual(consumed, [0, 1, 2])
 
@@ -83,9 +86,11 @@ class ASTConstructionLimitTests(unittest.TestCase):
 
         body = BlockStmt(span(), ())
 
-        with patch("zen.ast.nodes.MAX_DIRECT_CHILDREN", 2):
-            with self.assertRaises(ValueError):
-                FunctionDecl(span(), "f", parameters(), body)
+        with (
+            patch("zen.ast.nodes.MAX_DIRECT_CHILDREN", 2),
+            self.assertRaises(ValueError),
+        ):
+            FunctionDecl(span(), "f", parameters(), body)
 
         self.assertEqual(consumed, [0, 1, 2])
 
@@ -99,9 +104,11 @@ class ASTConstructionLimitTests(unittest.TestCase):
 
         callee = IdentifierExpr(span(), "f")
 
-        with patch("zen.ast.nodes.MAX_DIRECT_CHILDREN", 2):
-            with self.assertRaises(ValueError):
-                CallExpr(span(), callee, arguments())
+        with (
+            patch("zen.ast.nodes.MAX_DIRECT_CHILDREN", 2),
+            self.assertRaises(ValueError),
+        ):
+            CallExpr(span(), callee, arguments())
 
         self.assertEqual(consumed, [0, 1])
 

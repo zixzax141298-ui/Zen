@@ -11,7 +11,7 @@ from zen.sandbox import (
     SandboxRuntime,
     SandboxUnavailableError,
 )
-from zen.sandbox.contracts import (SandboxOutputCollector, SandboxRequest)
+from zen.sandbox.contracts import SandboxOutputCollector, SandboxRequest
 
 
 class FakeBackend:
@@ -36,9 +36,7 @@ class FakeBackend:
 class SandboxRequestContractTests(unittest.TestCase):
     def test_environment_is_copied_into_immutable_snapshot(self):
         original = {"SAFE": "original"}
-        request = SandboxRequest(
-            ("echo",), Path("."), original, b""
-        )
+        request = SandboxRequest(("echo",), Path("."), original, b"")
 
         original["SAFE"] = "modified"
 
@@ -57,9 +55,7 @@ class SandboxRequestContractTests(unittest.TestCase):
 
     def test_invalid_environment_entry_is_rejected(self):
         with self.assertRaises(ValueError):
-            SandboxRequest(
-                ("echo",), Path("."), {"SAFE": 123}, b""
-            )
+            SandboxRequest(("echo",), Path("."), {"SAFE": 123}, b"")
 
 
 class CapabilityReportContractTests(unittest.TestCase):
@@ -79,9 +75,11 @@ class CapabilityReportContractTests(unittest.TestCase):
 
     def test_empty_evidence_is_rejected(self):
         for evidence in ("", "   "):
-            with self.subTest(evidence=repr(evidence)):
-                with self.assertRaises(ValueError):
-                    CapabilityReport(REQUIRED_CONTROLS, evidence)
+            with (
+                self.subTest(evidence=repr(evidence)),
+                self.assertRaises(ValueError),
+            ):
+                CapabilityReport(REQUIRED_CONTROLS, evidence)
 
     def test_non_string_evidence_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -132,9 +130,11 @@ class SandboxPolicyTests(unittest.TestCase):
 
     def test_invalid_workspace_root_type_is_rejected(self):
         for root in (None, 123, object()):
-            with self.subTest(root_type=type(root).__name__):
-                with self.assertRaises(ValueError):
-                    SandboxPolicy(root)
+            with (
+                self.subTest(root_type=type(root).__name__),
+                self.assertRaises(ValueError),
+            ):
+                SandboxPolicy(root)
 
     def test_symlink_to_external_directory_is_rejected(self):
         with tempfile.TemporaryDirectory() as outside:
@@ -154,16 +154,13 @@ class SandboxPolicyTests(unittest.TestCase):
         self.assertTrue(self.policy.contains_path(link))
         self.assertTrue(self.policy.contains_path(link / "file.txt"))
 
-
     def test_probe_keyboard_interrupt_is_not_swallowed(self):
         class InterruptBackend(FakeBackend):
             def probe(self, policy):
                 raise KeyboardInterrupt()
 
         with self.assertRaises(KeyboardInterrupt):
-            SandboxRuntime(self.policy, InterruptBackend()).run(
-                ["echo"], cwd=self.root
-            )
+            SandboxRuntime(self.policy, InterruptBackend()).run(["echo"], cwd=self.root)
 
     def test_execute_system_exit_is_not_swallowed(self):
         class ExitBackend(FakeBackend):
@@ -171,9 +168,7 @@ class SandboxPolicyTests(unittest.TestCase):
                 raise SystemExit(7)
 
         with self.assertRaises(SystemExit):
-            SandboxRuntime(self.policy, ExitBackend()).run(
-                ["echo"], cwd=self.root
-            )
+            SandboxRuntime(self.policy, ExitBackend()).run(["echo"], cwd=self.root)
 
     def test_probe_runtime_error_fails_closed_without_execution(self):
         class ProbeFailureBackend(FakeBackend):
@@ -191,9 +186,7 @@ class SandboxPolicyTests(unittest.TestCase):
         backend = ProbeFailureBackend()
 
         with self.assertRaises(SandboxUnavailableError):
-            SandboxRuntime(self.policy, backend).run(
-                ["echo"], cwd=self.root
-            )
+            SandboxRuntime(self.policy, backend).run(["echo"], cwd=self.root)
 
         self.assertFalse(backend.execute_called)
         self.assertIsNone(backend.request)
@@ -211,9 +204,7 @@ class SandboxPolicyTests(unittest.TestCase):
         backend = ExecuteFailureBackend()
 
         with self.assertRaises(SandboxExecutionError):
-            SandboxRuntime(self.policy, backend).run(
-                ["echo"], cwd=self.root
-            )
+            SandboxRuntime(self.policy, backend).run(["echo"], cwd=self.root)
 
         self.assertTrue(backend.execute_called)
 
@@ -222,13 +213,9 @@ class SandboxPolicyTests(unittest.TestCase):
             SandboxRuntime(self.policy).run(["echo"], cwd=self.root)
 
     def test_missing_isolation_capability_fails_closed(self):
-        backend = FakeBackend(
-            REQUIRED_CONTROLS - {"network_isolation"}
-        )
+        backend = FakeBackend(REQUIRED_CONTROLS - {"network_isolation"})
         with self.assertRaises(SandboxUnavailableError):
-            SandboxRuntime(self.policy, backend).run(
-                ["echo"], cwd=self.root
-            )
+            SandboxRuntime(self.policy, backend).run(["echo"], cwd=self.root)
         self.assertIsNone(backend.request)
 
     def test_invalid_capability_report_type_fails_closed(self):
@@ -237,9 +224,9 @@ class SandboxPolicyTests(unittest.TestCase):
                 return object()
 
         with self.assertRaises(SandboxUnavailableError):
-            SandboxRuntime(
-                self.policy, InvalidReportBackend()
-            ).run(["echo"], cwd=self.root)
+            SandboxRuntime(self.policy, InvalidReportBackend()).run(
+                ["echo"], cwd=self.root
+            )
 
     def test_unknown_capability_control_fails_closed(self):
         class InvalidControlsBackend(FakeBackend):
@@ -254,24 +241,22 @@ class SandboxPolicyTests(unittest.TestCase):
                 return report
 
         with self.assertRaises(SandboxUnavailableError):
-            SandboxRuntime(
-                self.policy, InvalidControlsBackend()
-            ).run(["echo"], cwd=self.root)
+            SandboxRuntime(self.policy, InvalidControlsBackend()).run(
+                ["echo"], cwd=self.root
+            )
 
     def test_invalid_capability_evidence_type_fails_closed(self):
         class InvalidEvidenceBackend(FakeBackend):
             def probe(self, policy):
                 report = object.__new__(CapabilityReport)
-                object.__setattr__(
-                    report, "enforced_controls", REQUIRED_CONTROLS
-                )
+                object.__setattr__(report, "enforced_controls", REQUIRED_CONTROLS)
                 object.__setattr__(report, "evidence", None)
                 return report
 
         with self.assertRaises(SandboxUnavailableError):
-            SandboxRuntime(
-                self.policy, InvalidEvidenceBackend()
-            ).run(["echo"], cwd=self.root)
+            SandboxRuntime(self.policy, InvalidEvidenceBackend()).run(
+                ["echo"], cwd=self.root
+            )
 
     def test_invalid_exit_code_fails_closed(self):
         class InvalidExitCodeBackend(FakeBackend):
@@ -279,9 +264,9 @@ class SandboxPolicyTests(unittest.TestCase):
                 return SandboxResult(True)
 
         with self.assertRaises(SandboxExecutionError):
-            SandboxRuntime(
-                self.policy, InvalidExitCodeBackend()
-            ).run(["echo"], cwd=self.root)
+            SandboxRuntime(self.policy, InvalidExitCodeBackend()).run(
+                ["echo"], cwd=self.root
+            )
 
     def test_invalid_timed_out_type_fails_closed(self):
         class InvalidTimeoutBackend(FakeBackend):
@@ -289,9 +274,9 @@ class SandboxPolicyTests(unittest.TestCase):
                 return SandboxResult(0, timed_out=1)
 
         with self.assertRaises(SandboxExecutionError):
-            SandboxRuntime(
-                self.policy, InvalidTimeoutBackend()
-            ).run(["echo"], cwd=self.root)
+            SandboxRuntime(self.policy, InvalidTimeoutBackend()).run(
+                ["echo"], cwd=self.root
+            )
 
     def test_adversarial_result_bypassing_constructor_is_rejected(self):
         class BytesSubclass(bytes):
@@ -330,9 +315,7 @@ class SandboxPolicyTests(unittest.TestCase):
                 backend = AdversarialBackend(result)
 
                 with self.assertRaises(SandboxExecutionError):
-                    SandboxRuntime(
-                        self.policy, backend
-                    ).run(["echo"], cwd=self.root)
+                    SandboxRuntime(self.policy, backend).run(["echo"], cwd=self.root)
 
     def test_adversarial_empty_evidence_bypassing_constructor_fails_closed(self):
         invalid_evidence = ("", "   ")
@@ -344,9 +327,7 @@ class SandboxPolicyTests(unittest.TestCase):
 
             def probe(self, policy):
                 report = object.__new__(CapabilityReport)
-                object.__setattr__(
-                    report, "enforced_controls", REQUIRED_CONTROLS
-                )
+                object.__setattr__(report, "enforced_controls", REQUIRED_CONTROLS)
                 object.__setattr__(report, "evidence", self.evidence)
                 return report
 
@@ -355,18 +336,14 @@ class SandboxPolicyTests(unittest.TestCase):
                 backend = AdversarialEvidenceBackend(evidence)
 
                 with self.assertRaises(SandboxUnavailableError):
-                    SandboxRuntime(
-                        self.policy, backend
-                    ).run(["echo"], cwd=self.root)
+                    SandboxRuntime(self.policy, backend).run(["echo"], cwd=self.root)
 
                 self.assertIsNone(backend.request)
 
     def test_empty_backend_evidence_fails_closed(self):
         backend = FakeBackend(evidence=" ")
         with self.assertRaises(SandboxUnavailableError):
-            SandboxRuntime(self.policy, backend).run(
-                ["echo"], cwd=self.root
-            )
+            SandboxRuntime(self.policy, backend).run(["echo"], cwd=self.root)
         self.assertIsNone(backend.request)
 
     def test_sensitive_environment_is_rejected(self):
@@ -403,10 +380,8 @@ class SandboxPolicyTests(unittest.TestCase):
         for cwd in invalid_paths:
             with self.subTest(cwd_type=type(cwd).__name__):
                 backend = FakeBackend()
-                with self.assertRaises(ValueError):
-                    SandboxRuntime(self.policy, backend).run(
-                        ["echo"], cwd=cwd
-                    )
+                with self.assertRaises(TypeError):
+                    SandboxRuntime(self.policy, backend).run(["echo"], cwd=cwd)
                 self.assertIsNone(backend.request)
 
     def test_cwd_resolution_errors_are_normalized(self):
@@ -417,33 +392,25 @@ class SandboxPolicyTests(unittest.TestCase):
         backend = FakeBackend()
 
         with self.assertRaises(ValueError):
-            SandboxRuntime(self.policy, backend).run(
-                ["echo"], cwd=BrokenPath()
-            )
+            SandboxRuntime(self.policy, backend).run(["echo"], cwd=BrokenPath())
 
         self.assertIsNone(backend.request)
 
     def test_working_directory_outside_workspace_is_rejected(self):
         backend = FakeBackend()
         with self.assertRaises(ValueError):
-            SandboxRuntime(self.policy, backend).run(
-                ["echo"], cwd=self.root.parent
-            )
+            SandboxRuntime(self.policy, backend).run(["echo"], cwd=self.root.parent)
         self.assertIsNone(backend.request)
 
     def test_shell_command_string_is_rejected(self):
         backend = FakeBackend()
-        with self.assertRaises(ValueError):
-            SandboxRuntime(self.policy, backend).run(
-                "echo ok; id", cwd=self.root
-            )
+        with self.assertRaises(TypeError):
+            SandboxRuntime(self.policy, backend).run("echo ok; id", cwd=self.root)
         self.assertIsNone(backend.request)
 
     def test_argument_vector_is_forwarded_without_shell_interpretation(self):
         backend = FakeBackend()
-        SandboxRuntime(self.policy, backend).run(
-            ["echo", "ok; id"], cwd=self.root
-        )
+        SandboxRuntime(self.policy, backend).run(["echo", "ok; id"], cwd=self.root)
         self.assertEqual(backend.request.argv, ("echo", "ok; id"))
 
     def test_stdin_rejects_bytes_subclass_before_backend(self):
@@ -460,36 +427,28 @@ class SandboxPolicyTests(unittest.TestCase):
     def test_stdin_exact_limit_is_accepted(self):
         backend = FakeBackend()
         policy = SandboxPolicy(self.root, max_stdin_bytes=3)
-        SandboxRuntime(policy, backend).run(
-            ["echo"], cwd=self.root, stdin=b"123"
-        )
+        SandboxRuntime(policy, backend).run(["echo"], cwd=self.root, stdin=b"123")
         self.assertEqual(backend.request.stdin, b"123")
 
     def test_stdin_over_limit_rejected_before_backend(self):
         backend = FakeBackend()
         policy = SandboxPolicy(self.root, max_stdin_bytes=3)
         with self.assertRaises(ValueError):
-            SandboxRuntime(policy, backend).run(
-                ["echo"], cwd=self.root, stdin=b"1234"
-            )
+            SandboxRuntime(policy, backend).run(["echo"], cwd=self.root, stdin=b"1234")
         self.assertIsNone(backend.request)
 
     def test_argv_count_limit(self):
         backend = FakeBackend()
         policy = SandboxPolicy(self.root, max_argv_count=2)
         with self.assertRaises(ValueError):
-            SandboxRuntime(policy, backend).run(
-                ["echo", "one", "two"], cwd=self.root
-            )
+            SandboxRuntime(policy, backend).run(["echo", "one", "two"], cwd=self.root)
         self.assertIsNone(backend.request)
 
     def test_argv_item_limit_uses_utf8_bytes(self):
         backend = FakeBackend()
         policy = SandboxPolicy(self.root, max_argv_item_bytes=3)
         with self.assertRaises(ValueError):
-            SandboxRuntime(policy, backend).run(
-                ["echo", "éé"], cwd=self.root
-            )
+            SandboxRuntime(policy, backend).run(["echo", "éé"], cwd=self.root)
         self.assertIsNone(backend.request)
 
     def test_argv_total_limit(self):
@@ -500,9 +459,7 @@ class SandboxPolicyTests(unittest.TestCase):
             max_argv_total_bytes=5,
         )
         with self.assertRaises(ValueError):
-            SandboxRuntime(policy, backend).run(
-                ["echo", "abc"], cwd=self.root
-            )
+            SandboxRuntime(policy, backend).run(["echo", "abc"], cwd=self.root)
         self.assertIsNone(backend.request)
 
     def test_environment_count_limit(self):
@@ -551,9 +508,9 @@ class SandboxPolicyTests(unittest.TestCase):
                 output.write_stderr(b"y" * policy.max_output_bytes)
                 return SandboxResult(0, stop_verified=True)
 
-        result = SandboxRuntime(
-            self.policy, ExactBackend()
-        ).run(["echo"], cwd=self.root)
+        result = SandboxRuntime(self.policy, ExactBackend()).run(
+            ["echo"], cwd=self.root
+        )
         self.assertEqual(len(result.stdout), self.policy.max_output_bytes)
         self.assertEqual(len(result.stderr), self.policy.max_output_bytes)
 
@@ -564,9 +521,7 @@ class SandboxPolicyTests(unittest.TestCase):
                 return SandboxResult(0, stop_verified=True)
 
         with self.assertRaises(SandboxExecutionError):
-            SandboxRuntime(
-                self.policy, OversizedBackend()
-            ).run(["echo"], cwd=self.root)
+            SandboxRuntime(self.policy, OversizedBackend()).run(["echo"], cwd=self.root)
 
     def test_streamed_stderr_over_limit_is_rejected(self):
         class OversizedBackend(FakeBackend):
@@ -575,9 +530,7 @@ class SandboxPolicyTests(unittest.TestCase):
                 return SandboxResult(0, stop_verified=True)
 
         with self.assertRaises(SandboxExecutionError):
-            SandboxRuntime(
-                self.policy, OversizedBackend()
-            ).run(["echo"], cwd=self.root)
+            SandboxRuntime(self.policy, OversizedBackend()).run(["echo"], cwd=self.root)
 
     def test_backend_cannot_bypass_streaming_collector(self):
         class BypassBackend(FakeBackend):
@@ -585,9 +538,7 @@ class SandboxPolicyTests(unittest.TestCase):
                 return SandboxResult(0, b"unbounded", b"")
 
         with self.assertRaises(SandboxExecutionError):
-            SandboxRuntime(
-                self.policy, BypassBackend()
-            ).run(["echo"], cwd=self.root)
+            SandboxRuntime(self.policy, BypassBackend()).run(["echo"], cwd=self.root)
 
     def test_collector_rejects_bytes_subclass(self):
         class CustomBytes(bytes):
@@ -614,14 +565,12 @@ class SandboxPolicyTests(unittest.TestCase):
             "max_environment_total_bytes",
         )
         for field in fields:
-            with self.subTest(field=field):
-                with self.assertRaises(ValueError):
-                    SandboxPolicy(self.root, **{field: 0})
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                SandboxPolicy(self.root, **{field: 0})
 
     def test_boolean_policy_limit_is_rejected(self):
         with self.assertRaises(ValueError):
             SandboxPolicy(self.root, max_stdin_bytes=True)
-
 
     def test_argv_rejects_embedded_nul_before_backend(self):
         backend = FakeBackend()
@@ -633,25 +582,29 @@ class SandboxPolicyTests(unittest.TestCase):
 
     def test_environment_rejects_embedded_nul_before_backend(self):
         backend = FakeBackend()
-        policy = SandboxPolicy(
-            self.root, allowed_environment=frozenset({"SAFE"})
-        )
+        policy = SandboxPolicy(self.root, allowed_environment=frozenset({"SAFE"}))
         with self.assertRaises(ValueError):
             SandboxRuntime(policy, backend).run(
-                ["echo"], cwd=self.root,
+                ["echo"],
+                cwd=self.root,
                 environment={"SAFE": "left\x00right"},
             )
         self.assertIsNone(backend.request)
 
     def test_timeout_requires_finite_positive_number_not_bool(self):
         invalid_values = (
-            True, False, 0, -1,
-            float("nan"), float("inf"), -float("inf"), "10"
+            True,
+            False,
+            0,
+            -1,
+            float("nan"),
+            float("inf"),
+            -float("inf"),
+            "10",
         )
         for value in invalid_values:
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    SandboxPolicy(self.root, timeout_seconds=value)
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                SandboxPolicy(self.root, timeout_seconds=value)
 
     def test_timeout_rejects_integer_outside_float_range(self):
         with self.assertRaises(ValueError):
@@ -665,15 +618,13 @@ class SandboxPolicyTests(unittest.TestCase):
 
     def test_memory_limit_requires_positive_integer_not_bool(self):
         for value in (True, False, 0, -1, 1.5, "1024"):
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    SandboxPolicy(self.root, max_memory_bytes=value)
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                SandboxPolicy(self.root, max_memory_bytes=value)
 
     def test_cpu_limit_requires_positive_integer_not_bool(self):
         for value in (True, False, 0, -1, 1.5, "10"):
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    SandboxPolicy(self.root, max_cpu_seconds=value)
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                SandboxPolicy(self.root, max_cpu_seconds=value)
 
 
 class SandboxResultContractTests(unittest.TestCase):
@@ -738,9 +689,7 @@ class SandboxBoundaryConsistencyTests(unittest.TestCase):
                 return super().execute(request, policy, output)
 
         backend = CountingBackend()
-        result = SandboxRuntime(
-            self.policy, backend
-        ).run(["echo"], cwd=self.root)
+        result = SandboxRuntime(self.policy, backend).run(["echo"], cwd=self.root)
 
         self.assertEqual(backend.calls, ["probe", "execute"])
         self.assertEqual(result.stdout, b"ok")
@@ -752,14 +701,12 @@ class SandboxBoundaryConsistencyTests(unittest.TestCase):
                 return SandboxResult(
                     0,
                     stop_verified=True,
-                    evidence_lines=(
-                        "OBSERVED backend_stop=confirmed",
-                    ),
+                    evidence_lines=("OBSERVED backend_stop=confirmed",),
                 )
 
-        result = SandboxRuntime(
-            self.policy, MetadataBackend()
-        ).run(["echo"], cwd=self.root)
+        result = SandboxRuntime(self.policy, MetadataBackend()).run(
+            ["echo"], cwd=self.root
+        )
 
         self.assertTrue(result.stop_verified)
         self.assertEqual(
@@ -777,9 +724,9 @@ class SandboxBoundaryConsistencyTests(unittest.TestCase):
         with self.assertRaisesRegex(
             SandboxExecutionError, "backend did not verify workload stop"
         ):
-            SandboxRuntime(
-                self.policy, UnverifiedStopBackend()
-            ).run(["echo"], cwd=self.root)
+            SandboxRuntime(self.policy, UnverifiedStopBackend()).run(
+                ["echo"], cwd=self.root
+            )
 
     def test_capability_report_subclass_is_rejected(self):
         class DerivedReport(CapabilityReport):
@@ -800,9 +747,7 @@ class SandboxBoundaryConsistencyTests(unittest.TestCase):
         backend = SubclassBackend()
 
         with self.assertRaises(SandboxUnavailableError):
-            SandboxRuntime(self.policy, backend).run(
-                ["echo"], cwd=self.root
-            )
+            SandboxRuntime(self.policy, backend).run(["echo"], cwd=self.root)
 
         self.assertFalse(backend.execute_called)
 
@@ -815,9 +760,7 @@ class SandboxBoundaryConsistencyTests(unittest.TestCase):
                 return DerivedResult(0)
 
         with self.assertRaises(SandboxExecutionError):
-            SandboxRuntime(
-                self.policy, SubclassBackend()
-            ).run(["echo"], cwd=self.root)
+            SandboxRuntime(self.policy, SubclassBackend()).run(["echo"], cwd=self.root)
 
     def test_contains_path_normalizes_runtime_error(self):
         class BrokenPath:
@@ -845,9 +788,7 @@ class SandboxBoundaryConsistencyTests(unittest.TestCase):
         policy = SandboxPolicy(self.root, max_output_bytes=4)
 
         with self.assertRaises(SandboxExecutionError):
-            SandboxRuntime(
-                policy, SwallowingBackend()
-            ).run(["echo"], cwd=self.root)
+            SandboxRuntime(policy, SwallowingBackend()).run(["echo"], cwd=self.root)
 
     def test_backend_cannot_swallow_invalid_output_chunk(self):
         class SwallowingBackend(FakeBackend):
@@ -859,10 +800,9 @@ class SandboxBoundaryConsistencyTests(unittest.TestCase):
                 return SandboxResult(0, stop_verified=True)
 
         with self.assertRaises(SandboxExecutionError):
-            SandboxRuntime(
-                self.policy, SwallowingBackend()
-            ).run(["echo"], cwd=self.root)
-
+            SandboxRuntime(self.policy, SwallowingBackend()).run(
+                ["echo"], cwd=self.root
+            )
 
 
 class SandboxResultEvidenceContractTests(unittest.TestCase):
@@ -878,7 +818,6 @@ class SandboxResultEvidenceContractTests(unittest.TestCase):
     def test_evidence_lines_must_be_strings(self):
         with self.assertRaises(ValueError):
             SandboxResult(0, evidence_lines=(1,))  # type: ignore[arg-type]
-
 
 
 if __name__ == "__main__":

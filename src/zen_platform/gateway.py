@@ -3,12 +3,13 @@
 It holds no decision key and never touches a sandbox backend. No network
 listener is provided (open decision OD-P3).
 """
+
 from __future__ import annotations
 
 import re
 import secrets
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Callable, Mapping
 
 from .contracts import ExecutionService, ExecutionSpec, ServiceError
 from .identity import AuthenticationError, IdentityService, Principal
@@ -19,12 +20,27 @@ MAX_EGRESS_ENTRIES = 16
 _ALLOWED_FIELDS = frozenset(
     {"runtime", "runtime_version", "source", "limits", "egress"}
 )
-_PRIVILEGED_FIELDS = frozenset({
-    "hostpath", "host_path", "privileged", "allow_privilege_escalation",
-    "devices", "device_cgroup_rules", "cap_add", "capabilities", "sysctls",
-    "security_context", "securitycontext", "image", "image_digest", "mounts",
-    "volumes", "backend", "network",
-})
+_PRIVILEGED_FIELDS = frozenset(
+    {
+        "hostpath",
+        "host_path",
+        "privileged",
+        "allow_privilege_escalation",
+        "devices",
+        "device_cgroup_rules",
+        "cap_add",
+        "capabilities",
+        "sysctls",
+        "security_context",
+        "securitycontext",
+        "image",
+        "image_digest",
+        "mounts",
+        "volumes",
+        "backend",
+        "network",
+    }
+)
 _IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9._:-]{8,128}")
 _STATUS = {
     "INVALID_REQUEST": 400,
@@ -62,9 +78,13 @@ def parse_spec(body: object) -> ExecutionSpec:
     if not set(body) <= _ALLOWED_FIELDS:
         raise ServiceError("INVALID_REQUEST", "unknown field")
     limits = body.get("limits", {})
-    if type(limits) is not dict or len(limits) > 8 or any(
-        type(k) is not str or len(k) > 64 or type(v) is not int or not 0 < v < 2**53
-        for k, v in limits.items()
+    if (
+        type(limits) is not dict
+        or len(limits) > 8
+        or any(
+            type(k) is not str or len(k) > 64 or type(v) is not int or not 0 < v < 2**53
+            for k, v in limits.items()
+        )
     ):
         raise ServiceError("INVALID_REQUEST", "limits must map names to integers")
     egress = body.get("egress", [])
@@ -90,7 +110,9 @@ class Gateway:
         self._policy = policy
         self._service = service
 
-    def create(self, api_key: object, idempotency_key: object, body: object) -> Response:
+    def create(
+        self, api_key: object, idempotency_key: object, body: object
+    ) -> Response:
         def action(principal: Principal) -> Response:
             if "executions:create" not in principal.scopes:
                 raise ServiceError("FORBIDDEN", "missing scope")
@@ -151,7 +173,7 @@ class Gateway:
             return self._error("FORBIDDEN", denied.reason)
         except ServiceError as error:
             return self._error(error.code, error.message)
-        except Exception:
+        except Exception:  # noqa: BLE001 - Fail closed and prevent internal exception details from reaching API clients.
             # Fail closed without exposing internals.
             return self._error("INTERNAL_ERROR", "internal error")
 

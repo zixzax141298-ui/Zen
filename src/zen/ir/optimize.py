@@ -60,7 +60,7 @@ def optimize_module(module: IrModule) -> tuple[IrModule, OptimizeStats]:
 
 
 class _Stats:
-    __slots__ = ("constant_folds", "branch_folds", "dead_stmts_removed")
+    __slots__ = ("branch_folds", "constant_folds", "dead_stmts_removed")
 
     def __init__(self) -> None:
         self.constant_folds = 0
@@ -106,9 +106,7 @@ def _opt_stmt(stmt: IrStmt, stats: _Stats) -> IrStmt:
         return IrExprStmt(expression=_opt_expr(stmt.expression, stats))
     if isinstance(stmt, IrBlock):
         return IrBlock(
-            statements=_opt_stmt_list(
-                stmt.statements, stats, preserve_tail_value=False
-            )
+            statements=_opt_stmt_list(stmt.statements, stats, preserve_tail_value=False)
         )
     if isinstance(stmt, IrIf):
         cond = _opt_expr(stmt.condition, stats)
@@ -163,13 +161,21 @@ def _opt_expr(expr: IrExpr, stats: _Stats) -> IrExpr:
         return IrUnary(operator=expr.operator, operand=operand)
     if isinstance(expr, IrBinary):
         left = _opt_expr(expr.left, stats)
-        if expr.operator == "&&" and isinstance(left, IrLiteral) and type(left.value) is bool:
+        if (
+            expr.operator == "&&"
+            and isinstance(left, IrLiteral)
+            and type(left.value) is bool
+        ):
             stats.constant_folds += 1
             if left.value is False:
                 return IrLiteral(value=False)
             right = _opt_expr(expr.right, stats)
             return right
-        if expr.operator == "||" and isinstance(left, IrLiteral) and type(left.value) is bool:
+        if (
+            expr.operator == "||"
+            and isinstance(left, IrLiteral)
+            and type(left.value) is bool
+        ):
             stats.constant_folds += 1
             if left.value is True:
                 return IrLiteral(value=True)

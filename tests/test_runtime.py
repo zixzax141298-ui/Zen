@@ -35,11 +35,7 @@ def test_function_call():
 
 
 def test_function_value_can_be_aliased_and_called():
-    src = (
-        "fn original() { return 42 }\n"
-        "let alias = original\n"
-        "alias()"
-    )
+    src = "fn original() { return 42 }\nlet alias = original\nalias()"
     assert _run(src) == 42
 
 
@@ -53,11 +49,7 @@ def test_function_value_can_be_passed_as_argument():
 
 
 def test_function_value_can_be_returned_and_chained():
-    src = (
-        "fn answer() { return 9 }\n"
-        "fn make() { return answer }\n"
-        "make()()"
-    )
+    src = "fn answer() { return 9 }\nfn make() { return answer }\nmake()()"
     assert _run(src) == 9
 
 
@@ -67,11 +59,7 @@ def test_dynamic_non_callable_is_rejected_by_runtime():
 
 
 def test_function_alias_arity_is_checked_by_runtime():
-    src = (
-        "fn needs_one(value) { return value }\n"
-        "let alias = needs_one\n"
-        "alias()"
-    )
+    src = "fn needs_one(value) { return value }\nlet alias = needs_one\nalias()"
     with pytest.raises(RuntimeError, match="Expected 1 arguments but got 0"):
         _run(src)
 
@@ -83,8 +71,7 @@ def test_if_else():
 
 def test_while():
     src = (
-        "let i = 0\nlet sum = 0\n"
-        "while (i < 5) {\n  sum = sum + i\n  i = i + 1\n}\nsum"
+        "let i = 0\nlet sum = 0\nwhile (i < 5) {\n  sum = sum + i\n  i = i + 1\n}\nsum"
     )
     assert _run(src) == 10
 
@@ -197,7 +184,10 @@ def test_function_call_depth_limit(monkeypatch):
     source = "fn recurse() { recurse() }\nrecurse()"
     with pytest.raises(RuntimeError, match="Maximum function call depth exceeded"):
         interpret(parse(source))
+
+
 # CORE-01 regression coverage: interpreter lifecycle and failure semantics.
+
 
 def test_interpreter_state_persists_across_interpret_calls():
     from zen.runtime.interpreter import Interpreter
@@ -243,9 +233,7 @@ def test_interpreter_restores_call_depth_after_recursive_failure(monkeypatch):
         RuntimeError,
         match="Maximum function call depth exceeded",
     ):
-        interpreter.interpret(
-            parse("fn recurse() { recurse() }\nrecurse()")
-        )
+        interpreter.interpret(parse("fn recurse() { recurse() }\nrecurse()"))
 
     assert interpreter._call_depth == 0
     assert interpreter.env is interpreter.globals
@@ -269,7 +257,9 @@ def test_interpreter_resets_runtime_counter_after_failed_invocation(
     assert interpreter.interpret(parse("42")) == 42
     assert interpreter._runtime_steps == 2
 
+
 # CORE-03A: integer resource safety.
+
 
 def test_integer_size_limit_allows_exact_boundary(monkeypatch):
     from zen.runtime import interpreter as interpreter_module
@@ -386,13 +376,7 @@ def test_oversized_integer_times_float_does_not_leak_overflow():
 
 def test_float_growth_rejects_non_finite_result():
     source = (
-        "let x = 1.0\n"
-        "let i = 0\n"
-        "while (i < 400) {\n"
-        "  x = x * 10.0\n"
-        "  i = i + 1\n"
-        "}\n"
-        "x"
+        "let x = 1.0\nlet i = 0\nwhile (i < 400) {\n  x = x * 10.0\n  i = i + 1\n}\nx"
     )
     with pytest.raises(RuntimeError, match="Float result must be finite"):
         _run(source)
@@ -408,6 +392,7 @@ def test_execute_rejects_non_finite_division():
 
 
 # Function semantics regression coverage: closures and lexical scope.
+
 
 def test_closure_captures_and_mutates_outer_variable():
     src = """

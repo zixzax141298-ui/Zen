@@ -15,7 +15,6 @@ from zen.ast import (
     UnaryExpr,
     validate_ast,
 )
-
 from zen.parser import ParseContext, ParseError
 
 
@@ -48,12 +47,8 @@ def valid_program():
 
 
 class AstValidationContractTests(unittest.TestCase):
-
     def codes(self, result):
-        return {
-            diagnostic.code
-            for diagnostic in result.diagnostics
-        }
+        return {diagnostic.code for diagnostic in result.diagnostics}
 
     def test_valid_program_reports_deterministic_accounting(self):
         program = valid_program()
@@ -102,9 +97,7 @@ class AstValidationContractTests(unittest.TestCase):
         )
 
         diagnostic = next(
-            item
-            for item in result.diagnostics
-            if item.code == "AST_SOURCE_ID_MISMATCH"
+            item for item in result.diagnostics if item.code == "AST_SOURCE_ID_MISMATCH"
         )
 
         mismatched_node = program.statements[0]
@@ -656,24 +649,18 @@ class AstValidationContractTests(unittest.TestCase):
 
         for field, exact, diagnostic in cases:
             with self.subTest(resource=field, boundary="below"):
-                limits = ASTValidationLimits(
-                    **{field: exact - 1}
-                )
+                limits = ASTValidationLimits(**{field: exact - 1})
                 result = validate_ast(program, limits)
                 self.assertIn(diagnostic, self.codes(result))
 
             with self.subTest(resource=field, boundary="exact"):
-                limits = ASTValidationLimits(
-                    **{field: exact}
-                )
+                limits = ASTValidationLimits(**{field: exact})
                 result = validate_ast(program, limits)
                 self.assertTrue(result.is_valid)
                 self.assertTrue(result.complete)
 
             with self.subTest(resource=field, boundary="above"):
-                limits = ASTValidationLimits(
-                    **{field: exact + 1}
-                )
+                limits = ASTValidationLimits(**{field: exact + 1})
                 result = validate_ast(program, limits)
                 self.assertTrue(result.is_valid)
                 self.assertTrue(result.complete)
@@ -808,9 +795,7 @@ class AstValidationContractTests(unittest.TestCase):
             "bad syntax at line 2, column 4",
         )
 
-        self.assertIsNone(
-            old_style.as_diagnostic().source_location
-        )
+        self.assertIsNone(old_style.as_diagnostic().source_location)
 
     def test_parameter_count_boundary_below_exact_and_above(self):
         source_id = SourceIdentifier.new()
@@ -969,6 +954,7 @@ class AstValidationContractTests(unittest.TestCase):
             diagnostic.related_locations,
             (SourceLocation(source_id, program.span),),
         )
+
 
 if __name__ == "__main__":
     unittest.main()

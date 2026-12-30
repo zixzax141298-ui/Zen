@@ -24,41 +24,29 @@ class ParseError(Exception):
             raise ValueError("ParseError message must be non-empty")
 
         if type(self.line) is not int or self.line < 1:
-            raise ValueError(
-                "ParseError line must be a positive integer"
-            )
+            raise ValueError("ParseError line must be a positive integer")
 
         if type(self.column) is not int or self.column < 1:
-            raise ValueError(
-                "ParseError column must be a positive integer"
-            )
+            raise ValueError("ParseError column must be a positive integer")
 
         if self.span is not None and not isinstance(
             self.span,
             SourceSpan,
         ):
-            raise TypeError(
-                "ParseError span must be a SourceSpan or None"
-            )
+            raise TypeError("ParseError span must be a SourceSpan or None")
 
         if self.span is not None:
             self.span.__post_init__()
 
-        if (
-            self.source_id is not None
-            and not isinstance(self.source_id, SourceIdentifier)
+        if self.source_id is not None and not isinstance(
+            self.source_id, SourceIdentifier
         ):
-            raise TypeError(
-                "ParseError source_id must be a SourceIdentifier or None"
-            )
+            raise TypeError("ParseError source_id must be a SourceIdentifier or None")
 
         Exception.__init__(self, self.message)
 
     def __str__(self) -> str:
-        return (
-            f"{self.message} at line {self.line}, "
-            f"column {self.column}"
-        )
+        return f"{self.message} at line {self.line}, column {self.column}"
 
     def as_diagnostic(self) -> Diagnostic:
         location = None

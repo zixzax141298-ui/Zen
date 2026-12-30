@@ -10,7 +10,6 @@ from zen.ast import (
 
 
 class SourceIdentityTests(unittest.TestCase):
-
     def test_new_and_explicit_continuity(self):
         first = SourceIdentifier.new()
         restored = SourceIdentifier.parse(str(first))
@@ -21,9 +20,7 @@ class SourceIdentityTests(unittest.TestCase):
     def test_identifier_is_immutable(self):
         source_id = SourceIdentifier.new()
 
-        with self.assertRaises(
-            (FrozenInstanceError, AttributeError)
-        ):
+        with self.assertRaises((FrozenInstanceError, AttributeError)):
             source_id.value = "changed"
 
     def test_invalid_identifier_values_are_rejected(self):
@@ -36,9 +33,11 @@ class SourceIdentityTests(unittest.TestCase):
         )
 
         for value in values:
-            with self.subTest(value=repr(value)):
-                with self.assertRaises(ValueError):
-                    SourceIdentifier(value)
+            with (
+                self.subTest(value=repr(value)),
+                self.assertRaises(ValueError),
+            ):
+                SourceIdentifier(value)
 
         with self.assertRaises(TypeError):
             SourceIdentifier(42)

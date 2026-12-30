@@ -63,9 +63,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          python -m pip install --upgrade pip
           python -m pip install -e .
-          python -m pip install pytest
+          python -m pip install -r toolchain/python-test.txt
           python -m pip check
 
       - name: Compile source and tests
@@ -96,7 +95,7 @@ jobs:
   # ============================================================
 
   python-quality:
-    name: Python Static Quality (Ruff + Flake8)
+    name: Python Static Quality (Ruff)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
 
@@ -117,8 +116,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          python -m pip install --upgrade pip
-          python -m pip install ruff flake8
+          python -m pip install -r toolchain/python-quality.txt
 
       - name: Ruff lint
         run: |
@@ -130,19 +128,10 @@ jobs:
           set -euo pipefail
           ruff format --check src tests
 
-      - name: Flake8 lint
-        run: |
-          set -euo pipefail
-
-          flake8 \
-            --max-line-length=88 \
-            src tests
-
       - name: Record quality tool versions
         if: always()
         run: |
           ruff --version
-          flake8 --version
 
   # ============================================================
   # 3. PYTHON PACKAGE BUILD
@@ -170,8 +159,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          python -m pip install --upgrade pip
-          python -m pip install build twine
+          python -m pip install -r toolchain/python-build.txt
 
       - name: Build distributions
         run: |
@@ -190,7 +178,6 @@ jobs:
           python -m venv "$RUNNER_TEMP/zen-wheel-test"
 
           "$RUNNER_TEMP/zen-wheel-test/bin/python" \
-            -m pip install --upgrade pip
 
           "$RUNNER_TEMP/zen-wheel-test/bin/python" \
             -m pip install --no-deps "$GITHUB_WORKSPACE"/dist/*.whl
@@ -352,7 +339,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: "22"
+          node-version-file: .nvmrc
 
       - name: Validate JavaScript syntax
         run: |
@@ -539,8 +526,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          python -m pip install --upgrade pip
-          python -m pip install pip-audit
+          python -m pip install -r toolchain/python-security.txt
 
           pip-audit . --progress-spinner off --desc
 
@@ -552,7 +538,7 @@ jobs:
       - name: Install cargo-audit
         run: |
           set -euo pipefail
-          cargo install cargo-audit --locked
+          cargo install cargo-audit --version 0.23.0 --locked
 
       - name: Audit Rust LLVM dependencies
         run: |
@@ -613,7 +599,7 @@ jobs:
             echo "| Component | Result |"
             echo "|---|---|"
             echo "| Python tests | $PYTHON_RESULT |"
-            echo "| Python quality (Ruff + Flake8) | $QUALITY_RESULT |"
+            echo "| Python quality (Ruff) | $QUALITY_RESULT |"
             echo "| Python package | $PACKAGE_RESULT |"
             echo "| Rust runtime image | $RUNTIME_RESULT |"
             echo "| Rust LLVM backend | $LLVM_RESULT |"

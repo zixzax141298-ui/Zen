@@ -15,7 +15,7 @@ from __future__ import annotations
 import pytest
 
 from zen import parse
-from zen.cli import _ReplSession
+from zen.cli import _CLIDiagnosticError, _ReplSession
 from zen.runtime.interpreter import Interpreter, ZenRuntimeError
 
 
@@ -24,6 +24,7 @@ def _run(interpreter: Interpreter, source: str):
 
 
 # ---------------------------------------------------------------- PERSISTENT
+
 
 def test_persistent_function_defined_earlier_is_callable_later():
     interp = Interpreter()
@@ -39,6 +40,7 @@ def test_persistent_state_survives_a_successful_second_call():
 
 
 # -------------------------------------------------------------------- RETAIN
+
 
 def test_retain_keeps_new_binding_created_before_failure():
     interp = Interpreter()
@@ -65,6 +67,7 @@ def test_retain_leaves_interpreter_usable_after_failure():
 
 # ------------------------------------------------- transaction API misuse
 
+
 def test_nested_begin_transaction_is_rejected_and_state_is_recoverable():
     interp = Interpreter()
     interp.begin_transaction()
@@ -86,6 +89,7 @@ def test_rollback_without_transaction_is_rejected():
 
 
 # ------------------------------------------------------------------ ROLLBACK
+
 
 def test_repl_rolls_back_function_defined_in_failed_submission():
     repl = _ReplSession()
@@ -112,7 +116,10 @@ def test_repl_failed_submission_does_not_advance_session():
 def test_repl_semantic_error_leaves_state_intact_and_no_open_transaction():
     repl = _ReplSession()
     repl.execute_submission("let a = 1")
-    with pytest.raises(Exception):
+    with pytest.raises(
+        _CLIDiagnosticError,
+        match="Undefined identifier",
+    ):
         repl.execute_submission("let b = undefined_name")
     assert repl.execute_submission("a") == 1
     # a later submission must be able to begin its own transaction

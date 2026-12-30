@@ -1,4 +1,4 @@
-from zen.cli_core import CLIContext, Command, CommandRegistry
+from zen.cli_core import Command, CommandRegistry
 
 from .operations import CLIOperations
 

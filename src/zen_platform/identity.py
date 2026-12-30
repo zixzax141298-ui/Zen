@@ -5,6 +5,7 @@ this implementation is not durable or production persistence.
 The pepper protects stored key digests, but does not isolate components
 that share this process and its symmetric secret.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -14,8 +15,8 @@ import re
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Callable
 
 SCOPES = frozenset({"executions:create", "executions:read", "executions:cancel"})
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
@@ -35,9 +36,7 @@ def _finite_float(value: object, name: str) -> float:
     return number
 
 
-def _require_finite_number(
-    value: object, name: str, *, positive: bool
-) -> float:
+def _require_finite_number(value: object, name: str, *, positive: bool) -> float:
     number = _finite_float(value, name)
     if (positive and number <= 0) or (not positive and number < 0):
         qualifier = "positive" if positive else "non-negative"
@@ -95,7 +94,7 @@ class IdentityService:
         if type(pepper) is not bytes or len(pepper) < _MIN_PEPPER_BYTES:
             raise ValueError("pepper must be at least 32 bytes")
         if not callable(clock):
-            raise ValueError("clock must be callable")
+            raise TypeError("clock must be callable")
         self._pepper = pepper
         self._clock = clock
         self._lock = threading.Lock()
@@ -141,17 +140,13 @@ class IdentityService:
         """Return the plaintext key once; only its keyed hash is retained."""
         if type(scopes) is not frozenset or not scopes or not scopes <= SCOPES:
             raise ValueError("scopes must be a non-empty set of known scopes")
-        ttl_seconds = _require_finite_number(
-            ttl_seconds, "ttl_seconds", positive=True
-        )
+        ttl_seconds = _require_finite_number(ttl_seconds, "ttl_seconds", positive=True)
         with self._lock:
             agent = self._agents.get((tenant_id, agent_id))
             if agent is None or not agent[1] or not self._tenants[tenant_id]:
                 raise ValueError("unknown or disabled agent")
 
-            expires_at = _deadline(
-                _read_clock(self._clock), ttl_seconds, "expires_at"
-            )
+            expires_at = _deadline(_read_clock(self._clock), ttl_seconds, "expires_at")
             key_id = secrets.token_hex(8)
             secret = secrets.token_urlsafe(32)
             self._keys[key_id] = _KeyRecord(
@@ -164,9 +159,7 @@ class IdentityService:
     def rotate_key(
         self, key_id: str, ttl_seconds: float, overlap_seconds: float = 0.0
     ) -> str:
-        ttl_seconds = _require_finite_number(
-            ttl_seconds, "ttl_seconds", positive=True
-        )
+        ttl_seconds = _require_finite_number(ttl_seconds, "ttl_seconds", positive=True)
         overlap_seconds = _require_finite_number(
             overlap_seconds, "overlap_seconds", positive=False
         )
@@ -193,12 +186,8 @@ class IdentityService:
             while new_key_id in self._keys:
                 new_key_id = secrets.token_hex(8)
 
-            new_expires_at = _deadline(
-                now, ttl_seconds, "expires_at"
-            )
-            overlap_expires_at = _deadline(
-                now, overlap_seconds, "overlap_expires_at"
-            )
+            new_expires_at = _deadline(now, ttl_seconds, "expires_at")
+            overlap_expires_at = _deadline(now, overlap_seconds, "overlap_expires_at")
 
             secret = secrets.token_urlsafe(32)
             new_principal = Principal(

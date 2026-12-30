@@ -30,7 +30,15 @@ def make_parser():
 
 def test_bash_introspects_commands_aliases_global_and_command_options():
     script = render_bash_completion(make_parser())
-    for value in ("run", "format", "fmt", "completion", "--no-color", "--check", "--timeout"):
+    for value in (
+        "run",
+        "format",
+        "fmt",
+        "completion",
+        "--no-color",
+        "--check",
+        "--timeout",
+    ):
         assert value in script
 
 
@@ -78,14 +86,13 @@ def test_bash_generator_does_not_depend_on_positional_parameters():
 def test_bash_runtime_smoke_for_commands_choices_and_options():
     import shutil
     import subprocess
-    from pathlib import Path as FilePath
 
     bash = shutil.which("bash")
     if bash is None:
         pytest.skip("bash is not installed")
 
     script = render_bash_completion(make_parser())
-    runner = f'''{script}
+    runner = f"""{script}
 run_case() {{
     COMP_WORDS=("$@"); COMP_CWORD=$((${{#COMP_WORDS[@]}}-1));
     _zen_complete; printf '%s\\n' "${{COMPREPLY[*]}}";
@@ -95,10 +102,12 @@ run_case zen completion ''
 run_case zen completion b
 run_case zen run --t
 run_case zen --no-color ''
-'''
+"""
     result = subprocess.run(
         [bash, "--noprofile", "--norc", "-c", runner],
-        check=True, capture_output=True, text=True,
+        check=True,
+        capture_output=True,
+        text=True,
     )
     lines = result.stdout.splitlines()
     assert "run" in lines[0] and "completion" in lines[0]
@@ -106,7 +115,6 @@ run_case zen --no-color ''
     assert lines[2] == "bash"
     assert "--timeout" in lines[3]
     assert "run" in lines[4]
-
 
 
 def test_zsh_quotes_help_text_and_uses_zen_glob():
@@ -141,6 +149,7 @@ def test_zsh_quotes_help_text_and_uses_zen_glob():
             input=script,
             capture_output=True,
             text=True,
+            check=False,
         )
         assert result.returncode == 0, result.stderr
 
@@ -159,6 +168,7 @@ def test_zsh_quotes_command_option_specs():
     # The complete _arguments specification must be shell-quoted.
     expected = "display user" + "'" + '"' + "'" + '"' + "'" + "s message"
     assert expected in script
+
 
 def test_zsh_runtime_dispatch_and_generated_specs():
     import shutil
@@ -224,17 +234,16 @@ _zen_completion
         input=runner,
         capture_output=True,
         text=True,
+        check=False,
     )
 
     assert result.returncode == 0, result.stderr
     output = result.stdout
 
-    commands = output.split("---COMMANDS---", 1)[1].split(
-        "---RUN_ARGUMENTS---", 1
-    )[0]
-    run_arguments = output.split("---RUN_ARGUMENTS---", 1)[1].split(
-        "---CHOICES---", 1
-    )[0]
+    commands = output.split("---COMMANDS---", 1)[1].split("---RUN_ARGUMENTS---", 1)[0]
+    run_arguments = output.split("---RUN_ARGUMENTS---", 1)[1].split("---CHOICES---", 1)[
+        0
+    ]
     choices = output.split("---CHOICES---", 1)[1]
 
     for command in ("run", "format", "fmt", "completion"):
@@ -246,7 +255,6 @@ _zen_completion
     assert ':file:_files -g "*.zen"' in run_arguments
     assert 'file:file:_files -g "*.zen"' not in run_arguments
     assert ":shell:(bash zsh)" in choices
-
 
 
 def test_zsh_dispatch_starts_at_first_argument_after_arguments_context():
@@ -293,6 +301,7 @@ _zen_completion
         input=runner.replace("SCRIPT_UNDER_TEST", script),
         capture_output=True,
         text=True,
+        check=False,
     )
 
     assert result.returncode == 0, result.stderr
@@ -317,12 +326,15 @@ def test_bash_global_value_matching_command_does_not_shift_position(tmp_path):
     (tmp_path / "alpha.zen").write_text("")
     (tmp_path / "notes.txt").write_text("")
 
-    script = render_bash_completion(parser) + r'''
+    script = (
+        render_bash_completion(parser)
+        + r"""
 COMP_WORDS=(zen --profile run run "")
 COMP_CWORD=4
 _zen_complete
 printf '%s\n' "${COMPREPLY[@]}"
-'''
+"""
+    )
 
     result = subprocess.run(
         [bash, "--noprofile", "--norc", "-c", script],
@@ -349,12 +361,15 @@ def test_bash_filename_completion_preserves_spaces(tmp_path):
     (tmp_path / "my project.zen").write_text("")
     (tmp_path / "other.zen").write_text("")
 
-    script = render_bash_completion(parser) + r'''
+    script = (
+        render_bash_completion(parser)
+        + r"""
 COMP_WORDS=(zen run "")
 COMP_CWORD=2
 _zen_complete
 printf '%s\n' "${COMPREPLY[@]}"
-'''
+"""
+    )
 
     result = subprocess.run(
         [bash, "--noprofile", "--norc", "-c", script],
@@ -365,10 +380,7 @@ printf '%s\n' "${COMPREPLY[@]}"
     )
 
     candidates = result.stdout.splitlines()
-    assert any(
-        Path(candidate).name == "my project.zen"
-        for candidate in candidates
-    )
+    assert any(Path(candidate).name == "my project.zen" for candidate in candidates)
 
 
 def test_bash_completes_choice_option_with_equals(tmp_path):
@@ -385,12 +397,15 @@ def test_bash_completes_choice_option_with_equals(tmp_path):
     run.add_argument("file", type=Path)
     run.add_argument("--profile", choices=("dev", "prod"))
 
-    script = render_bash_completion(parser) + r'''
+    script = (
+        render_bash_completion(parser)
+        + r"""
 COMP_WORDS=(zen run --profile=)
 COMP_CWORD=2
 _zen_complete
 printf '%s\n' "${COMPREPLY[@]}"
-'''
+"""
+    )
 
     result = subprocess.run(
         [bash, "--noprofile", "--norc", "-c", script],
@@ -423,12 +438,15 @@ def test_bash_repeats_path_completion_for_positional_plus(tmp_path):
     (tmp_path / "second.zen").write_text("")
     (tmp_path / "notes.txt").write_text("")
 
-    script = render_bash_completion(parser) + r'''
+    script = (
+        render_bash_completion(parser)
+        + r"""
 COMP_WORDS=(zen run first.zen s)
 COMP_CWORD=3
 _zen_complete
 printf '%s\n' "${COMPREPLY[@]}"
-'''
+"""
+    )
 
     result = subprocess.run(
         [bash, "--noprofile", "--norc", "-c", script],
@@ -457,12 +475,15 @@ def test_bash_completes_global_choice_option_with_equals(tmp_path):
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("run")
 
-    script = render_bash_completion(parser) + r'''
+    script = (
+        render_bash_completion(parser)
+        + r"""
 COMP_WORDS=(zen --profile= run)
 COMP_CWORD=1
 _zen_complete
 printf '%s\n' "${COMPREPLY[@]}"
-'''
+"""
+    )
 
     result = subprocess.run(
         [bash, "--noprofile", "--norc", "-c", script],
@@ -527,6 +548,7 @@ _zen_completion
         input=runner.replace("SCRIPT_UNDER_TEST", script),
         capture_output=True,
         text=True,
+        check=False,
     )
 
     assert result.returncode == 0, result.stderr
@@ -580,6 +602,7 @@ _zen_completion
         input=runner.replace("SCRIPT_UNDER_TEST", script),
         capture_output=True,
         text=True,
+        check=False,
     )
 
     assert result.returncode == 0, result.stderr

@@ -3,8 +3,10 @@
 No backend is bundled yet. Until a reviewed OS backend proves every required
 control, workloads are rejected rather than executed with weaker isolation.
 """
+
+import os
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Mapping
 
 from .contracts import (
     REQUIRED_CONTROLS,
@@ -18,10 +20,19 @@ from .contracts import (
 )
 from .policy import SandboxPolicy
 
-
 _BLOCKED_ENV_MARKERS = (
-    "SECRET", "TOKEN", "PASSWORD", "PRIVATE", "CREDENTIAL", "API_KEY",
-    "AUTH", "GITHUB", "SSH", "AWS", "AZURE", "GOOGLE_APPLICATION",
+    "SECRET",
+    "TOKEN",
+    "PASSWORD",
+    "PRIVATE",
+    "CREDENTIAL",
+    "API_KEY",
+    "AUTH",
+    "GITHUB",
+    "SSH",
+    "AWS",
+    "AZURE",
+    "GOOGLE_APPLICATION",
 )
 
 
@@ -30,7 +41,7 @@ def _safe_environment(
     policy: SandboxPolicy,
 ) -> dict[str, str]:
     if not isinstance(values, Mapping):
-        raise ValueError("environment must be a mapping")
+        raise TypeError("environment must be a mapping")
 
     if len(values) > policy.max_environment_count:
         raise ValueError("environment variable count exceeds the configured limit")
@@ -44,14 +55,10 @@ def _safe_environment(
 
         normalized = key.upper()
         if any(marker in normalized for marker in _BLOCKED_ENV_MARKERS):
-            raise ValueError(
-                f"sensitive environment variable is forbidden: {key}"
-            )
+            raise ValueError(f"sensitive environment variable is forbidden: {key}")
 
         if key not in policy.allowed_environment:
-            raise ValueError(
-                f"environment variable is not allowlisted: {key}"
-            )
+            raise ValueError(f"environment variable is not allowlisted: {key}")
 
         if type(value) is not str or "\x00" in value:
             raise ValueError(f"invalid environment value for: {key}")
@@ -63,15 +70,11 @@ def _safe_environment(
             raise ValueError("environment contains invalid Unicode") from exc
 
         if value_size > policy.max_environment_value_bytes:
-            raise ValueError(
-                f"environment value exceeds the configured limit: {key}"
-            )
+            raise ValueError(f"environment value exceeds the configured limit: {key}")
 
         total_bytes += key_size + value_size
         if total_bytes > policy.max_environment_total_bytes:
-            raise ValueError(
-                "total environment size exceeds the configured limit"
-            )
+            raise ValueError("total environment size exceeds the configured limit")
 
         safe[key] = value
 
@@ -103,7 +106,7 @@ class SandboxRuntime:
             )
 
         if not isinstance(argv, (tuple, list)):
-            raise ValueError(
+            raise TypeError(
                 "argv must be a tuple or list of arguments, not a shell command string"
             )
 
@@ -135,17 +138,19 @@ class SandboxRuntime:
             command_items.append(arg)
 
         command = tuple(command_items)
+
+        if not isinstance(cwd, (str, os.PathLike)):
+            raise TypeError("cwd must be a string or PathLike")
+
         try:
             workdir = Path(cwd).expanduser().resolve()
-        except (OSError, RuntimeError, TypeError, ValueError):
+        except (OSError, RuntimeError, ValueError):
             raise ValueError(
                 "cwd must be a valid, resolvable filesystem path"
             ) from None
 
         if not self.policy.contains_path(workdir) or not workdir.is_dir():
-            raise ValueError(
-                "cwd must be an existing directory inside workspace_root"
-            )
+            raise ValueError("cwd must be an existing directory inside workspace_root")
 
         if type(stdin) is not bytes:
             raise ValueError("stdin must be bytes")
@@ -162,9 +167,7 @@ class SandboxRuntime:
         try:
             report = self.backend.probe(self.policy)
         except Exception as exc:
-            raise SandboxUnavailableError(
-                "backend capability probe failed"
-            ) from exc
+            raise SandboxUnavailableError("backend capability probe failed") from exc
 
         if type(report) is not CapabilityReport:
             raise SandboxUnavailableError(
@@ -172,21 +175,13 @@ class SandboxRuntime:
             )
 
         controls = report.enforced_controls
-        if (
-            type(controls) is not frozenset
-            or any(
-                type(control) is not str or control not in REQUIRED_CONTROLS
-                for control in controls
-            )
+        if type(controls) is not frozenset or any(
+            type(control) is not str or control not in REQUIRED_CONTROLS
+            for control in controls
         ):
-            raise SandboxUnavailableError(
-                "backend returned invalid enforced controls"
-            )
+            raise SandboxUnavailableError("backend returned invalid enforced controls")
 
-        if (
-            type(report.evidence) is not str
-            or not report.evidence.strip()
-        ):
+        if type(report.evidence) is not str or not report.evidence.strip():
             raise SandboxUnavailableError(
                 "backend returned invalid capability evidence"
             )
@@ -199,40 +194,25 @@ class SandboxRuntime:
                 f"required isolation controls are unproven: {names}"
             )
 
-
         output = SandboxOutputCollector(self.policy.max_output_bytes)
         try:
             result = self.backend.execute(request, self.policy, output)
         except Exception as exc:
-            raise SandboxExecutionError(
-                "backend execution failed"
-            ) from exc
+            raise SandboxExecutionError("backend execution failed") from exc
 
         if output.violated:
-            raise SandboxExecutionError(
-                "backend violated the streamed output contract"
-            )
+            raise SandboxExecutionError("backend violated the streamed output contract")
 
         if type(result) is not SandboxResult:
-            raise SandboxExecutionError(
-                "backend returned an invalid result type"
-            )
+            raise SandboxExecutionError("backend returned an invalid result type")
 
-        if (
-            type(result.exit_code) is not int
-            or type(result.timed_out) is not bool
-        ):
+        if type(result.exit_code) is not int or type(result.timed_out) is not bool:
             raise SandboxExecutionError(
                 "backend returned invalid execution result fields"
             )
 
-        if (
-            type(result.stdout) is not bytes
-            or type(result.stderr) is not bytes
-        ):
-            raise SandboxExecutionError(
-                "backend output streams must be bytes"
-            )
+        if type(result.stdout) is not bytes or type(result.stderr) is not bytes:
+            raise SandboxExecutionError("backend output streams must be bytes")
 
         if result.stdout or result.stderr:
             raise SandboxExecutionError(
@@ -242,9 +222,7 @@ class SandboxRuntime:
         # Fail closed: a result without verified workload stop is not
         # returned to the caller, regardless of exit code or timeout.
         if result.stop_verified is not True:
-            raise SandboxExecutionError(
-                "backend did not verify workload stop"
-            )
+            raise SandboxExecutionError("backend did not verify workload stop")
 
         return SandboxResult(
             exit_code=result.exit_code,

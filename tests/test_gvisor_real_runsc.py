@@ -135,9 +135,7 @@ class RealRunscLifecycleTests(unittest.TestCase):
         cls._tmp.cleanup()
 
     def _run(self, *args, timeout_seconds=10, allow_workspace_exec=True):
-        backend = _RealLifecycleBackend(
-            allow_workspace_exec=allow_workspace_exec
-        )
+        backend = _RealLifecycleBackend(allow_workspace_exec=allow_workspace_exec)
         runtime = SandboxRuntime(
             SandboxPolicy(
                 workspace_root=self.workspace,
