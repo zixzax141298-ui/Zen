@@ -11,6 +11,7 @@ def test_registry_resolves_canonical_name_and_alias():
 
     def handler(_context, _args):
         return 7
+
     registry.register(Command("format", handler, aliases=("fmt",)))
     assert registry.resolve("format").name == "format"
     assert registry.resolve("fmt").name == "format"
@@ -51,5 +52,6 @@ def test_dispatch_uses_default_only_when_command_is_absent():
 
     def default(_context, _args):
         return 9
+
     assert dispatch(registry, context, None, Namespace(), default=default) == 9
     assert dispatch(registry, context, "unknown", Namespace(), default=default) == 2
