@@ -43,14 +43,17 @@ def test_credentials_are_tenant_and_worker_scoped(setup):
     registry.heartbeat(credential)
     with pytest.raises(WorkerAuthenticationError):
         registry.heartbeat("zw_0000000000000000_" + "A" * 43)
-    assert registry.eligible_workers(
-        "tenant-b",
-        runtime="python",
-        runtime_version="3.12",
-        required_controls=CONTROLS,
-        cpu_millicores=1000,
-        memory_bytes=1024,
-    ) == ()
+    assert (
+        registry.eligible_workers(
+            "tenant-b",
+            runtime="python",
+            runtime_version="3.12",
+            required_controls=CONTROLS,
+            cpu_millicores=1000,
+            memory_bytes=1024,
+        )
+        == ()
+    )
 
 
 def test_worker_claims_are_not_promoted_to_verified_enforcement(setup):
@@ -95,14 +98,17 @@ def test_stale_report_is_not_eligible(setup):
     registry, credential, clock = setup
     publish(registry, credential)
     clock.value += 61
-    assert registry.eligible_workers(
-        "tenant-a",
-        runtime="python",
-        runtime_version="3.12",
-        required_controls=CONTROLS,
-        cpu_millicores=1000,
-        memory_bytes=1024,
-    ) == ()
+    assert (
+        registry.eligible_workers(
+            "tenant-a",
+            runtime="python",
+            runtime_version="3.12",
+            required_controls=CONTROLS,
+            cpu_millicores=1000,
+            memory_bytes=1024,
+        )
+        == ()
+    )
 
 
 def test_revocation_invalidates_worker_and_advances_generation(setup):
@@ -117,14 +123,17 @@ def test_revocation_invalidates_worker_and_advances_generation(setup):
         memory_bytes=1024,
     )[0]
     registry.revoke_worker("tenant-a", "worker-a")
-    assert registry.eligible_workers(
-        "tenant-a",
-        runtime="python",
-        runtime_version="3.12",
-        required_controls=CONTROLS,
-        cpu_millicores=1000,
-        memory_bytes=1024,
-    ) == ()
+    assert (
+        registry.eligible_workers(
+            "tenant-a",
+            runtime="python",
+            runtime_version="3.12",
+            required_controls=CONTROLS,
+            cpu_millicores=1000,
+            memory_bytes=1024,
+        )
+        == ()
+    )
     with pytest.raises(WorkerAuthenticationError):
         registry.heartbeat(credential)
     assert before.generation == 1
