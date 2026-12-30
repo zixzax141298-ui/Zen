@@ -55,7 +55,7 @@ jobs:
           sudo apt-get install -y ca-certificates curl zstd gcc
           arch="$(uname -m)"
           runsc_version="release-20261230.0"
-          release_path="\${runsc_version#release-}"
+          release_path="${runsc_version#release-}"
           runsc_url="https://storage.googleapis.com/gvisor/releases/release/$release_path/$arch"
           curl -fsSLo gvisor.tar.zstd "$runsc_url/gvisor.tar.zstd"
           curl -fsSLo gvisor.tar.zstd.sha512 "$runsc_url/gvisor.tar.zstd.sha512"
