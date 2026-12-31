@@ -219,3 +219,32 @@ def test_runtime_manager_rejects_invalid_sandbox_identifier():
     manager = RuntimeManager()
     with pytest.raises(ValueError, match="invalid sandbox id"):
         manager.create("../escape")
+
+def test_recovery_manager_rejects_symlinked_record(tmp_path):
+    state_root = tmp_path / "state"
+    state_root.mkdir()
+    outside = tmp_path / "outside.json"
+    outside.write_text("{}", encoding="utf-8")
+    (state_root / "zen-symlink01.json").symlink_to(outside)
+    recovery = RecoveryManager(
+        state_root, RuntimeManager(), lambda _id: "unknown", lambda _id: False
+    )
+
+    with pytest.raises(RuntimeError, match="unavailable"):
+        recovery.recover("zen-symlink01")
+
+
+def test_recovery_manager_rejects_duplicate_record_keys(tmp_path):
+    state_root = tmp_path / "state"
+    state_root.mkdir()
+    (state_root / "zen-duplicate01.json").write_text(
+        '{"sandbox_id":"zen-duplicate01","sandbox_id":"zen-duplicate01",'
+        '"state":"RUNNING","revision":1,"created_at":"now","updated_at":"now"}',
+        encoding="utf-8",
+    )
+    recovery = RecoveryManager(
+        state_root, RuntimeManager(), lambda _id: "unknown", lambda _id: False
+    )
+
+    with pytest.raises(RuntimeError, match="invalid"):
+        recovery.recover("zen-duplicate01")
