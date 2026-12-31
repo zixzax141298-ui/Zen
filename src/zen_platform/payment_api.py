@@ -17,8 +17,8 @@ from typing import Any
 
 from zen_platform.payment import (
     PaymentError,
-    PaymentIntentConflict,
     PaymentIntent,
+    PaymentIntentConflict,
     PaymentOrchestrator,
     PaymentProviderError,
     PaymentVerificationError,
@@ -160,7 +160,8 @@ class PaymentAPI:
         except PaymentError:
             await self._respond(send, 503, {"error": "payment processing unavailable"})
             return
-        except Exception:  # noqa: BLE001 - Never expose repository or provider internals.
+        except Exception:  # noqa: BLE001
+            # Never expose repository or provider internals.
             await self._respond(send, 503, {"error": "payment processing unavailable"})
             return
         await self._respond(send, 200, {"status": "accepted"})
