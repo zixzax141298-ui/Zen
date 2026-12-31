@@ -4,6 +4,7 @@ The delegated root must be provisioned by the service manager. This module
 never creates or changes the host's service hierarchy and never claims
 workload enforcement until the workload is attached and observed separately.
 """
+
 from __future__ import annotations
 
 import re
@@ -76,7 +77,10 @@ class DelegatedCgroupManager:
         enabled = set(self._read(root / "cgroup.subtree_control").split())
         missing = set(_CONTROLLERS) - enabled
         if missing:
-            self._write(root / "cgroup.subtree_control", " ".join(f"+{x}" for x in sorted(missing)))
+            self._write(
+                root / "cgroup.subtree_control",
+                " ".join(f"+{x}" for x in sorted(missing)),
+            )
         observed = set(self._read(root / "cgroup.subtree_control").split())
         if not set(_CONTROLLERS).issubset(observed):
             raise DelegatedCgroupError("controller delegation could not be verified")
@@ -110,8 +114,11 @@ class DelegatedCgroupManager:
             }
             for name, value in values.items():
                 self._write(child / name, value)
-            matched = tuple(name for name, value in values.items()
-                            if self._read(child / name) == value)
+            matched = tuple(
+                name
+                for name, value in values.items()
+                if self._read(child / name) == value
+            )
             if len(matched) != len(values):
                 raise DelegatedCgroupError("sandbox cgroup resource readback mismatch")
             relative_path = str(child.relative_to(mount_root))
@@ -150,13 +157,16 @@ class DelegatedCgroupManager:
         except (OSError, RuntimeError, ValueError) as exc:
             if isinstance(exc, DelegatedCgroupError):
                 raise
-            raise DelegatedCgroupError("cannot request cgroup-wide termination") from exc
+            raise DelegatedCgroupError(
+                "cannot request cgroup-wide termination"
+            ) from exc
 
         deadline = time.monotonic() + float(timeout_seconds)
         while True:
             try:
                 events = dict(
-                    line.split() for line in self._read(child / "cgroup.events").splitlines()
+                    line.split()
+                    for line in self._read(child / "cgroup.events").splitlines()
                 )
             except (OSError, ValueError) as exc:
                 raise DelegatedCgroupError("cannot verify cgroup termination") from exc
@@ -177,7 +187,10 @@ class DelegatedCgroupManager:
             if child.parent != root or child.name != cgroup.sandbox_id:
                 raise DelegatedCgroupError("cgroup path escaped delegated root")
             try:
-                events = dict(line.split() for line in self._read(child / "cgroup.events").splitlines())
+                events = dict(
+                    line.split()
+                    for line in self._read(child / "cgroup.events").splitlines()
+                )
             except ValueError as exc:
                 raise DelegatedCgroupError("invalid cgroup.events") from exc
             if events.get("populated") != "0":
