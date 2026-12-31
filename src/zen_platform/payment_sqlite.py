@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import sqlite3
 import stat
 import time
@@ -19,6 +20,7 @@ from typing import Callable
 
 from zen_platform.payment import (
     PaymentCheckout,
+    PaymentCheckoutInProgress,
     PaymentIntent,
     PaymentIntentConflict,
     PaymentVerificationError,
@@ -101,7 +103,7 @@ class SQLitePaymentIntentRepository:
             if str(mode).lower() != "wal":
                 raise RuntimeError("SQLite WAL mode is required")
             version = int(connection.execute("PRAGMA user_version").fetchone()[0])
-            if version not in (0, 1, 2):
+            if version not in (0, 1, 2, 3):
                 raise RuntimeError("unsupported payment database schema version")
             connection.execute(
                 """
@@ -114,6 +116,8 @@ class SQLitePaymentIntentRepository:
                     provider_transaction_id TEXT UNIQUE,
                     checkout_token TEXT,
                     checkout_url TEXT,
+                    checkout_claim_token TEXT,
+                    checkout_claimed_at REAL,
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL
                 )
@@ -133,11 +137,21 @@ class SQLitePaymentIntentRepository:
                 connection.execute(
                     "ALTER TABLE payment_intents ADD COLUMN checkout_url TEXT"
                 )
+            if "checkout_claim_token" not in columns:
+                connection.execute(
+                    "ALTER TABLE payment_intents "
+                    "ADD COLUMN checkout_claim_token TEXT"
+                )
+            if "checkout_claimed_at" not in columns:
+                connection.execute(
+                    "ALTER TABLE payment_intents "
+                    "ADD COLUMN checkout_claimed_at REAL"
+                )
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS payment_intents_state_created "
                 "ON payment_intents(state, created_at)"
             )
-            connection.execute("PRAGMA user_version=2")
+            connection.execute("PRAGMA user_version=3")
         finally:
             connection.close()
 
@@ -198,14 +212,54 @@ class SQLitePaymentIntentRepository:
             raise PaymentVerificationError("Trusted payment intent was not found")
         return self._to_intent(row)
 
+    def claim_checkout(self, order_id: str, *, lease_seconds: int = 90) -> str | None:
+        if type(order_id) is not str or not _ORDER_ID.fullmatch(order_id):
+            raise PaymentVerificationError("Payment order ID is invalid")
+        if type(lease_seconds) is not int or not 30 <= lease_seconds <= 300:
+            raise ValueError("checkout lease must be between 30 and 300 seconds")
+        now = float(self._clock())
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT state, checkout_token, checkout_url, checkout_claimed_at "
+                "FROM payment_intents WHERE order_id=?",
+                (order_id,),
+            ).fetchone()
+            if row is None:
+                raise PaymentVerificationError("Trusted payment intent was not found")
+            if row["state"] == "paid":
+                raise PaymentIntentConflict("payment order is already paid")
+            if row["checkout_token"] is not None or row["checkout_url"] is not None:
+                connection.commit()
+                return None
+            claimed_at = row["checkout_claimed_at"]
+            if claimed_at is not None and now - float(claimed_at) < lease_seconds:
+                connection.commit()
+                return None
+            claim_token = secrets.token_urlsafe(32)
+            connection.execute(
+                "UPDATE payment_intents SET checkout_claim_token=?, "
+                "checkout_claimed_at=?, updated_at=? "
+                "WHERE order_id=? AND state='pending'",
+                (claim_token, now, now, order_id),
+            )
+            connection.commit()
+            return claim_token
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
     def get_checkout(self, order_id: str) -> PaymentCheckout | None:
         if type(order_id) is not str or not _ORDER_ID.fullmatch(order_id):
             raise PaymentVerificationError("Payment order ID is invalid")
         connection = self._connect()
         try:
             row = connection.execute(
-                "SELECT state, checkout_token, checkout_url FROM payment_intents "
-                "WHERE order_id=?",
+                "SELECT state, checkout_token, checkout_url, checkout_claim_token "
+                "FROM payment_intents WHERE order_id=?",
                 (order_id,),
             ).fetchone()
         finally:
@@ -227,7 +281,9 @@ class SQLitePaymentIntentRepository:
             raise PaymentIntentConflict("stored checkout session is incomplete")
         return PaymentCheckout(order_id, token, redirect_url)
 
-    def save_checkout(self, checkout: PaymentCheckout) -> PaymentCheckout:
+    def save_checkout(
+        self, checkout: PaymentCheckout, *, claim_token: str | None = None
+    ) -> PaymentCheckout:
         if (
             not isinstance(checkout, PaymentCheckout)
             or type(checkout.order_id) is not str
@@ -238,6 +294,9 @@ class SQLitePaymentIntentRepository:
             or type(checkout.redirect_url) is not str
             or not checkout.redirect_url.startswith("https://")
             or len(checkout.redirect_url) > 4096
+            or type(claim_token) is not str
+            or not claim_token
+            or len(claim_token) > 128
         ):
             raise ValueError("checkout session is invalid")
         connection = self._connect()
@@ -252,6 +311,10 @@ class SQLitePaymentIntentRepository:
                 raise PaymentVerificationError("Trusted payment intent was not found")
             if row["state"] == "paid":
                 raise PaymentIntentConflict("payment order is already paid")
+            if row["checkout_claim_token"] != claim_token:
+                raise PaymentCheckoutInProgress(
+                    "checkout creation claim is no longer owned by this request"
+                )
             token = row["checkout_token"]
             redirect_url = row["checkout_url"]
             if token is not None or redirect_url is not None:
@@ -266,17 +329,42 @@ class SQLitePaymentIntentRepository:
                 return PaymentCheckout(checkout.order_id, token, redirect_url)
             connection.execute(
                 "UPDATE payment_intents SET checkout_token=?, checkout_url=?, "
-                "updated_at=? WHERE order_id=? AND state='pending' "
-                "AND checkout_token IS NULL AND checkout_url IS NULL",
+                "checkout_claim_token=NULL, checkout_claimed_at=NULL, updated_at=? "
+                "WHERE order_id=? AND state='pending' "
+                "AND checkout_claim_token=? AND checkout_token IS NULL "
+                "AND checkout_url IS NULL",
                 (
                     checkout.token,
                     checkout.redirect_url,
                     float(self._clock()),
                     checkout.order_id,
+                    claim_token,
                 ),
             )
             connection.commit()
             return checkout
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def release_checkout_claim(self, order_id: str, claim_token: str) -> None:
+        if type(order_id) is not str or not _ORDER_ID.fullmatch(order_id):
+            raise ValueError("order_id is invalid")
+        if type(claim_token) is not str or not claim_token or len(claim_token) > 128:
+            raise ValueError("checkout claim token is invalid")
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "UPDATE payment_intents SET checkout_claim_token=NULL, "
+                "checkout_claimed_at=NULL WHERE order_id=? AND state='pending' "
+                "AND checkout_claim_token=? AND checkout_token IS NULL "
+                "AND checkout_url IS NULL",
+                (order_id, claim_token),
+            )
+            connection.commit()
         except Exception:
             connection.rollback()
             raise
