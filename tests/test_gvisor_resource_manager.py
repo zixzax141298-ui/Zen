@@ -49,8 +49,8 @@ def test_cgroup_manager_reports_exact_limit_readback(tmp_path):
     policy = SandboxPolicy(tmp_path, max_cpu_millicores=500, max_memory_bytes=64 * 1024 * 1024)
     _write_cgroup(root / "zen-0123456789abcdef01234567")
     snapshot = CgroupV2Manager(root).inspect("zen-0123456789abcdef01234567", policy)
-    assert snapshot.verified_limits == ("cpu.max", "memory.max", "memory.swap.max", "pids.max")
-    assert snapshot.configuration_status == "PROVEN"
+    assert snapshot.matched_limits == ("cpu.max", "memory.max", "memory.swap.max", "pids.max")
+    assert snapshot.configuration_status == "MATCHED"
     assert snapshot.populated == 1
 
 

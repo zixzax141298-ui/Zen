@@ -1190,10 +1190,6 @@ class GVisorOCIBundleTests(unittest.TestCase):
             )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_oci_config_contains_aggregate_cpu_quota(self):
         policy = replace(self.policy, max_cpu_millicores=500)
         config = build_oci_config(
@@ -1206,3 +1202,7 @@ if __name__ == "__main__":
             config["linux"]["resources"]["cpu"],
             {"quota": 50_000, "period": 100_000},
         )
+
+
+if __name__ == "__main__":
+    unittest.main()

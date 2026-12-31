@@ -32,7 +32,7 @@ class CgroupV2Snapshot:
     memory_swap_max: str
     pids_max: str
     populated: int | None
-    verified_limits: tuple[str, ...]
+    matched_limits: tuple[str, ...]
 
     @property
     def configuration_status(self) -> str:
@@ -86,7 +86,7 @@ class CgroupV2Manager:
             root = self.root.resolve(strict=True)
             path = root / container_id
             resolved = path.resolve(strict=True)
-        except OSError as exc:
+        except (OSError, RuntimeError, ValueError) as exc:
             raise CgroupObservationError("cgroup root or sandbox cgroup is unavailable") from exc
 
         if resolved.parent != root or resolved != path:

@@ -1203,7 +1203,7 @@ class GVisorBackend:
         finally:
             try:
                 cgroup_snapshot = self.cgroup_manager.inspect(container_id, policy)
-            except CgroupObservationError as exc:
+            except Exception as exc:  # Observer failure must never prevent runsc cleanup.
                 evidence.append(f"UNKNOWN cgroup_observation={type(exc).__name__}")
             else:
                 evidence.extend(cgroup_snapshot.evidence_lines())
