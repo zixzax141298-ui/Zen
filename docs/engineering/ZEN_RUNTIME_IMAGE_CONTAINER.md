@@ -3,7 +3,7 @@
 ## Purpose
 
 `rust/zen-runtime-image/Dockerfile` packages the Rust
-`zen-runtime-image` verifier/publisher CLI into a reproducible Linux
+`zen-runtime-image` verifier/publisher CLI into a versioned Linux
 container image.
 
 This image is a **trusted control-plane utility**. It is not a sandbox
@@ -29,9 +29,12 @@ docker build \
   .
 ```
 
-The build uses the Rust toolchain version declared by the crate's minimum
-supported compiler and a Debian Bookworm runtime stage. Cargo dependencies
-are locked by `Cargo.lock`.
+The builder uses the crate's minimum supported Rust compiler line and the
+runtime stage uses Debian Bookworm. Cargo dependencies are locked by
+`Cargo.lock`. The `rust:1.85-bookworm` and `debian:bookworm-slim` base-image
+tags are not digest-pinned, so the complete image is **not bit-for-bit
+reproducible across time**. Pin verified base-image digests before a release
+that requires immutable supply-chain inputs.
 
 ## Smoke test
 
