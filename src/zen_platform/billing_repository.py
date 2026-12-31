@@ -27,9 +27,7 @@ class BillingLedgerRepository(Protocol):
     context spanning multiple calls.
     """
 
-    def open_account(
-        self, tenant_id: str, currency: str = "USD"
-    ) -> AccountSnapshot:
+    def open_account(self, tenant_id: str, currency: str = "USD") -> AccountSnapshot:
         """Create an account, idempotently for an existing same-currency account."""
         ...
 
