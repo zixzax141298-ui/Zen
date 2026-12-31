@@ -66,10 +66,10 @@ def test_execution_engine_uses_only_executable_inside_rootfs(tmp_path):
     runtime.run = Mock(return_value=expected)
     engine = ExecutionEngine(runtime, rootfs)
 
-    result = engine.execute("/usr/bin/zen", "/main.zen", cwd=workspace)
+    result = engine.execute("/usr/bin/zen", "/workspace/main.zen", cwd=workspace)
     assert result is expected
     runtime.run.assert_called_once_with(
-        ("/usr/bin/zen", "/main.zen"), cwd=workspace.resolve(),
+        ("/usr/bin/zen", "/workspace/main.zen"), cwd=workspace.resolve(),
         environment=None, stdin=b"",
     )
 
@@ -83,7 +83,7 @@ def test_execution_engine_rejects_interpreter_outside_rootfs(tmp_path):
     policy = SandboxPolicy(workspace_root=workspace)
     engine = ExecutionEngine(SandboxRuntime(policy), rootfs)
     with pytest.raises(ExecutionEngineError, match="missing or escapes"):
-        engine.execute("/usr/bin/python", "/main.zen", cwd=workspace)
+        engine.execute("/usr/bin/python", "/workspace/main.zen", cwd=workspace)
 
 
 def test_recovery_manager_stops_orphaned_running_sandbox(tmp_path):
