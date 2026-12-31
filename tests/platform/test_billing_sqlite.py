@@ -39,8 +39,6 @@ def credit(ledger, amount="10.00000000", key="payment-1"):
     )
 
 
-
-
 def _reserve_in_process(args):
     path, index = args
     ledger = SQLitePrepaidBillingLedger(path, clock=Clock())
@@ -440,7 +438,7 @@ def test_versioned_schema_with_missing_guard_fails_closed(tmp_path):
     connection.execute("DROP TRIGGER ledger_entries_no_delete")
     connection.commit()
     connection.close()
-    with pytest.raises(RuntimeError, match="append-only guards"):
+    with pytest.raises(RuntimeError, match="append-only trigger definition"):
         SQLitePrepaidBillingLedger(path)
 
 
