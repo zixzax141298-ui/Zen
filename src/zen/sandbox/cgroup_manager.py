@@ -15,7 +15,7 @@ from pathlib import Path
 from .policy import SandboxPolicy
 from .resource_manager import limits_for_policy
 
-_CONTAINER_ID = re.compile(r"zen-[A-Za-z0-9_.-]{1,60}\\Z")
+_CONTAINER_ID = re.compile(r"zen-[A-Za-z0-9_.-]{1,60}\Z")
 _MAX_READ_BYTES = 4096
 
 
@@ -72,7 +72,7 @@ class CgroupV2Manager:
             value = data.decode("ascii").strip()
         except UnicodeDecodeError as exc:
             raise CgroupObservationError(f"invalid cgroup file: {path.name}") from exc
-        if not value or "\\x00" in value:
+        if not value or "\x00" in value:
             raise CgroupObservationError(f"empty or invalid cgroup file: {path.name}")
         return value
 

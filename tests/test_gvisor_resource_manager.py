@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -36,12 +35,12 @@ def test_cpu_quota_is_derived_without_float_rounding(tmp_path):
 
 def _write_cgroup(path: Path, *, cpu="50000 100000", memory="67108864", swap="0", pids="256", populated="1"):
     path.mkdir(parents=True)
-    (path / "cgroup.procs").write_text("1234\\n")
-    (path / "cpu.max").write_text(cpu + "\\n")
-    (path / "memory.max").write_text(memory + "\\n")
-    (path / "memory.swap.max").write_text(swap + "\\n")
-    (path / "pids.max").write_text(pids + "\\n")
-    (path / "cgroup.events").write_text(f"populated {populated}\\nfrozen 0\\n")
+    (path / "cgroup.procs").write_text("1234\n")
+    (path / "cpu.max").write_text(cpu + "\n")
+    (path / "memory.max").write_text(memory + "\n")
+    (path / "memory.swap.max").write_text(swap + "\n")
+    (path / "pids.max").write_text(pids + "\n")
+    (path / "cgroup.events").write_text(f"populated {populated}\nfrozen 0\n")
 
 
 def test_cgroup_manager_reports_exact_limit_readback(tmp_path):
