@@ -785,44 +785,48 @@ class GVisorBackend:
         env = {"PATH": "/usr/bin:/bin", "HOME": "/tmp"}
         stop_detail = ""
 
+        def request_termination() -> None:
+            # A successful runsc kill exit is not proof of termination.
+            report.termination_attempted = True
+            try:
+                result = self._run(
+                    [runtime.path, "kill", "--all", container_id, "KILL"],
+                    timeout=_RUNSC_DELETE_TIMEOUT_SECONDS,
+                    max_output_bytes=8192,
+                    env=env,
+                )
+                report.termination_command_succeeded = result.returncode == 0
+                if result.returncode != 0:
+                    detail = (result.stderr or result.stdout or b"")[:256]
+                    report.termination_error = (
+                        detail.decode("utf-8", errors="replace")
+                        or f"runsc kill --all exited {result.returncode}"
+                    )
+            except Exception as exc:
+                report.termination_command_succeeded = False
+                report.termination_error = (
+                    f"{type(exc).__name__}:{exc}"
+                )[:256]
+
         if container_was_registered:
             if termination_required:
-                report.termination_attempted = True
+                request_termination()
 
-                try:
-                    result = self._run(
-                        [runtime.path, "kill", "--all", container_id, "KILL"],
-                        timeout=_RUNSC_DELETE_TIMEOUT_SECONDS,
-                        max_output_bytes=8192,
-                        env=env,
-                    )
-                    report.termination_command_succeeded = (
-                        result.returncode == 0
-                    )
-
-                    if result.returncode != 0:
-                        detail = (
-                            result.stderr or result.stdout or b""
-                        )[:256]
-                        report.termination_error = (
-                            detail.decode("utf-8", errors="replace")
-                            or f"runsc kill --all exited {result.returncode}"
-                        )
-
-                except Exception as exc:
-                    report.termination_command_succeeded = False
-                    report.termination_error = (
-                        f"{type(exc).__name__}:{exc}"
-                    )[:256]
-
-            # A kill command's exit code is not proof of termination.
-            # Verify independently, even when kill returned an error.
+            # A normal runsc run exit is not proof that the container stopped.
             report.stop_verification_attempted = True
             verified, stop_detail = self._verify_stopped(
                 runtime, container_id, env
             )
-            report.stop_verified = verified
 
+            # Normal completion that still reports running/unknown is escalated.
+            if not verified and not report.termination_attempted:
+                request_termination()
+                report.stop_verification_attempted = True
+                verified, stop_detail = self._verify_stopped(
+                    runtime, container_id, env
+                )
+
+            report.stop_verified = verified
             if not verified:
                 report.stop_verification_error = stop_detail[:256]
 
@@ -951,7 +955,7 @@ class GVisorBackend:
                     "file does not exist"
                 )
 
-                if expected_absent_message in detail:
+                if detail == expected_absent_message:
                     return True, "absent"
 
                 last_detail = (
