@@ -185,7 +185,7 @@ jobs:
           cd "$RUNNER_TEMP"
 
           "$RUNNER_TEMP/zen-wheel-test/bin/python" -I -c \
-            "import zen; print('ZEN_PACKAGE_IMPORT_OK')"
+            "import zen; import zen_platform.payment; print('ZEN_PACKAGE_IMPORT_OK')"
 
           "$RUNNER_TEMP/zen-wheel-test/bin/zen" --help
 
