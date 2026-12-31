@@ -97,6 +97,14 @@ class PaymentIntentRepository(Protocol):
         """Return the server-created intent, never data supplied by a webhook."""
         ...
 
+    def get_checkout(self, order_id: str) -> PaymentCheckout | None:
+        """Return the persisted Snap session, if one has already been created."""
+        ...
+
+    def save_checkout(self, checkout: PaymentCheckout) -> PaymentCheckout:
+        """Persist one Snap session and return the canonical stored session."""
+        ...
+
 
 class BillingCreditRepository(Protocol):
     def credit(
@@ -327,9 +335,10 @@ class PaymentOrchestrator:
     def create_checkout(self, intent: PaymentIntent) -> PaymentCheckout:
         """Persist a trusted intent before exposing a hosted checkout URL.
 
-        The repository must provide a durable create(intent) operation. A
-        provider failure leaves the intent pending so a caller can retry with
-        the same order ID and identical trusted values.
+        The repository must provide a durable create(intent) operation. When
+        supported, a persisted Snap session is returned on retries so the
+        provider is not asked to replace a token for the same order ID. A
+        provider failure leaves the intent pending for a safe retry.
         """
         if not isinstance(intent, PaymentIntent):
             raise TypeError("intent must be a PaymentIntent")
