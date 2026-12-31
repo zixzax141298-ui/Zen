@@ -170,9 +170,7 @@ def test_midtrans_status_is_fetched_server_to_server_and_validated():
         "IDR",
         "settlement",
     )
-    assert captured["url"] == (
-        "https://api.sandbox.midtrans.com/v2/zen-order-1/status"
-    )
+    assert captured["url"] == ("https://api.sandbox.midtrans.com/v2/zen-order-1/status")
     assert captured["request"].get_method() == "GET"
 
 
