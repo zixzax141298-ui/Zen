@@ -1,7 +1,6 @@
 use std::{env, io::Read, os::fd::AsRawFd};
 use zen_runtime_image::{
-    RuntimeImageError,
-    filesystem,
+    RuntimeImageError, filesystem,
     publish::{materialize, publish, verify_manifest, verify_published},
     template::{build_template, parse_template_spec},
 };
@@ -43,8 +42,8 @@ fn main() {
                     "note":"digest is content identity, not publisher authentication"
                 })
             }),
-        Some("verify-manifest") if args.len() == 4 => verify_manifest(&args[2], &args[3])
-            .map(|m| {
+        Some("verify-manifest") if args.len() == 4 => {
+            verify_manifest(&args[2], &args[3]).map(|m| {
                 serde_json::json!({
                     "status":"VERIFIED",
                     "runtime_id":m.runtime_id,
@@ -53,11 +52,11 @@ fn main() {
                     "entrypoints":m.entrypoints,
                     "trust_basis":"protected local manifest; no signature authentication"
                 })
-            }),
+            })
+        }
         Some("verify-image") if args.len() == 5 => verify_published(&args[2], &args[3], &args[4])
             .and_then(|r| {
-                serde_json::to_value(r)
-                    .map_err(|e| RuntimeImageError::Invalid(e.to_string()))
+                serde_json::to_value(r).map_err(|e| RuntimeImageError::Invalid(e.to_string()))
             }),
         Some("materialize") if args.len() == 6 => {
             materialize(&args[2], &args[3], &args[4], &args[5]).and_then(|r| {
@@ -65,12 +64,10 @@ fn main() {
                     .map_err(|e| RuntimeImageError::Invalid(e.to_string()))
             })
         }
-        Some("publish") if args.len() == 6 => {
-            publish(&args[2], &args[3], &args[4], &args[5]).and_then(|r| {
-                serde_json::to_value(r)
-                    .map_err(|e| RuntimeImageError::Invalid(e.to_string()))
-            })
-        }
+        Some("publish") if args.len() == 6 => publish(&args[2], &args[3], &args[4], &args[5])
+            .and_then(|r| {
+                serde_json::to_value(r).map_err(|e| RuntimeImageError::Invalid(e.to_string()))
+            }),
         Some("template-build") if args.len() == 5 => template_build(&args),
         _ => usage(),
     };

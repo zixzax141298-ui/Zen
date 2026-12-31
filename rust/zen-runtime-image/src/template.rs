@@ -85,11 +85,7 @@ fn require_private_service_directory(fd: i32, label: &str) -> Result<()> {
     Ok(())
 }
 
-fn require_disjoint_directories(
-    source: i32,
-    trust: i32,
-    store: i32,
-) -> Result<()> {
+fn require_disjoint_directories(source: i32, trust: i32, store: i32) -> Result<()> {
     for (left, right) in [(source, trust), (source, store), (trust, store)] {
         if fs::directory_contains(left, right)? || fs::directory_contains(right, left)? {
             return Err(RuntimeImageError::Invalid(
@@ -126,18 +122,10 @@ pub fn build_template(
 
     require_private_service_directory(trust.as_raw_fd(), "trust directory")?;
     require_private_service_directory(store.as_raw_fd(), "runtime store")?;
-    require_disjoint_directories(
-        source.as_raw_fd(),
-        trust.as_raw_fd(),
-        store.as_raw_fd(),
-    )?;
+    require_disjoint_directories(source.as_raw_fd(), trust.as_raw_fd(), store.as_raw_fd())?;
 
     fs::validate_runtime_rootfs_layout(source.as_raw_fd())?;
-    let digest = fs::hash_rootfs_fd(
-        source.as_raw_fd(),
-        MAX_ROOTFS_ENTRIES,
-        MAX_ROOTFS_BYTES,
-    )?;
+    let digest = fs::hash_rootfs_fd(source.as_raw_fd(), MAX_ROOTFS_ENTRIES, MAX_ROOTFS_BYTES)?;
 
     let manifest = RuntimeManifest {
         manifest_version: 1,
@@ -168,12 +156,7 @@ pub fn build_template(
     fs::fsync_fd(trust.as_raw_fd())?;
     drop(manifest_file);
 
-    let report: PublishReport = publish(
-        source_rootfs,
-        trust_dir,
-        &manifest_name,
-        store_dir,
-    )?;
+    let report: PublishReport = publish(source_rootfs, trust_dir, &manifest_name, store_dir)?;
 
     Ok(TemplateBuildReport {
         status: "TEMPLATE_PUBLISHED",
@@ -301,12 +284,7 @@ mod tests {
         assert_eq!(report.status, "TEMPLATE_PUBLISHED");
         assert_eq!(report.runtime_id, "zen-python");
         assert_eq!(report.entrypoints, vec!["usr/bin/python3"]);
-        let verified = verify_published(
-            store.to_str().unwrap(),
-            "zen-python",
-            "3.12.1",
-        )
-        .unwrap();
+        let verified = verify_published(store.to_str().unwrap(), "zen-python", "3.12.1").unwrap();
         assert_eq!(verified.status, "VERIFIED");
         assert_eq!(verified.rootfs_sha256, report.rootfs_sha256);
         assert!(Path::new(&report.manifest_path).is_file());
@@ -334,13 +312,15 @@ mod tests {
         fs::set_permissions(&trust, fs::Permissions::from_mode(0o700)).unwrap();
         fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
 
-        assert!(build_template(
-            source.to_str().unwrap(),
-            trust.to_str().unwrap(),
-            store.to_str().unwrap(),
-            &valid_spec(),
-        )
-        .is_err());
+        assert!(
+            build_template(
+                source.to_str().unwrap(),
+                trust.to_str().unwrap(),
+                store.to_str().unwrap(),
+                &valid_spec(),
+            )
+            .is_err()
+        );
 
         cleanup(&base);
     }
