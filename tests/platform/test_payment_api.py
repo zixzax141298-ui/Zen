@@ -12,6 +12,7 @@ from zen_platform.payment import (
     VerifiedPayment,
 )
 from zen_platform.payment_api import PaymentAPI
+from zen_platform.payment_sqlite import PaymentIntentConflict
 
 
 class FakeIntents:
@@ -22,7 +23,7 @@ class FakeIntents:
     def create(self, intent):
         current = self.items.get(intent.order_id)
         if current is not None and current != intent:
-            raise ValueError("conflict")
+            raise PaymentIntentConflict("conflict")
         self.items[intent.order_id] = intent
         return intent
 
@@ -202,6 +203,38 @@ def test_checkout_rejects_missing_auth_and_invalid_idempotency():
         app, "/v1/payments/checkout", {"plan_id": "developer"}, headers=headers
     )
     assert status == 400
+
+
+
+def test_checkout_returns_conflict_when_price_changes_for_same_idempotency_key():
+    intents = FakeIntents()
+    provider = FakeProvider()
+    ledger = FakeLedger()
+    price = {"amount": Decimal("19000")}
+    orchestrator = PaymentOrchestrator(provider, intents, ledger)
+    app = PaymentAPI(
+        orchestrator,
+        tenant_resolver=lambda auth: "tenant-a" if auth == "Bearer valid-key" else None,
+        plan_price_resolver=lambda tenant, plan: price["amount"],
+    )
+
+    first_status, _ = _request(
+        app,
+        "/v1/payments/checkout",
+        {"plan_id": "developer"},
+        headers=_checkout_headers(),
+    )
+    price["amount"] = Decimal("20000")
+    second_status, body = _request(
+        app,
+        "/v1/payments/checkout",
+        {"plan_id": "developer"},
+        headers=_checkout_headers(),
+    )
+
+    assert first_status == 201
+    assert second_status == 409
+    assert body == {"error": "idempotency conflict"}
 
 
 def test_checkout_rejects_unknown_plan_without_creating_intent():
