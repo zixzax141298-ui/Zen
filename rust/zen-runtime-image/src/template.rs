@@ -176,7 +176,7 @@ mod tests {
     use super::*;
     use crate::publish::verify_published;
     use std::{
-        fs,
+        fs as host_fs,
         os::unix::fs::PermissionsExt,
         path::{Path, PathBuf},
     };
@@ -190,24 +190,24 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        fs::create_dir(&path).unwrap();
-        fs::canonicalize(path).unwrap()
+        host_fs::create_dir(&path).unwrap();
+        host_fs::canonicalize(path).unwrap()
     }
 
     fn remove_tree(path: &Path) {
         if path.is_dir() {
-            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
-            for entry in fs::read_dir(path).unwrap() {
+            host_fs::set_permissions(path, host_fs::Permissions::from_mode(0o700)).unwrap();
+            for entry in host_fs::read_dir(path).unwrap() {
                 remove_tree(&entry.unwrap().path());
             }
         } else if path.exists() {
-            fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+            host_fs::set_permissions(path, host_fs::Permissions::from_mode(0o600)).unwrap();
         }
     }
 
     fn cleanup(path: &Path) {
         remove_tree(path);
-        fs::remove_dir_all(path).unwrap();
+        host_fs::remove_dir_all(path).unwrap();
     }
 
     fn valid_spec() -> TemplateSpec {
@@ -257,21 +257,21 @@ mod tests {
         let source = base.join("source");
         let trust = base.join("trust");
         let store = base.join("store");
-        fs::create_dir(&source).unwrap();
-        fs::create_dir(&trust).unwrap();
-        fs::create_dir(&store).unwrap();
+        host_fs::create_dir(&source).unwrap();
+        host_fs::create_dir(&trust).unwrap();
+        host_fs::create_dir(&store).unwrap();
         for mountpoint in ["dev", "proc", "tmp", "workspace"] {
-            fs::create_dir(source.join(mountpoint)).unwrap();
+            host_fs::create_dir(source.join(mountpoint)).unwrap();
         }
-        fs::create_dir_all(source.join("usr/bin")).unwrap();
-        fs::write(source.join("usr/bin/python3"), b"prepared-runtime").unwrap();
-        fs::set_permissions(
+        host_fs::create_dir_all(source.join("usr/bin")).unwrap();
+        host_fs::write(source.join("usr/bin/python3"), b"prepared-runtime").unwrap();
+        host_fs::set_permissions(
             source.join("usr/bin/python3"),
-            fs::Permissions::from_mode(0o755),
+            host_fs::Permissions::from_mode(0o755),
         )
         .unwrap();
-        fs::set_permissions(&trust, fs::Permissions::from_mode(0o700)).unwrap();
-        fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+        host_fs::set_permissions(&trust, host_fs::Permissions::from_mode(0o700)).unwrap();
+        host_fs::set_permissions(&store, host_fs::Permissions::from_mode(0o700)).unwrap();
 
         let report = build_template(
             source.to_str().unwrap(),
@@ -303,14 +303,14 @@ mod tests {
         let source = base.join("source");
         let trust = base.join("source/trust");
         let store = base.join("store");
-        fs::create_dir(&source).unwrap();
-        fs::create_dir(&trust).unwrap();
-        fs::create_dir(&store).unwrap();
+        host_fs::create_dir(&source).unwrap();
+        host_fs::create_dir(&trust).unwrap();
+        host_fs::create_dir(&store).unwrap();
         for mountpoint in ["dev", "proc", "tmp", "workspace"] {
-            fs::create_dir(source.join(mountpoint)).unwrap();
+            host_fs::create_dir(source.join(mountpoint)).unwrap();
         }
-        fs::set_permissions(&trust, fs::Permissions::from_mode(0o700)).unwrap();
-        fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+        host_fs::set_permissions(&trust, host_fs::Permissions::from_mode(0o700)).unwrap();
+        host_fs::set_permissions(&store, host_fs::Permissions::from_mode(0o700)).unwrap();
 
         assert!(
             build_template(
