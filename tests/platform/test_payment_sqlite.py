@@ -151,7 +151,9 @@ def test_checkout_session_survives_repository_restart_and_is_reused(tmp_path):
 
 
 
-def test_expired_checkout_claim_can_be_recovered_without_stale_owner_overwrite(tmp_path):
+def test_expired_checkout_claim_can_be_recovered_without_stale_owner_overwrite(
+    tmp_path,
+):
     now = {"value": 1000.0}
     repository = SQLitePaymentIntentRepository(
         tmp_path / "payments.sqlite3", clock=lambda: now["value"]
