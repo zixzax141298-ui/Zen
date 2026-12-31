@@ -1,6 +1,7 @@
 """Durability and idempotency tests for SQLite payment intents."""
 
 from decimal import Decimal
+import sqlite3
 
 import pytest
 
@@ -74,6 +75,52 @@ def test_orchestrator_reuses_checkout_session_across_retries_and_restart(tmp_pat
 
     assert after_restart == first
     assert restarted_provider.calls == 0
+
+
+
+def test_schema_v1_migrates_checkout_session_columns_without_losing_intents(tmp_path):
+    path = tmp_path / "payments.sqlite3"
+    connection = sqlite3.connect(path)
+    connection.execute(
+        """
+        CREATE TABLE payment_intents (
+            order_id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            amount_idr TEXT NOT NULL,
+            currency TEXT NOT NULL CHECK(currency = 'IDR'),
+            state TEXT NOT NULL CHECK(state IN ('pending', 'paid')),
+            provider_transaction_id TEXT UNIQUE,
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        INSERT INTO payment_intents
+        (order_id, tenant_id, amount_idr, currency, state,
+         provider_transaction_id, created_at, updated_at)
+        VALUES ('zen-order-1', 'tenant-a', '25000', 'IDR', 'pending', NULL, 1, 1)
+        """
+    )
+    connection.execute("PRAGMA user_version=1")
+    connection.commit()
+    connection.close()
+
+    repository = SQLitePaymentIntentRepository(path)
+
+    assert repository.get_by_order_id("zen-order-1") == _intent()
+    assert repository.get_checkout("zen-order-1") is None
+    connection = sqlite3.connect(path)
+    try:
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(payment_intents)")
+        }
+    finally:
+        connection.close()
+    assert version == 2
+    assert {"checkout_token", "checkout_url"}.issubset(columns)
 
 
 def test_checkout_session_survives_repository_restart_and_is_reused(tmp_path):
