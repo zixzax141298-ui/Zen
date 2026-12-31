@@ -15,7 +15,11 @@ This increment adds a dependency-injected ASGI application with two routes:
 The checkout body accepts only `plan_id`. Tenant identity and IDR price are
 resolved by server-owned callbacks. Webhook payloads never select the tenant
 or credit amount. The webhook signature is verified before canonical status
-is fetched directly from Midtrans.
+is fetched directly from Midtrans. The SQLite repository stores the Snap
+token and redirect URL with the payment intent; sequential retries return the
+same stored checkout session instead of creating a replacement token. The
+SQLite file and its WAL remain service-user-only because the checkout token
+must be treated as a customer-facing bearer value.
 
 ## 2. Reconciliation semantics
 
