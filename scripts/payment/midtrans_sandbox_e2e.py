@@ -60,10 +60,23 @@ def main() -> int:
         print("FAIL: ZEN_MIDTRANS_SANDBOX_SERVER_KEY is required", file=sys.stderr)
         return 2
 
-    amount = Decimal(os.environ.get("ZEN_MIDTRANS_E2E_AMOUNT_IDR", "19000"))
-    tenant_id = os.environ.get("ZEN_MIDTRANS_E2E_TENANT_ID", "zen-sandbox-e2e")
-    wait_seconds = int(os.environ.get("ZEN_MIDTRANS_E2E_WAIT_SECONDS", "900"))
-    if amount <= 0 or amount != amount.to_integral_value() or wait_seconds < 1:
+    try:
+        amount = Decimal(os.environ.get("ZEN_MIDTRANS_E2E_AMOUNT_IDR", "19000"))
+        tenant_id = os.environ.get("ZEN_MIDTRANS_E2E_TENANT_ID", "zen-sandbox-e2e")
+        wait_seconds = int(os.environ.get("ZEN_MIDTRANS_E2E_WAIT_SECONDS", "900"))
+    except (ValueError, ArithmeticError):
+        print("FAIL: invalid amount or wait limit", file=sys.stderr)
+        return 2
+    if (
+        not amount.is_finite()
+        or amount <= 0
+        or amount != amount.to_integral_value()
+        or not tenant_id
+        or len(tenant_id) > 63
+        or not tenant_id[0].islower()
+        or any(not (char.islower() or char.isdigit() or char == "-") for char in tenant_id)
+        or wait_seconds < 1
+    ):
         print("FAIL: invalid amount or wait limit", file=sys.stderr)
         return 2
 
