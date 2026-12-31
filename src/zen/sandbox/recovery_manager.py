@@ -137,7 +137,11 @@ class RecoveryManager:
         if type(record) is not dict:
             raise RuntimeError("recovery record must be an object")
         expected_keys = {
-            "sandbox_id", "state", "revision", "created_at", "updated_at"
+            "sandbox_id",
+            "state",
+            "revision",
+            "created_at",
+            "updated_at",
         }
         if set(record) != expected_keys:
             raise RuntimeError("recovery record fields are invalid")
@@ -198,7 +202,9 @@ class RecoveryManager:
                 observed = self.state_probe(sandbox_id)
             except Exception:
                 observed = "unknown"
-            verified = observed in {"stopped", "absent"}
+            verified = type(observed) is str and observed in {"stopped", "absent"}
+            if not verified and type(observed) is not str:
+                observed = "unknown"
             detail = "stop verified" if verified else "stop remains unverified"
 
         target_state = "STOPPED" if verified else "UNKNOWN"
