@@ -162,7 +162,10 @@ def test_checkout_idempotency_reuses_same_order_and_intent():
         headers=_checkout_headers(),
     )
     second_status, second = _request(
-        app, "/v1/payments/checkout", {"plan_id": "developer"}, headers=_checkout_headers()
+        app,
+        "/v1/payments/checkout",
+        {"plan_id": "developer"},
+        headers=_checkout_headers(),
     )
 
     assert first_status == second_status == 201
@@ -197,7 +200,10 @@ def test_checkout_rejects_missing_auth_and_invalid_idempotency():
 def test_checkout_rejects_unknown_plan_without_creating_intent():
     app, intents, provider, ledger = _app()
     status, _ = _request(
-        app, "/v1/payments/checkout", {"plan_id": "unknown"}, headers=_checkout_headers()
+        app,
+        "/v1/payments/checkout",
+        {"plan_id": "unknown"},
+        headers=_checkout_headers(),
     )
     assert status == 400
     assert intents.items == {}
