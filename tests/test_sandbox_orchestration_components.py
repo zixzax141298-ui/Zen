@@ -181,3 +181,18 @@ def test_recovery_from_created_record_is_fail_closed(tmp_path):
     result = recovery.recover(item.sandbox_id)
     assert result.lifecycle_state == "UNKNOWN"
     assert result.stop_verified is False
+
+def test_execution_engine_rejects_script_outside_workspace_mount(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    rootfs = tmp_path / "rootfs"
+    interpreter = rootfs / "usr" / "bin" / "zen"
+    interpreter.parent.mkdir(parents=True)
+    interpreter.write_text("#!/bin/true\n", encoding="utf-8")
+    interpreter.chmod(0o755)
+    engine = ExecutionEngine(
+        SandboxRuntime(SandboxPolicy(workspace_root=workspace)), rootfs
+    )
+
+    with pytest.raises(ExecutionEngineError, match="mounted /workspace"):
+        engine.execute("/usr/bin/zen", "/etc/passwd", cwd=workspace)
