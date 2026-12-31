@@ -675,6 +675,7 @@ class GVisorBackend:
         command_runner: Callable[..., subprocess.CompletedProcess[bytes]] | None = None,
     ):
         self.host_probe = GVisorHostProbe() if host_probe is None else host_probe
+        self.cgroup_manager = CgroupV2Manager()
         self._configured_runsc_path = runsc_path
         self._executable_lookup = executable_lookup
         self._command_runner = command_runner
