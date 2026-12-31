@@ -334,6 +334,7 @@ class PaymentOrchestrator:
         return checkout
 
     def process_webhook(self, payload: dict[str, object]) -> object:
+        """Verify a signed notification, then use canonical provider status."""
         if type(payload) is not dict:
             raise PaymentVerificationError("Midtrans webhook payload is invalid")
         if not self._provider.verify_webhook_signature(payload):
@@ -341,6 +342,14 @@ class PaymentOrchestrator:
         order_id = payload.get("order_id")
         if type(order_id) is not str:
             raise PaymentVerificationError("Midtrans order ID is missing")
+        return self.process_verified_order(order_id)
+
+    def process_verified_order(self, order_id: str) -> object:
+        """Reconcile one trusted order using server-to-server provider status.
+
+        This method is for authenticated internal reconciliation workers. It
+        must never be exposed as a public unauthenticated HTTP operation.
+        """
         intent = self._intents.get_by_order_id(order_id)
         if not isinstance(intent, PaymentIntent):
             raise PaymentVerificationError("Trusted payment intent is invalid")
@@ -366,7 +375,22 @@ class PaymentOrchestrator:
         )
         mark_paid = getattr(self._intents, "mark_paid", None)
         if callable(mark_paid):
-            # This is a separate commit from the billing ledger. If it fails,
-            # a retry posts the same idempotent ledger credit and retries state.
             mark_paid(verified.order_id, verified.transaction_id)
         return result
+
+    def reconcile_pending(self, *, limit: int = 100) -> tuple[tuple[str, str], ...]:
+        """Check a bounded batch of pending intents against canonical status."""
+        list_pending = getattr(self._intents, "list_pending", None)
+        if not callable(list_pending):
+            raise PaymentError("payment intent repository cannot list pending intents")
+        outcomes: list[tuple[str, str]] = []
+        for intent in list_pending(limit=limit):
+            try:
+                self.process_verified_order(intent.order_id)
+            except PaymentVerificationError:
+                outcomes.append((intent.order_id, "not_settled"))
+            except PaymentProviderError:
+                outcomes.append((intent.order_id, "retry"))
+            else:
+                outcomes.append((intent.order_id, "credited"))
+        return tuple(outcomes)
