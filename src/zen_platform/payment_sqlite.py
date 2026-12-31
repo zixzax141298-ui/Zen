@@ -303,8 +303,8 @@ class SQLitePaymentIntentRepository:
         try:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
-                "SELECT state, checkout_token, checkout_url FROM payment_intents "
-                "WHERE order_id=?",
+                "SELECT state, checkout_token, checkout_url, checkout_claim_token "
+                "FROM payment_intents WHERE order_id=?",
                 (checkout.order_id,),
             ).fetchone()
             if row is None:
@@ -327,7 +327,7 @@ class SQLitePaymentIntentRepository:
                     raise PaymentIntentConflict("stored checkout session is incomplete")
                 connection.commit()
                 return PaymentCheckout(checkout.order_id, token, redirect_url)
-            connection.execute(
+            updated = connection.execute(
                 "UPDATE payment_intents SET checkout_token=?, checkout_url=?, "
                 "checkout_claim_token=NULL, checkout_claimed_at=NULL, updated_at=? "
                 "WHERE order_id=? AND state='pending' "
@@ -341,6 +341,10 @@ class SQLitePaymentIntentRepository:
                     claim_token,
                 ),
             )
+            if updated.rowcount != 1:
+                raise PaymentCheckoutInProgress(
+                    "checkout creation claim was lost before persistence"
+                )
             connection.commit()
             return checkout
         except Exception:
