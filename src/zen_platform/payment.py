@@ -32,6 +32,10 @@ class PaymentProviderError(PaymentError):
     """The provider request failed or returned an invalid response."""
 
 
+class PaymentIntentConflict(PaymentError):
+    """A durable payment intent conflicts with an existing order."""
+
+
 class PaymentVerificationError(PaymentError):
     """A provider notification or status could not be verified."""
 
