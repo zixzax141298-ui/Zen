@@ -254,6 +254,7 @@ class RealRunscLifecycleTests(unittest.TestCase):
                             values = {
                                 name: (cgroup / name).read_text().strip()
                                 for name in (
+                                    "cpu.max",
                                     "memory.max",
                                     "memory.swap.max",
                                     "pids.max",
@@ -290,12 +291,14 @@ class RealRunscLifecycleTests(unittest.TestCase):
             f"cgroup observation: pids_peak={seen['peak']} "
             f"memory.max={seen['memory.max']} swap={seen['memory.swap.max']}"
         )
+        self.assertEqual(seen["cpu.max"], f"{policy.max_cpu_millicores * 100} 100000")
         self.assertEqual(seen["memory.max"], str(policy.max_memory_bytes))
         self.assertEqual(seen["memory.swap.max"], "0")
         self.assertEqual(seen["pids.max"], "256")
         # Headroom check for an idle workload only; load is not exercised.
         self.assertLess(seen["peak"], 128)
         self.assertNotIn(str(os.getpid()), seen["cgroup.procs"].split())
+        self.assertIn("OBSERVED cgroup_limit_configuration=MATCHED", result.evidence_lines)
         self.assertFalse(seen["path"].exists(), "cgroup was not removed")
 
     def test_success_returns_output_with_verified_stop(self):

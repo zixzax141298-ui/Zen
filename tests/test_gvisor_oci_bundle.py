@@ -1203,6 +1203,17 @@ class GVisorOCIBundleTests(unittest.TestCase):
             {"quota": 50_000, "period": 100_000},
         )
 
+    def test_writer_rejects_cpu_quota_mismatch(self):
+        config = self.build()
+        config["linux"]["resources"]["cpu"]["quota"] += 1
+        with self.assertRaises(OCIBundleError):
+            write_oci_bundle(
+                self.policy,
+                config,
+                bundle_dir=self.bundle,
+                workspace_dir=self.workspace,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
