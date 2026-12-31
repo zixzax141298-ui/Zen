@@ -171,6 +171,8 @@ class DelegatedCgroupManager:
             raise TypeError("cgroup must be a DelegatedCgroup")
         try:
             root = self.root.resolve(strict=True)
+            mount_root = self.mount_root.resolve(strict=True)
+            root.relative_to(mount_root)
             child = cgroup.path.resolve(strict=True)
             if child.parent != root or child.name != cgroup.sandbox_id:
                 raise DelegatedCgroupError("cgroup path escaped delegated root")
