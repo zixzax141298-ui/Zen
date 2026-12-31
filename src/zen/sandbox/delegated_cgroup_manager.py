@@ -88,6 +88,13 @@ class DelegatedCgroupManager:
         if type(policy) is not SandboxPolicy:
             raise TypeError("policy must be a SandboxPolicy")
         parent = self.prepare_parent()
+        try:
+            mount_root = self.mount_root.resolve(strict=True)
+            parent.relative_to(mount_root)
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise DelegatedCgroupError(
+                "delegated parent is outside the configured cgroup mount"
+            ) from exc
         child = parent / sandbox_id
         try:
             child.mkdir(mode=0o700)
@@ -107,13 +114,7 @@ class DelegatedCgroupManager:
                             if self._read(child / name) == value)
             if len(matched) != len(values):
                 raise DelegatedCgroupError("sandbox cgroup resource readback mismatch")
-            try:
-                mount_root = self.mount_root.resolve(strict=True)
-                relative_path = str(child.relative_to(mount_root))
-            except (OSError, RuntimeError, ValueError) as exc:
-                raise DelegatedCgroupError(
-                    "delegated cgroup is outside the configured cgroup mount"
-                ) from exc
+            relative_path = str(child.relative_to(mount_root))
             return DelegatedCgroup(sandbox_id, parent, child, relative_path, matched)
         except Exception:
             # Never recursively remove a cgroup or delete unrelated contents.
@@ -133,9 +134,14 @@ class DelegatedCgroupManager:
             raise ValueError("timeout_seconds must be positive")
         try:
             root = self.mount_root.resolve(strict=True)
+            parent = self.root.resolve(strict=True)
             child = cgroup.path.resolve(strict=True)
             child.relative_to(root)
-            if child.parent != cgroup.parent.resolve(strict=True):
+            if (
+                child.parent != parent
+                or cgroup.parent.resolve(strict=True) != parent
+                or child.name != cgroup.sandbox_id
+            ):
                 raise DelegatedCgroupError("cgroup path escaped delegated parent")
             kill_file = child / "cgroup.kill"
             if not kill_file.is_file():
