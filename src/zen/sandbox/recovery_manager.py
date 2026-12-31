@@ -171,10 +171,7 @@ class RecoveryManager:
             "UNKNOWN",
             "RECOVERING",
         }
-        if (
-            record["sandbox_id"] != sandbox_id
-            or record["state"] not in allowed_states
-        ):
+        if record["sandbox_id"] != sandbox_id or record["state"] not in allowed_states:
             raise RuntimeError("recovery record failed validation")
 
         try:
