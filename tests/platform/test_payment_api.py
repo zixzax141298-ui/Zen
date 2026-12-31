@@ -12,7 +12,7 @@ from zen_platform.payment import (
     VerifiedPayment,
 )
 from zen_platform.payment_api import PaymentAPI
-from zen_platform.payment_sqlite import PaymentIntentConflict
+from zen_platform.payment import PaymentIntentConflict
 
 
 class FakeIntents:
