@@ -29,7 +29,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
-from .contracts import (
+from .cgroup_manager import CgroupObservationError, CgroupV2Manager\nfrom .contracts import (
     REQUIRED_CONTROLS,
     CapabilityReport,
     SandboxExecutionError,
@@ -1200,6 +1200,13 @@ class GVisorBackend:
                 evidence.append("OBSERVED stop_reason=timeout")
 
         finally:
+            try:
+                cgroup_snapshot = self.cgroup_manager.inspect(container_id, policy)
+            except CgroupObservationError as exc:
+                evidence.append(f"UNKNOWN cgroup_observation={type(exc).__name__}")
+            else:
+                evidence.extend(cgroup_snapshot.evidence_lines())
+
             cleanup = self._cleanup(
                 runtime,
                 container_id,

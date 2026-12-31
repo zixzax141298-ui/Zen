@@ -15,6 +15,7 @@ from typing import Any
 
 from .contracts import SandboxRequest
 from .policy import SandboxPolicy
+from .resource_manager import build_oci_linux_resources
 
 
 class OCIBundleError(ValueError):
@@ -244,14 +245,7 @@ def build_oci_config(
                 {"type": "mount"},
                 {"type": "network"},
             ],
-            "resources": {
-                # OCI memory.swap is memory plus swap; equal values disable swap.
-                "memory": {
-                    "limit": policy.max_memory_bytes,
-                    "swap": policy.max_memory_bytes,
-                },
-                "pids": {"limit": SANDBOX_HOST_PIDS_LIMIT},
-            },
+            "resources": build_oci_linux_resources(policy),
             "maskedPaths": masked_paths,
             "readonlyPaths": readonly_paths,
         },
