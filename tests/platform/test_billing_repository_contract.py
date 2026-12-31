@@ -79,9 +79,7 @@ def test_repository_contract_preserves_atomic_domain_lifecycle(
     assert final_snapshot.reserved_total == Decimal("0")
     assert final_snapshot.available_balance == Decimal("7.50000000")
     assert (
-        ledger_repository.reservation(
-            "tenant-a", reservation.reservation_id
-        ).status
+        ledger_repository.reservation("tenant-a", reservation.reservation_id).status
         is ReservationStatus.SETTLED
     )
     assert [entry.kind for entry in ledger_repository.entries("tenant-a")] == [
@@ -226,9 +224,7 @@ def test_release_is_idempotent_and_returns_reserved_balance(
     )
     assert ledger_repository.snapshot("tenant-a").reserved_total == Decimal("0")
     assert (
-        ledger_repository.reservation(
-            "tenant-a", reservation.reservation_id
-        ).status
+        ledger_repository.reservation("tenant-a", reservation.reservation_id).status
         is ReservationStatus.RELEASED
     )
 
@@ -273,9 +269,7 @@ def test_failed_reserve_and_over_reservation_settlement_leave_state_unchanged(
 
     assert ledger_repository.entries("tenant-a") == entries_before
     assert (
-        ledger_repository.reservation(
-            "tenant-a", reservation.reservation_id
-        ).status
+        ledger_repository.reservation("tenant-a", reservation.reservation_id).status
         is ReservationStatus.HELD
     )
     assert ledger_repository.snapshot("tenant-a").available_balance == Decimal(
