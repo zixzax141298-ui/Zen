@@ -156,7 +156,18 @@ pub fn build_template(
     fs::fsync_fd(trust.as_raw_fd())?;
     drop(manifest_file);
 
-    let report: PublishReport = publish(source_rootfs, trust_dir, &manifest_name, store_dir)?;
+    let report: PublishReport = match publish(source_rootfs, trust_dir, &manifest_name, store_dir) {
+        Ok(report) => report,
+        Err(operation_error) => {
+            if let Err(cleanup_error) = fs::remove_tree_at(trust.as_raw_fd(), &manifest_name) {
+                return Err(RuntimeImageError::OperationAndCleanup {
+                    operation: Box::new(operation_error),
+                    cleanup: Box::new(cleanup_error),
+                });
+            }
+            return Err(operation_error);
+        }
+    };
 
     Ok(TemplateBuildReport {
         status: "TEMPLATE_PUBLISHED",
@@ -288,6 +299,15 @@ mod tests {
         assert_eq!(verified.status, "VERIFIED");
         assert_eq!(verified.rootfs_sha256, report.rootfs_sha256);
         assert!(Path::new(&report.manifest_path).is_file());
+
+        // A duplicate immutable version must fail without leaving an orphan manifest.
+        assert!(build_template(
+            source.to_str().unwrap(),
+            trust.to_str().unwrap(),
+            store.to_str().unwrap(),
+            &valid_spec(),
+        ).is_err());
+        assert_eq!(host_fs::read_dir(&trust).unwrap().count(), 1);
 
         cleanup(&base);
     }
