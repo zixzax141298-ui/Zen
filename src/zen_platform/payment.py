@@ -329,8 +329,13 @@ class PaymentOrchestrator:
         checkout = self._provider.create_checkout(
             intent.order_id, intent.amount, intent.currency
         )
-        if not isinstance(checkout, PaymentCheckout) or checkout.order_id != intent.order_id:
-            raise PaymentProviderError("provider checkout does not match the trusted intent")
+        if (
+            not isinstance(checkout, PaymentCheckout)
+            or checkout.order_id != intent.order_id
+        ):
+            raise PaymentProviderError(
+                "provider checkout does not match the trusted intent"
+            )
         return checkout
 
     def process_webhook(self, payload: dict[str, object]) -> object:
