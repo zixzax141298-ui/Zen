@@ -430,6 +430,134 @@ def test_versioned_schema_with_missing_guard_fails_closed(tmp_path):
         SQLitePrepaidBillingLedger(path)
 
 
+def test_versioned_schema_rejects_noop_update_trigger(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "noop-update.sqlite3"
+    make_ledger(path)
+    connection = sqlite3.connect(path)
+    connection.execute("DROP TRIGGER ledger_entries_no_update")
+    connection.execute("""
+        CREATE TRIGGER ledger_entries_no_update
+        BEFORE UPDATE ON ledger_entries
+        WHEN 0
+        BEGIN
+            SELECT RAISE(ABORT, 'ledger entries are append-only');
+        END
+    """)
+    connection.commit()
+    connection.close()
+
+    with pytest.raises(RuntimeError, match="append-only trigger definition"):
+        SQLitePrepaidBillingLedger(path)
+
+
+def test_versioned_schema_rejects_partial_update_trigger(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "partial-update.sqlite3"
+    make_ledger(path)
+    connection = sqlite3.connect(path)
+    connection.execute("DROP TRIGGER ledger_entries_no_update")
+    connection.execute("""
+        CREATE TRIGGER ledger_entries_no_update
+        BEFORE UPDATE OF amount ON ledger_entries
+        BEGIN
+            SELECT RAISE(ABORT, 'ledger entries are append-only');
+        END
+    """)
+    connection.commit()
+    connection.close()
+
+    with pytest.raises(RuntimeError, match="append-only trigger definition"):
+        SQLitePrepaidBillingLedger(path)
+
+
+def test_versioned_schema_rejects_noop_delete_trigger(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "noop-delete.sqlite3"
+    make_ledger(path)
+    connection = sqlite3.connect(path)
+    connection.execute("DROP TRIGGER ledger_entries_no_delete")
+    connection.execute("""
+        CREATE TRIGGER ledger_entries_no_delete
+        BEFORE DELETE ON ledger_entries
+        WHEN 0
+        BEGIN
+            SELECT RAISE(ABORT, 'ledger entries are append-only');
+        END
+    """)
+    connection.commit()
+    connection.close()
+
+    with pytest.raises(RuntimeError, match="append-only trigger definition"):
+        SQLitePrepaidBillingLedger(path)
+
+
+def test_legacy_schema_rejects_unexpected_ledger_trigger_before_migration(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "legacy-trigger.sqlite3"
+    connection = sqlite3.connect(path)
+    connection.executescript("""
+        CREATE TABLE accounts (
+            tenant_id TEXT PRIMARY KEY,
+            currency TEXT NOT NULL
+                CHECK (length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]')
+        );
+        CREATE TABLE reservations (
+            reservation_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL,
+            execution_id TEXT NOT NULL, amount TEXT NOT NULL, currency TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('HELD','SETTLED','RELEASED')),
+            created_at REAL NOT NULL, settled_amount TEXT,
+            UNIQUE (tenant_id, reservation_id),
+            FOREIGN KEY (tenant_id) REFERENCES accounts(tenant_id)
+        );
+        CREATE TABLE ledger_entries (
+            sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+            entry_id TEXT NOT NULL UNIQUE, tenant_id TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('CREDIT','RESERVATION','CHARGE','RELEASE')),
+            amount TEXT NOT NULL, currency TEXT NOT NULL, idempotency_key TEXT NOT NULL,
+            execution_id TEXT, reservation_id TEXT, reference_id TEXT, created_at REAL NOT NULL,
+            FOREIGN KEY (tenant_id) REFERENCES accounts(tenant_id),
+            FOREIGN KEY (tenant_id, reservation_id)
+                REFERENCES reservations(tenant_id, reservation_id)
+        );
+        CREATE INDEX ledger_entries_tenant_sequence
+            ON ledger_entries(tenant_id, sequence);
+        CREATE TABLE idempotency_records (
+            tenant_id TEXT NOT NULL, idempotency_key TEXT NOT NULL,
+            operation TEXT NOT NULL, fingerprint_json TEXT NOT NULL,
+            result_json TEXT NOT NULL,
+            PRIMARY KEY (tenant_id, idempotency_key),
+            FOREIGN KEY (tenant_id) REFERENCES accounts(tenant_id)
+        );
+        CREATE TABLE payment_references (
+            tenant_id TEXT NOT NULL, payment_reference TEXT NOT NULL,
+            amount TEXT NOT NULL, currency TEXT NOT NULL, entry_id TEXT NOT NULL,
+            PRIMARY KEY (tenant_id, payment_reference),
+            FOREIGN KEY (tenant_id) REFERENCES accounts(tenant_id),
+            FOREIGN KEY (entry_id) REFERENCES ledger_entries(entry_id)
+        );
+        CREATE TRIGGER ledger_entries_no_update
+            BEFORE UPDATE ON ledger_entries
+            BEGIN SELECT RAISE(ABORT, 'legacy trigger'); END;
+        PRAGMA user_version = 1;
+    """)
+    connection.commit()
+    connection.close()
+
+    with pytest.raises(RuntimeError, match="unexpected ledger triggers"):
+        SQLitePrepaidBillingLedger(path)
+
+    check = sqlite3.connect(path)
+    try:
+        assert check.execute("PRAGMA user_version").fetchone()[0] == 1
+    finally:
+        check.close()
+
+
 def test_schema_v1_migrates_payment_reference_fk_without_data_loss(tmp_path):
     import sqlite3
 
