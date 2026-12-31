@@ -40,6 +40,13 @@ class FakeIntentRepository:
         assert order_id == self.intent.order_id
         return self.intent
 
+    def create(self, intent):
+        assert intent == self.intent
+        return intent
+
+    def mark_paid(self, order_id, transaction_id):
+        self.paid = (order_id, transaction_id)
+
 
 class FakeLedger:
     def __init__(self):
@@ -72,6 +79,9 @@ class FakeProvider:
     def __init__(self, *, signature_valid=True, verified=None):
         self.signature_valid = signature_valid
         self.verified = verified
+
+    def create_checkout(self, order_id, amount, currency):
+        return PaymentCheckout(order_id, "snap-token", "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token")
 
     def verify_webhook_signature(self, payload):
         return self.signature_valid
@@ -318,3 +328,35 @@ def test_payment_intent_rejects_fractional_idr_amount():
             tenant_id="tenant-a",
             amount=Decimal("25000.50"),
         )
+
+
+
+def test_orchestrator_persists_intent_before_returning_checkout():
+    from zen_platform.payment import PaymentIntent
+
+    intent = PaymentIntent("zen-order-1", "tenant-a", Decimal("25000"), "IDR")
+    intents = FakeIntentRepository(intent)
+    orchestrator = PaymentOrchestrator(FakeProvider(verified=None), intents, FakeLedger())
+
+    checkout = orchestrator.create_checkout(intent)
+
+    assert checkout.order_id == intent.order_id
+    assert checkout.token == "snap-token"
+
+
+def test_orchestrator_marks_durable_intent_paid_after_idempotent_credit():
+    from zen_platform.payment import PaymentIntent
+
+    intent = PaymentIntent("zen-order-1", "tenant-a", Decimal("25000"), "IDR")
+    verified = VerifiedPayment(
+        "zen-order-1", "txn-1", Decimal("25000"), "IDR", "settlement"
+    )
+    intents = FakeIntentRepository(intent)
+    ledger = FakeLedger()
+    orchestrator = PaymentOrchestrator(FakeProvider(verified=verified), intents, ledger)
+    payload = {"order_id": "zen-order-1"}
+
+    orchestrator.process_webhook(payload)
+
+    assert intents.paid == ("zen-order-1", "txn-1")
+    assert len(ledger.calls) == 1
