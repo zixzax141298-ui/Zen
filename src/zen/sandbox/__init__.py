@@ -1,4 +1,4 @@
-""""ZEAI sandbox isolation contracts and fail-closed runtime."""
+"""ZEAI sandbox isolation contracts and fail-closed runtime."""
 
 from .cgroup_manager import CgroupObservationError, CgroupV2Manager, CgroupV2Snapshot
 from .contracts import (
