@@ -42,6 +42,7 @@ class FakeProvider:
     def __init__(self):
         self.signature_valid = True
         self.verified = {}
+        self.errors = {}
 
     def create_checkout(self, order_id, amount, currency):
         return PaymentCheckout(
@@ -54,6 +55,8 @@ class FakeProvider:
         return self.signature_valid
 
     def fetch_verified_payment(self, order_id):
+        if order_id in self.errors:
+            raise self.errors[order_id]
         value = self.verified.get(order_id)
         if value is None:
             raise PaymentNotSettledError("pending")
@@ -273,13 +276,14 @@ def test_reconciliation_keeps_processing_after_one_unexpected_failure():
     intents.create(first)
     intents.create(second)
 
+    provider.errors["zen-order-2"] = RuntimeError("isolated test failure")
     provider.verified["zen-order-3"] = VerifiedPayment(
         "zen-order-3", "midtrans-txn-3", Decimal("19000"), "IDR", "settlement"
     )
     result = app._orchestrator.reconcile_pending()
 
     assert result == (
-        ("zen-order-2", "not_settled"),
+        ("zen-order-2", "retry"),
         ("zen-order-3", "credited"),
     )
     assert intents.paid["zen-order-3"] == "midtrans-txn-3"
