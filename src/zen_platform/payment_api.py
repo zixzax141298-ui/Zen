@@ -131,7 +131,10 @@ class PaymentAPI:
         )
 
     async def _webhook(self, headers, receive, send) -> None:
-        if headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        if (
+            headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            != "application/json"
+        ):
             await self._respond(send, 415, {"error": "application/json required"})
             return
         body = await self._read_json(headers, receive)
@@ -144,7 +147,9 @@ class PaymentAPI:
             await self._respond(send, 400, {"error": "notification rejected"})
             return
         except PaymentProviderError:
-            await self._respond(send, 503, {"error": "verification temporarily unavailable"})
+            await self._respond(
+                send, 503, {"error": "verification temporarily unavailable"}
+            )
             return
         except PaymentError:
             await self._respond(send, 503, {"error": "payment processing unavailable"})
@@ -193,7 +198,11 @@ class PaymentAPI:
             value = json.loads(chunks)
         except (UnicodeDecodeError, json.JSONDecodeError):
             return None
-        return value if type(value) is dict and all(type(k) is str for k in value) else None
+        return (
+            value
+            if type(value) is dict and all(type(k) is str for k in value)
+            else None
+        )
 
     @staticmethod
     async def _respond(send, status: int, body: dict[str, object]) -> None:
