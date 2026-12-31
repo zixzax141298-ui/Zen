@@ -126,13 +126,15 @@ consistency, replication, failover, or HA.
 
   inconsistent schemas fail closed.
 
-- SQL triggers reject UPDATE and DELETE against ledger entries. This is an
-
-  application-level guard, not protection against a database owner who can
-
-  drop triggers or rewrite the file.
-
-
+- SQL triggers reject every UPDATE and DELETE against ledger entries.
+  
+  Startup validates normalized trigger definitions against the exact expected
+  full-table guards and rejects missing, weakened, partial-column, conditional,
+  or additional ledger-entry triggers. Legacy v1 databases with pre-existing
+  ledger-entry triggers are rejected before migration rather than silently
+  retaining or replacing an unknown trigger. This remains an application-level
+  guard, not protection against a database owner who can drop triggers or
+  rewrite the file.
 
 Operators must place the database in a service-owned directory with
 
@@ -208,7 +210,12 @@ The new tests cover:
 
 - Rejection of group/world-accessible parent directories.
 
-- Append-only trigger enforcement and corrupt idempotency replay rejection.
+- Append-only trigger enforcement and exact trigger-definition validation.
+  
+- Rejection of no-op/conditional and partial-column UPDATE guards, no-op DELETE
+  guards, and unexpected legacy ledger triggers.
+  
+- Corrupt idempotency replay rejection.
 
 - Tenant-scoped ledger-entry lookups and composite payment-reference foreign keys.
 
