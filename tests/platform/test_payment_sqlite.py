@@ -4,7 +4,12 @@ from decimal import Decimal
 
 import pytest
 
-from zen_platform.payment import PaymentCheckout, PaymentIntent, PaymentVerificationError
+from zen_platform.payment import (
+    PaymentCheckout,
+    PaymentIntent,
+    PaymentOrchestrator,
+    PaymentVerificationError,
+)
 from zen_platform.payment_sqlite import (
     PaymentIntentConflict,
     SQLitePaymentIntentRepository,
@@ -32,6 +37,43 @@ def test_create_is_idempotent_but_rejects_changed_trusted_fields(tmp_path):
     with pytest.raises(PaymentIntentConflict):
         repository.create(_intent(tenant_id="tenant-b"))
 
+
+
+
+def test_orchestrator_reuses_checkout_session_across_retries_and_restart(tmp_path):
+    class CountingProvider:
+        def __init__(self):
+            self.calls = 0
+
+        def create_checkout(self, order_id, amount, currency):
+            self.calls += 1
+            return PaymentCheckout(
+                order_id,
+                "snap-token",
+                "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token",
+            )
+
+    path = tmp_path / "payments.sqlite3"
+    intent = _intent()
+    first_repository = SQLitePaymentIntentRepository(path)
+    provider = CountingProvider()
+    first_orchestrator = PaymentOrchestrator(provider, first_repository, object())
+
+    first = first_orchestrator.create_checkout(intent)
+    retry = first_orchestrator.create_checkout(intent)
+
+    assert first == retry
+    assert provider.calls == 1
+
+    restarted_repository = SQLitePaymentIntentRepository(path)
+    restarted_provider = CountingProvider()
+    restarted_orchestrator = PaymentOrchestrator(
+        restarted_provider, restarted_repository, object()
+    )
+    after_restart = restarted_orchestrator.create_checkout(intent)
+
+    assert after_restart == first
+    assert restarted_provider.calls == 0
 
 
 def test_checkout_session_survives_repository_restart_and_is_reused(tmp_path):
