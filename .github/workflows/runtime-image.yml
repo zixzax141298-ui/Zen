@@ -43,3 +43,30 @@ jobs:
             --locked \
             --manifest-path rust/zen-runtime-image/Cargo.toml \
             --verbose
+
+      - name: Build non-root runtime-image utility container
+        run: |
+          set -euo pipefail
+          docker build \
+            --file rust/zen-runtime-image/Dockerfile \
+            --tag zen-runtime-image:ci \
+            .
+          test "$(docker image inspect --format '{{.Config.User}}' zen-runtime-image:ci)" = "65532:65532"
+
+      - name: Smoke-test container entrypoint and bounded digest
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/empty-rootfs
+          docker run --rm \
+            --network none \
+            --read-only \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --pids-limit 64 \
+            --memory 256m \
+            --cpus 1 \
+            --mount "type=bind,src=$PWD/artifacts/empty-rootfs,dst=/input,readonly" \
+            zen-runtime-image:ci digest /input \
+            | tee artifacts/runtime-image-docker-smoke.json
+
+          python -c 'import json,pathlib; p=json.loads(pathlib.Path("artifacts/runtime-image-docker-smoke.json").read_text()); assert p["status"] == "DIGEST_COMPUTED"; assert len(p["rootfs_sha256"]) == 64'
