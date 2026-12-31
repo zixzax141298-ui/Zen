@@ -1,0 +1,74 @@
+"""Durability and idempotency tests for SQLite payment intents."""
+
+from decimal import Decimal
+
+import pytest
+
+from zen_platform.payment import PaymentIntent, PaymentVerificationError
+from zen_platform.payment_sqlite import (
+    PaymentIntentConflict,
+    SQLitePaymentIntentRepository,
+)
+
+
+def _intent(order_id="zen-order-1", tenant_id="tenant-a", amount="25000"):
+    return PaymentIntent(order_id, tenant_id, Decimal(amount), "IDR")
+
+
+def test_payment_intent_survives_repository_restart(tmp_path):
+    path = tmp_path / "payments.sqlite3"
+    first = SQLitePaymentIntentRepository(path)
+    first.create(_intent())
+
+    second = SQLitePaymentIntentRepository(path)
+    assert second.get_by_order_id("zen-order-1") == _intent()
+
+
+def test_create_is_idempotent_but_rejects_changed_trusted_fields(tmp_path):
+    repository = SQLitePaymentIntentRepository(tmp_path / "payments.sqlite3")
+    assert repository.create(_intent()) == _intent()
+    assert repository.create(_intent()) == _intent()
+
+    with pytest.raises(PaymentIntentConflict):
+        repository.create(_intent(tenant_id="tenant-b"))
+
+
+def test_mark_paid_is_idempotent_and_excludes_paid_from_pending(tmp_path):
+    repository = SQLitePaymentIntentRepository(tmp_path / "payments.sqlite3")
+    repository.create(_intent())
+
+    repository.mark_paid("zen-order-1", "midtrans-txn-1")
+    repository.mark_paid("zen-order-1", "midtrans-txn-1")
+
+    assert repository.list_pending() == ()
+
+    with pytest.raises(PaymentIntentConflict):
+        repository.mark_paid("zen-order-1", "different-transaction")
+
+
+def test_provider_transaction_id_cannot_be_reused_for_another_order(tmp_path):
+    repository = SQLitePaymentIntentRepository(tmp_path / "payments.sqlite3")
+    repository.create(_intent("zen-order-1"))
+    repository.create(_intent("zen-order-2", tenant_id="tenant-b"))
+
+    repository.mark_paid("zen-order-1", "midtrans-txn-1")
+    with pytest.raises(PaymentIntentConflict):
+        repository.mark_paid("zen-order-2", "midtrans-txn-1")
+
+
+def test_unknown_order_never_returns_a_trusted_intent(tmp_path):
+    repository = SQLitePaymentIntentRepository(tmp_path / "payments.sqlite3")
+    with pytest.raises(PaymentVerificationError):
+        repository.get_by_order_id("zen-order-1")
+
+
+def test_pending_list_is_bounded_and_deterministic(tmp_path):
+    repository = SQLitePaymentIntentRepository(tmp_path / "payments.sqlite3")
+    repository.create(_intent("zen-order-2"))
+    repository.create(_intent("zen-order-1"))
+
+    assert tuple(item.order_id for item in repository.list_pending(limit=1)) == (
+        "zen-order-2",
+    )
+    with pytest.raises(ValueError):
+        repository.list_pending(limit=0)
