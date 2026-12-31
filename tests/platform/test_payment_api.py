@@ -9,7 +9,6 @@ from zen_platform.payment import (
     PaymentIntent,
     PaymentNotSettledError,
     PaymentOrchestrator,
-    PaymentVerificationError,
     VerifiedPayment,
 )
 from zen_platform.payment_api import PaymentAPI
