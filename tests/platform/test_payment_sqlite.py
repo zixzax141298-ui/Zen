@@ -182,10 +182,13 @@ def test_checkout_claim_excludes_concurrent_creators_and_can_be_released(tmp_pat
 
     first_claim = repository.claim_checkout("zen-order-1")
     assert first_claim is not None
-    assert repository.claim_checkout("zen-order-1") is None
+    second_repository = SQLitePaymentIntentRepository(
+        tmp_path / "payments.sqlite3"
+    )
+    assert second_repository.claim_checkout("zen-order-1") is None
 
     repository.release_checkout_claim("zen-order-1", first_claim)
-    second_claim = repository.claim_checkout("zen-order-1")
+    second_claim = second_repository.claim_checkout("zen-order-1")
 
     assert second_claim is not None
     assert second_claim != first_claim
