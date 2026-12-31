@@ -36,6 +36,10 @@ class PaymentIntentConflict(PaymentError):
     """A durable payment intent conflicts with an existing order."""
 
 
+class PaymentCheckoutInProgress(PaymentError):
+    """Another request currently owns checkout creation for this order."""
+
+
 class PaymentVerificationError(PaymentError):
     """A provider notification or status could not be verified."""
 
@@ -353,20 +357,41 @@ class PaymentOrchestrator:
                 if not isinstance(existing_checkout, PaymentCheckout):
                     raise PaymentError("stored checkout session is invalid")
                 return existing_checkout
-        checkout = self._provider.create_checkout(
-            intent.order_id, intent.amount, intent.currency
+
+        claim_checkout = getattr(self._intents, "claim_checkout", None)
+        claim_token = (
+            claim_checkout(intent.order_id) if callable(claim_checkout) else None
         )
-        if (
-            not isinstance(checkout, PaymentCheckout)
-            or checkout.order_id != intent.order_id
-        ):
-            raise PaymentProviderError(
-                "provider checkout does not match the trusted intent"
+        if callable(claim_checkout) and claim_token is None:
+            existing_checkout = get_checkout(intent.order_id)
+            if existing_checkout is not None:
+                return existing_checkout
+            raise PaymentCheckoutInProgress(
+                "checkout creation is already in progress for this order"
             )
-        save_checkout = getattr(self._intents, "save_checkout", None)
-        if callable(save_checkout):
-            return save_checkout(checkout)
-        return checkout
+
+        try:
+            checkout = self._provider.create_checkout(
+                intent.order_id, intent.amount, intent.currency
+            )
+            if (
+                not isinstance(checkout, PaymentCheckout)
+                or checkout.order_id != intent.order_id
+            ):
+                raise PaymentProviderError(
+                    "provider checkout does not match the trusted intent"
+                )
+            save_checkout = getattr(self._intents, "save_checkout", None)
+            if callable(save_checkout):
+                if claim_token is not None:
+                    return save_checkout(checkout, claim_token=claim_token)
+                return save_checkout(checkout)
+            return checkout
+        except Exception:
+            release_claim = getattr(self._intents, "release_checkout_claim", None)
+            if claim_token is not None and callable(release_claim):
+                release_claim(intent.order_id, claim_token)
+            raise
 
     def process_webhook(self, payload: dict[str, object]) -> object:
         if type(payload) is not dict:
