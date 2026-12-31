@@ -184,6 +184,7 @@ def test_checkout_rejects_unknown_plan_without_creating_intent():
 
 def test_webhook_rejects_invalid_signature_without_credit():
     app, intents, provider, ledger = _app()
+    provider.signature_valid = False
     status, _ = _request(
         app,
         "/webhooks/midtrans",
