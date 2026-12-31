@@ -71,7 +71,8 @@ class PaymentAPI:
     async def _checkout(self, headers, receive, send) -> None:
         try:
             tenant_id = self._tenant_resolver(headers.get("authorization"))
-        except Exception:  # noqa: BLE001 - Authentication failures are deliberately uniform.
+        except Exception:  # noqa: BLE001
+            # Authentication failures are deliberately uniform.
             tenant_id = None
         if type(tenant_id) is not str or not _TENANT_ID.fullmatch(tenant_id):
             await self._respond(send, 401, {"error": "authentication failed"})
@@ -120,7 +121,8 @@ class PaymentAPI:
         except PaymentError:
             await self._respond(send, 502, {"error": "payment provider unavailable"})
             return
-        except Exception:  # noqa: BLE001 - Never expose repository or provider internals.
+        except Exception:  # noqa: BLE001
+            # Never expose repository or provider internals.
             await self._respond(send, 500, {"error": "internal payment error"})
             return
         await self._respond(
