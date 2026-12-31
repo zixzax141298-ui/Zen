@@ -44,6 +44,25 @@ class PaymentIntent:
     amount: Decimal
     currency: str = _CURRENCY
 
+    def __post_init__(self) -> None:
+        if type(self.order_id) is not str or not _ORDER_ID_PATTERN.fullmatch(
+            self.order_id
+        ):
+            raise ValueError("payment intent order_id is invalid")
+        if type(self.tenant_id) is not str or not re.fullmatch(
+            r"[a-z0-9][a-z0-9-]{0,62}", self.tenant_id
+        ):
+            raise ValueError("payment intent tenant_id is invalid")
+        if (
+            type(self.amount) is not Decimal
+            or not self.amount.is_finite()
+            or self.amount <= 0
+            or self.amount != self.amount.to_integral_value()
+        ):
+            raise ValueError("payment intent amount must be a positive whole IDR value")
+        if self.currency != _CURRENCY:
+            raise ValueError("payment intent currency must be IDR")
+
 
 @dataclass(frozen=True, slots=True)
 class PaymentCheckout:
@@ -59,6 +78,7 @@ class VerifiedPayment:
     amount: Decimal
     currency: str
     transaction_status: str
+    fraud_status: str | None = None
 
 
 class PaymentIntentRepository(Protocol):
@@ -217,6 +237,7 @@ class MidtransSnapProvider:
             amount=amount,
             currency=_CURRENCY,
             transaction_status=str(transaction_status),
+            fraud_status=fraud_status if type(fraud_status) is str else None,
         )
 
     def _request(
@@ -289,15 +310,24 @@ class PaymentOrchestrator:
         self._ledger = ledger
 
     def process_webhook(self, payload: dict[str, object]) -> object:
+        if type(payload) is not dict:
+            raise PaymentVerificationError("Midtrans webhook payload is invalid")
         if not self._provider.verify_webhook_signature(payload):
             raise PaymentVerificationError("Midtrans webhook signature is invalid")
         order_id = payload.get("order_id")
         if type(order_id) is not str:
             raise PaymentVerificationError("Midtrans order ID is missing")
         intent = self._intents.get_by_order_id(order_id)
+        if not isinstance(intent, PaymentIntent):
+            raise PaymentVerificationError("Trusted payment intent is invalid")
         verified = self._provider.fetch_verified_payment(order_id)
+        successful = verified.transaction_status == "settlement" or (
+            verified.transaction_status == "capture"
+            and verified.fraud_status == "accept"
+        )
         if (
-            verified.order_id != intent.order_id
+            not successful
+            or verified.order_id != intent.order_id
             or verified.amount != intent.amount
             or verified.currency != intent.currency
             or intent.currency != _CURRENCY
