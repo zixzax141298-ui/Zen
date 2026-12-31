@@ -101,6 +101,10 @@ class PaymentIntentRepository(Protocol):
         """Return the server-created intent, never data supplied by a webhook."""
         ...
 
+    def list_pending(self, *, limit: int = 100) -> tuple[PaymentIntent, ...]:
+        """Return a bounded, deterministic batch of pending trusted intents."""
+        ...
+
     def get_checkout(self, order_id: str) -> PaymentCheckout | None:
         """Return the persisted Snap session, if one has already been created."""
         ...
@@ -407,18 +411,16 @@ class PaymentOrchestrator:
                 release_claim(intent.order_id, claim_token)
             raise
 
-    def process_webhook(self, payload: dict[str, object]) -> object:
-        if type(payload) is not dict:
-            raise PaymentVerificationError("Midtrans webhook payload is invalid")
-        if not self._provider.verify_webhook_signature(payload):
-            raise PaymentVerificationError("Midtrans webhook signature is invalid")
-        order_id = payload.get("order_id")
-        if type(order_id) is not str:
-            raise PaymentVerificationError("Midtrans order ID is missing")
+    def process_verified_order(self, order_id: str) -> object:
+        """Fetch canonical provider state and idempotently credit one trusted order."""
+        if type(order_id) is not str or not _ORDER_ID_PATTERN.fullmatch(order_id):
+            raise PaymentVerificationError("Midtrans order ID is invalid")
         intent = self._intents.get_by_order_id(order_id)
         if not isinstance(intent, PaymentIntent):
             raise PaymentVerificationError("Trusted payment intent is invalid")
         verified = self._provider.fetch_verified_payment(order_id)
+        if not isinstance(verified, VerifiedPayment):
+            raise PaymentVerificationError("Canonical provider payment is invalid")
         successful = verified.transaction_status == "settlement" or (
             verified.transaction_status == "capture"
             and verified.fraud_status == "accept"
@@ -426,6 +428,11 @@ class PaymentOrchestrator:
         if (
             not successful
             or verified.order_id != intent.order_id
+            or type(verified.transaction_id) is not str
+            or not verified.transaction_id
+            or len(verified.transaction_id) > 128
+            or type(verified.amount) is not Decimal
+            or not verified.amount.is_finite()
             or verified.amount != intent.amount
             or verified.currency != intent.currency
             or intent.currency != _CURRENCY
@@ -440,7 +447,44 @@ class PaymentOrchestrator:
         )
         mark_paid = getattr(self._intents, "mark_paid", None)
         if callable(mark_paid):
-            # This is a separate commit from the billing ledger. If it fails,
-            # a retry posts the same idempotent ledger credit and retries state.
+            # SQLite ledger and intent repositories commit separately. Stable
+            # ledger idempotency makes a retry safe until PostgreSQL UoW exists.
             mark_paid(verified.order_id, verified.transaction_id)
         return result
+
+    def process_webhook(self, payload: dict[str, object]) -> object:
+        if type(payload) is not dict:
+            raise PaymentVerificationError("Midtrans webhook payload is invalid")
+        if not self._provider.verify_webhook_signature(payload):
+            raise PaymentVerificationError("Midtrans webhook signature is invalid")
+        order_id = payload.get("order_id")
+        if type(order_id) is not str:
+            raise PaymentVerificationError("Midtrans order ID is missing")
+        return self.process_verified_order(order_id)
+
+    def reconcile_pending(self, *, limit: int = 100) -> tuple[tuple[str, str], ...]:
+        """Reconcile a bounded batch; isolate failures per order."""
+        if type(limit) is not int or not 1 <= limit <= 1_000:
+            raise ValueError("limit must be an integer from 1 to 1000")
+        list_pending = getattr(self._intents, "list_pending", None)
+        if not callable(list_pending):
+            raise PaymentError("payment intent repository does not support reconciliation")
+        pending = list_pending(limit=limit)
+        if type(pending) not in (tuple, list) or len(pending) > limit:
+            raise PaymentError("payment intent repository returned an invalid batch")
+        outcomes: list[tuple[str, str]] = []
+        for intent in pending:
+            if not isinstance(intent, PaymentIntent):
+                raise PaymentError("payment intent repository returned an invalid intent")
+            try:
+                self.process_verified_order(intent.order_id)
+            except PaymentNotSettledError:
+                status = "not_settled"
+            except PaymentVerificationError:
+                status = "rejected"
+            except Exception:
+                status = "retry"
+            else:
+                status = "credited"
+            outcomes.append((intent.order_id, status))
+        return tuple(outcomes)
