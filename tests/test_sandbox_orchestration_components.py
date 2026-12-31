@@ -158,7 +158,6 @@ def test_delegated_cgroup_parent_requires_all_controllers(tmp_path):
         manager.prepare_parent()
 
 
-
 def test_delegated_cgroup_termination_requires_populated_zero(tmp_path):
     from zen.sandbox.delegated_cgroup_manager import DelegatedCgroup
 
@@ -197,7 +196,6 @@ def test_recovery_from_created_record_is_fail_closed(tmp_path):
     assert result.stop_verified is False
 
 
-
 def test_execution_engine_rejects_script_outside_workspace_mount(tmp_path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -214,11 +212,11 @@ def test_execution_engine_rejects_script_outside_workspace_mount(tmp_path):
         engine.execute("/usr/bin/zen", "/etc/passwd", cwd=workspace)
 
 
-
 def test_runtime_manager_rejects_invalid_sandbox_identifier():
     manager = RuntimeManager()
     with pytest.raises(ValueError, match="invalid sandbox id"):
         manager.create("../escape")
+
 
 def test_recovery_manager_rejects_symlinked_record(tmp_path):
     state_root = tmp_path / "state"
