@@ -4,9 +4,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from decimal import Decimal
 import multiprocessing
 import stat
-
 import pytest
-
 from zen_platform.billing import (
     BillingConflict,
     EntryKind,
@@ -78,26 +76,35 @@ def test_credit_reservation_settlement_survive_reopen_and_replay(tmp_path):
     )
 
     reopened = SQLitePrepaidBillingLedger(path, clock=Clock())
-    assert reopened.credit(
-        "tenant-a",
-        Decimal("10"),
-        currency="USD",
-        idempotency_key="payment-1",
-        payment_reference="provider-payment-1",
-    ) == original_credit
-    assert reopened.reserve(
-        "tenant-a",
-        "exec-1",
-        Decimal("6"),
-        currency="USD",
-        idempotency_key="reserve-1",
-    ).status is ReservationStatus.SETTLED
-    assert reopened.settle(
-        "tenant-a",
-        reservation.reservation_id,
-        Decimal("2.5"),
-        usage_event_id="usage-1",
-    ) == settled
+    assert (
+        reopened.credit(
+            "tenant-a",
+            Decimal("10"),
+            currency="USD",
+            idempotency_key="payment-1",
+            payment_reference="provider-payment-1",
+        )
+        == original_credit
+    )
+    assert (
+        reopened.reserve(
+            "tenant-a",
+            "exec-1",
+            Decimal("6"),
+            currency="USD",
+            idempotency_key="reserve-1",
+        ).status
+        is ReservationStatus.SETTLED
+    )
+    assert (
+        reopened.settle(
+            "tenant-a",
+            reservation.reservation_id,
+            Decimal("2.5"),
+            usage_event_id="usage-1",
+        )
+        == settled
+    )
     snapshot = reopened.snapshot("tenant-a")
     assert snapshot.credited_total == Decimal("10.00000000")
     assert snapshot.charged_total == Decimal("2.50000000")
@@ -116,13 +123,16 @@ def test_payment_reference_is_unique_after_restart(tmp_path):
     ledger = make_ledger(path)
     first = credit(ledger)
     reopened = SQLitePrepaidBillingLedger(path)
-    assert reopened.credit(
-        "tenant-a",
-        Decimal("10"),
-        currency="USD",
-        idempotency_key="new-provider-event",
-        payment_reference="provider-payment-1",
-    ) == first
+    assert (
+        reopened.credit(
+            "tenant-a",
+            Decimal("10"),
+            currency="USD",
+            idempotency_key="new-provider-event",
+            payment_reference="provider-payment-1",
+        )
+        == first
+    )
     with pytest.raises(BillingConflict):
         reopened.credit(
             "tenant-a",
@@ -154,9 +164,10 @@ def test_release_is_durable_and_idempotent_after_restart(tmp_path):
     )
     assert replay == first
     assert reopened.snapshot("tenant-a").available_balance == Decimal("10.00000000")
-    assert reopened.reservation(
-        "tenant-a", reservation.reservation_id
-    ).status is ReservationStatus.RELEASED
+    assert (
+        reopened.reservation("tenant-a", reservation.reservation_id).status
+        is ReservationStatus.RELEASED
+    )
 
 
 def test_independent_instances_do_not_overdraw_balance(tmp_path):
@@ -375,8 +386,11 @@ def test_idempotency_result_corruption_fails_closed(tmp_path):
     connection.close()
     with pytest.raises(BillingConflict, match="invalid shape"):
         ledger.credit(
-            "tenant-a", Decimal("10"), currency="USD",
-            idempotency_key="payment-1", payment_reference="provider-payment-1",
+            "tenant-a",
+            Decimal("10"),
+            currency="USD",
+            idempotency_key="payment-1",
+            payment_reference="provider-payment-1",
         )
 
 
@@ -615,7 +629,11 @@ def test_schema_v1_migrates_payment_reference_fk_without_data_loss(tmp_path):
     check = sqlite3.connect(path)
     try:
         assert check.execute("PRAGMA user_version").fetchone()[0] == 2
-        fk_rows = check.execute("PRAGMA foreign_key_list(payment_references)").fetchall()
-        assert any(row[2] == "ledger_entries" and row[3] == "tenant_id" for row in fk_rows)
+        fk_rows = check.execute(
+            "PRAGMA foreign_key_list(payment_references)"
+        ).fetchall()
+        assert any(
+            row[2] == "ledger_entries" and row[3] == "tenant_id" for row in fk_rows
+        )
     finally:
         check.close()
