@@ -15,7 +15,9 @@ from zen_platform.billing_sqlite import SQLitePrepaidBillingLedger
 
 @pytest.fixture(params=["memory", "sqlite"])
 def ledger_repository(request, tmp_path):
-    clock = lambda: 1_800_000_000.0
+    def clock():
+        return 1_800_000_000.0
+
     if request.param == "memory":
         return PrepaidBillingLedger(clock=clock)
     return SQLitePrepaidBillingLedger(
