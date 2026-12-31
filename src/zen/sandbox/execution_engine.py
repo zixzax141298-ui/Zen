@@ -46,6 +46,7 @@ class ExecutionEngine:
                 "interpreter is missing or escapes rootfs"
             ) from exc
         import stat
+
         if not stat.S_ISREG(mode) or not (mode & 0o111):
             raise ExecutionEngineError("interpreter is not an executable regular file")
         if candidate.is_symlink():
