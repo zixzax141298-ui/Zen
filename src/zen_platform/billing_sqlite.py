@@ -165,6 +165,46 @@ class SQLitePrepaidBillingLedger:
         finally:
             connection.close()
 
+    @staticmethod
+    def _normalize_trigger_sql(sql: str | None) -> str:
+        """Normalize stored SQLite trigger SQL for exact contract comparison."""
+        if not isinstance(sql, str):
+            return ""
+        return " ".join(sql.upper().split()).rstrip(";")
+
+    @classmethod
+    def _validate_append_only_triggers(
+        cls, connection: sqlite3.Connection
+    ) -> None:
+        """Require exact full-table UPDATE and DELETE guards on ledger_entries."""
+        expected = {
+            "ledger_entries_no_update": (
+                "CREATE TRIGGER LEDGER_ENTRIES_NO_UPDATE "
+                "BEFORE UPDATE ON LEDGER_ENTRIES BEGIN "
+                "SELECT RAISE(ABORT, 'LEDGER ENTRIES ARE APPEND-ONLY'); END"
+            ),
+            "ledger_entries_no_delete": (
+                "CREATE TRIGGER LEDGER_ENTRIES_NO_DELETE "
+                "BEFORE DELETE ON LEDGER_ENTRIES BEGIN "
+                "SELECT RAISE(ABORT, 'LEDGER ENTRIES ARE APPEND-ONLY'); END"
+            ),
+        }
+        rows = connection.execute(
+            "SELECT name, sql FROM sqlite_master "
+            "WHERE type = 'trigger' AND tbl_name = 'ledger_entries'"
+        ).fetchall()
+        actual = {
+            row["name"]: cls._normalize_trigger_sql(row["sql"])
+            for row in rows
+        }
+        if set(actual) != set(expected) or any(
+            actual[name] != definition
+            for name, definition in expected.items()
+        ):
+            raise RuntimeError(
+                "billing database append-only trigger definition is invalid"
+            )
+
     def _initialize_schema(self) -> None:
         connection = self._connect()
         try:
@@ -277,23 +317,7 @@ class SQLitePrepaidBillingLedger:
                     if not expected.issubset(actual):
                         raise RuntimeError(f"billing database foreign keys are invalid: {table}")
                 if version == _SCHEMA_VERSION:
-                    trigger_names = {
-                        row["name"] for row in connection.execute(
-                            "SELECT name FROM sqlite_master WHERE type='trigger'"
-                        ).fetchall()
-                    }
-                    if not {"ledger_entries_no_update", "ledger_entries_no_delete"}.issubset(trigger_names):
-                        raise RuntimeError("billing database append-only guards are missing")
-                    trigger_sql = {
-                        row["name"]: (row["sql"] or "").upper()
-                        for row in connection.execute(
-                            "SELECT name, sql FROM sqlite_master WHERE type='trigger'"
-                        ).fetchall()
-                    }
-                    for name, action in (("ledger_entries_no_update", "BEFORE UPDATE"), ("ledger_entries_no_delete", "BEFORE DELETE")):
-                        sql = trigger_sql[name]
-                        if action not in sql or "LEDGER_ENTRIES" not in sql or "RAISE(ABORT" not in sql:
-                            raise RuntimeError("billing database append-only guard definition is invalid")
+                    self._validate_append_only_triggers(connection)
                     index_rows = connection.execute(
                         'PRAGMA index_list("ledger_entries")'
                     ).fetchall()
@@ -325,6 +349,16 @@ class SQLitePrepaidBillingLedger:
                         for pairs in composite_groups.values()
                     ):
                         raise RuntimeError("billing database composite tenant-entry foreign key is missing")
+
+            if version != _SCHEMA_VERSION:
+                legacy_triggers = connection.execute(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE type = 'trigger' AND tbl_name = 'ledger_entries'"
+                ).fetchall()
+                if legacy_triggers:
+                    raise RuntimeError(
+                        "legacy billing database contains unexpected ledger triggers"
+                    )
 
             statements = (
                 """
@@ -434,16 +468,17 @@ class SQLitePrepaidBillingLedger:
                     FROM payment_references_v1
                 """)
                 connection.execute("DROP TABLE payment_references_v1")
-            connection.execute("""
-                CREATE TRIGGER IF NOT EXISTS ledger_entries_no_update
-                BEFORE UPDATE ON ledger_entries
-                BEGIN SELECT RAISE(ABORT, 'ledger entries are append-only'); END
-            """)
-            connection.execute("""
-                CREATE TRIGGER IF NOT EXISTS ledger_entries_no_delete
-                BEFORE DELETE ON ledger_entries
-                BEGIN SELECT RAISE(ABORT, 'ledger entries are append-only'); END
-            """)
+            if version != _SCHEMA_VERSION:
+                connection.execute("""
+                    CREATE TRIGGER ledger_entries_no_update
+                    BEFORE UPDATE ON ledger_entries
+                    BEGIN SELECT RAISE(ABORT, 'ledger entries are append-only'); END
+                """)
+                connection.execute("""
+                    CREATE TRIGGER ledger_entries_no_delete
+                    BEFORE DELETE ON ledger_entries
+                    BEGIN SELECT RAISE(ABORT, 'ledger entries are append-only'); END
+                """)
             connection.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
             connection.commit()
         except Exception:
