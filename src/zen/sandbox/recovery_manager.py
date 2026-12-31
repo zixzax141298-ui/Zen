@@ -171,7 +171,9 @@ class RecoveryManager:
                 )
             if current.state == "FAILED":
                 current = self.runtime_manager.transition(
-                    sandbox_id, "RECOVERING", expected_revision=current.revision,
+                    sandbox_id,
+                    "RECOVERING",
+                    expected_revision=current.revision,
                 )
             if current.state in {"STARTING", "RUNNING", "STOPPING"}:
                 current = self.runtime_manager.transition(
@@ -189,7 +191,9 @@ class RecoveryManager:
                 )
             elif current.state == "UNKNOWN" and target_state == "STOPPED":
                 current = self.runtime_manager.transition(
-                    sandbox_id, "RECOVERING", expected_revision=current.revision,
+                    sandbox_id,
+                    "RECOVERING",
+                    expected_revision=current.revision,
                 )
                 current = self.runtime_manager.transition(
                     sandbox_id,
@@ -204,10 +208,14 @@ class RecoveryManager:
                 )
             elif current.state == "UNKNOWN" and target_state == "UNKNOWN":
                 current = self.runtime_manager.transition(
-                    sandbox_id, "RECOVERING", expected_revision=current.revision,
+                    sandbox_id,
+                    "RECOVERING",
+                    expected_revision=current.revision,
                 )
                 current = self.runtime_manager.transition(
-                    sandbox_id, "UNKNOWN", expected_revision=current.revision,
+                    sandbox_id,
+                    "UNKNOWN",
+                    expected_revision=current.revision,
                     detail=detail,
                 )
         self.persist(current)
