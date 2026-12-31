@@ -114,7 +114,16 @@ def main() -> int:
             return 1
 
         order_id = checkout["order_id"]
-        print(f"PASS: checkout created for order {order_id}")
+        retry_status, retry_checkout = _request(
+            app,
+            "/v1/payments/checkout",
+            {"plan_id": "sandbox-e2e"},
+            headers,
+        )
+        if retry_status != 201 or retry_checkout != checkout:
+            print("FAIL: checkout retry did not reuse the persisted Snap session", file=sys.stderr)
+            return 1
+        print(f"PASS: checkout created and retry reused the same Snap session for {order_id}")
         print("Open this Midtrans Sandbox checkout URL and complete the test payment:")
         print(checkout["checkout_url"])
         print(f"Waiting up to {wait_seconds} seconds for canonical settlement...")
