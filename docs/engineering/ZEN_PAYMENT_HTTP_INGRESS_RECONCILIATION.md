@@ -1,8 +1,8 @@
 # ZEN Payment HTTP Ingress and Midtrans Sandbox E2E
 
-**Status:** ASGI ingress and sandbox E2E harness; not production activation  
-**Depends on:** PR #131 Midtrans provider and durable payment-intent foundation  
-**Storage:** SQLite payment intents and prepaid ledger for single-host sandbox testing  
+**Status:** ASGI ingress and sandbox E2E harness; not production activation
+**Depends on:** PR #131 Midtrans provider and durable payment-intent foundation
+**Storage:** SQLite payment intents and prepaid ledger for single-host sandbox testing
 **Live payment activation:** not included
 
 ## 1. HTTP scope
