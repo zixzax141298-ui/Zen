@@ -151,12 +151,15 @@ pub fn build_template(
     let manifest_bytes = serde_json::to_vec(&manifest)
         .map_err(|e| RuntimeImageError::Invalid(format!("manifest serialization failed: {e}")))?;
     let manifest_file = fs::create_file_at(trust.as_raw_fd(), &manifest_name, 0o600)?;
-    fs::write_all_fd(manifest_file.as_raw_fd(), &manifest_bytes)?;
-    fs::fsync_fd(manifest_file.as_raw_fd())?;
-    fs::fsync_fd(trust.as_raw_fd())?;
-    drop(manifest_file);
+    let publish_result = (|| -> Result<PublishReport> {
+        fs::write_all_fd(manifest_file.as_raw_fd(), &manifest_bytes)?;
+        fs::fsync_fd(manifest_file.as_raw_fd())?;
+        fs::fsync_fd(trust.as_raw_fd())?;
+        drop(manifest_file);
+        publish(source_rootfs, trust_dir, &manifest_name, store_dir)
+    })();
 
-    let report: PublishReport = match publish(source_rootfs, trust_dir, &manifest_name, store_dir) {
+    let report: PublishReport = match publish_result {
         Ok(report) => report,
         Err(operation_error) => {
             if let Err(cleanup_error) = fs::remove_tree_at(trust.as_raw_fd(), &manifest_name) {
