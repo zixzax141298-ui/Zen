@@ -27,12 +27,13 @@ class ResourceLimits:
             "cpu_quota_microseconds",
             "cpu_period_microseconds",
             "memory_bytes",
-            "swap_bytes",
             "pids",
         ):
             value = getattr(self, name)
             if type(value) is not int or value <= 0:
                 raise ValueError(f"{name} must be a positive integer")
+        if type(self.swap_bytes) is not int or self.swap_bytes < 0:
+            raise ValueError("swap_bytes must be a non-negative integer")
         if self.swap_bytes > self.memory_bytes:
             raise ValueError("swap_bytes cannot exceed memory_bytes")
 
