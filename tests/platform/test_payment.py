@@ -281,3 +281,43 @@ def test_orchestrator_rejects_amount_mismatch_without_crediting():
     with pytest.raises(PaymentVerificationError):
         orchestrator.process_webhook({"order_id": "zen-order-1"})
     assert ledger.calls == []
+
+
+
+def test_orchestrator_rejects_capture_without_accepted_fraud_status():
+    from zen_platform.payment import PaymentIntent
+
+    intent = PaymentIntent(
+        order_id="zen-order-1",
+        tenant_id="tenant-a",
+        amount=Decimal("25000"),
+    )
+    verified = VerifiedPayment(
+        "zen-order-1",
+        "txn-1",
+        Decimal("25000"),
+        "IDR",
+        "capture",
+        "deny",
+    )
+    ledger = FakeLedger()
+    orchestrator = PaymentOrchestrator(
+        FakeProvider(verified=verified),
+        FakeIntentRepository(intent),
+        ledger,
+    )
+
+    with pytest.raises(PaymentVerificationError):
+        orchestrator.process_webhook({"order_id": "zen-order-1"})
+    assert ledger.calls == []
+
+
+def test_payment_intent_rejects_fractional_idr_amount():
+    from zen_platform.payment import PaymentIntent
+
+    with pytest.raises(ValueError):
+        PaymentIntent(
+            order_id="zen-order-1",
+            tenant_id="tenant-a",
+            amount=Decimal("25000.50"),
+        )
