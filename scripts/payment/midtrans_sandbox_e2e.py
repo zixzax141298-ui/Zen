@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -71,10 +72,8 @@ def main() -> int:
         not amount.is_finite()
         or amount <= 0
         or amount != amount.to_integral_value()
-        or not tenant_id
-        or len(tenant_id) > 63
-        or not tenant_id[0].islower()
-        or any(not (char.islower() or char.isdigit() or char == "-") for char in tenant_id)
+        or amount > Decimal("999999999999")
+        or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", tenant_id)
         or wait_seconds < 1
     ):
         print("FAIL: invalid amount or wait limit", file=sys.stderr)
