@@ -17,14 +17,14 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Callable
 
-from zen_platform.payment import PaymentIntent, PaymentVerificationError
+from zen_platform.payment import (
+    PaymentIntent,
+    PaymentIntentConflict,
+    PaymentVerificationError,
+)
 
 _ORDER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,49}")
 _TENANT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
-
-
-class PaymentIntentConflict(Exception):
-    """An order or provider transaction conflicts with persisted payment data."""
 
 
 class SQLitePaymentIntentRepository:
