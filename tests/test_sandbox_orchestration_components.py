@@ -145,3 +145,39 @@ def test_delegated_cgroup_parent_requires_all_controllers(tmp_path):
     manager = DelegatedCgroupManager(root)
     with pytest.raises(DelegatedCgroupError, match="controllers are unavailable"):
         manager.prepare_parent()
+
+def test_delegated_cgroup_termination_requires_populated_zero(tmp_path):
+    from zen.sandbox.delegated_cgroup_manager import DelegatedCgroup
+
+    mount_root = tmp_path / "cgroup"
+    parent = mount_root / "service"
+    child = parent / "zen-kill01"
+    child.mkdir(parents=True)
+    (child / "cgroup.kill").write_text("", encoding="ascii")
+    (child / "cgroup.events").write_text(
+        "populated 0\nfrozen 0\n", encoding="ascii"
+    )
+    (child / "cgroup.procs").write_text("", encoding="ascii")
+    manager = DelegatedCgroupManager(parent, mount_root)
+    cgroup = DelegatedCgroup(
+        "zen-kill01", parent, child, "service/zen-kill01",
+        ("cpu.max", "memory.max", "memory.swap.max", "pids.max"),
+    )
+
+    assert manager.terminate_all(cgroup) is True
+    assert (child / "cgroup.kill").read_text(encoding="ascii") == "1"
+
+
+def test_recovery_from_created_record_is_fail_closed(tmp_path):
+    state_root = tmp_path / "state"
+    state_root.mkdir()
+    manager = RuntimeManager()
+    item = manager.create("zen-recover03")
+    recovery = RecoveryManager(
+        state_root, manager, lambda _id: "unknown", lambda _id: False
+    )
+    recovery.persist(item)
+
+    result = recovery.recover(item.sandbox_id)
+    assert result.lifecycle_state == "UNKNOWN"
+    assert result.stop_verified is False
