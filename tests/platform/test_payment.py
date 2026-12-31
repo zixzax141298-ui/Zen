@@ -10,6 +10,7 @@ import pytest
 from zen_platform.payment import (
     MidtransSnapProvider,
     PaymentCheckout,
+    PaymentNotSettledError,
     PaymentOrchestrator,
     PaymentVerificationError,
     VerifiedPayment,
@@ -129,6 +130,56 @@ def test_midtrans_snap_checkout_uses_basic_auth_and_integer_idr():
 
 
 @pytest.mark.parametrize(
+    ("base_url", "status_base_url"),
+    [
+        ("https://app.midtrans.com", "https://api.midtrans.com"),
+        (
+            "https://app.sandbox.midtrans.com/",
+            "https://api.sandbox.midtrans.com/",
+        ),
+    ],
+)
+def test_midtrans_accepts_only_official_matching_environment_origins(
+    base_url, status_base_url
+):
+    provider = MidtransSnapProvider(
+        "sandbox-secret",
+        base_url=base_url,
+        status_base_url=status_base_url,
+    )
+
+    assert provider._base_url == base_url.rstrip("/")
+    assert provider._status_base_url == status_base_url.rstrip("/")
+
+
+@pytest.mark.parametrize(
+    ("base_url", "status_base_url"),
+    [
+        ("https://attacker.example", "https://api.sandbox.midtrans.com"),
+        (
+            "https://app.sandbox.midtrans.com.attacker.example",
+            "https://api.sandbox.midtrans.com",
+        ),
+        ("https://app.sandbox.midtrans.com.evil", "https://api.sandbox.midtrans.com"),
+        ("https://user@app.sandbox.midtrans.com", "https://api.sandbox.midtrans.com"),
+        ("https://app.sandbox.midtrans.com:8443", "https://api.sandbox.midtrans.com"),
+        ("http://app.sandbox.midtrans.com", "https://api.sandbox.midtrans.com"),
+        ("https://app.sandbox.midtrans.com", "https://api.attacker.example"),
+        ("https://app.midtrans.com", "https://api.sandbox.midtrans.com"),
+    ],
+)
+def test_midtrans_rejects_unapproved_or_mixed_environment_origins(
+    base_url, status_base_url
+):
+    with pytest.raises(ValueError):
+        MidtransSnapProvider(
+            "sandbox-secret",
+            base_url=base_url,
+            status_base_url=status_base_url,
+        )
+
+
+@pytest.mark.parametrize(
     ("amount", "currency"),
     [
         (Decimal("0"), "IDR"),
@@ -168,6 +219,7 @@ def test_midtrans_status_is_fetched_server_to_server_and_validated():
             {
                 "order_id": "zen-order-1",
                 "transaction_id": "txn-1",
+                "status_code": "200",
                 "transaction_status": "settlement",
                 "gross_amount": "25000.00",
                 "currency": "IDR",
@@ -188,6 +240,25 @@ def test_midtrans_status_is_fetched_server_to_server_and_validated():
     assert captured["request"].get_method() == "GET"
 
 
+def test_midtrans_rejects_settlement_with_unsuccessful_status_code():
+    provider = MidtransSnapProvider(
+        "sandbox-secret",
+        opener=lambda request, timeout: FakeResponse(
+            {
+                "order_id": "zen-order-1",
+                "transaction_id": "txn-1",
+                "status_code": "201",
+                "transaction_status": "settlement",
+                "gross_amount": "25000.00",
+                "currency": "IDR",
+            }
+        ),
+    )
+
+    with pytest.raises(PaymentVerificationError):
+        provider.fetch_verified_payment("zen-order-1")
+
+
 def test_midtrans_rejects_pending_or_denied_provider_status():
     provider = MidtransSnapProvider(
         "sandbox-secret",
@@ -201,7 +272,7 @@ def test_midtrans_rejects_pending_or_denied_provider_status():
             }
         ),
     )
-    with pytest.raises(PaymentVerificationError):
+    with pytest.raises(PaymentNotSettledError):
         provider.fetch_verified_payment("zen-order-1")
 
 

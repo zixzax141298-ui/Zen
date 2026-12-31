@@ -22,6 +22,8 @@ from typing import Callable, Protocol
 
 _ORDER_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,49}")
 _CURRENCY = "IDR"
+_MIDTRANS_SNAP_HOSTS = frozenset({"app.sandbox.midtrans.com", "app.midtrans.com"})
+_MIDTRANS_API_HOSTS = frozenset({"api.sandbox.midtrans.com", "api.midtrans.com"})
 
 
 class PaymentError(Exception):
@@ -32,8 +34,20 @@ class PaymentProviderError(PaymentError):
     """The provider request failed or returned an invalid response."""
 
 
+class PaymentIntentConflict(PaymentError):
+    """A durable payment intent conflicts with an existing order."""
+
+
+class PaymentCheckoutInProgress(PaymentError):
+    """Another request currently owns checkout creation for this order."""
+
+
 class PaymentVerificationError(PaymentError):
     """A provider notification or status could not be verified."""
+
+
+class PaymentNotSettledError(PaymentVerificationError):
+    """The provider confirms that the transaction has not settled yet."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +103,28 @@ class PaymentIntentRepository(Protocol):
         """Return the server-created intent, never data supplied by a webhook."""
         ...
 
+    def list_pending(self, *, limit: int = 100) -> tuple[PaymentIntent, ...]:
+        """Return a bounded, deterministic batch of pending trusted intents."""
+        ...
+
+    def get_checkout(self, order_id: str) -> PaymentCheckout | None:
+        """Return the persisted Snap session, if one has already been created."""
+        ...
+
+    def claim_checkout(self, order_id: str) -> str | None:
+        """Acquire a bounded lease for creating the Snap session."""
+        ...
+
+    def save_checkout(
+        self, checkout: PaymentCheckout, *, claim_token: str
+    ) -> PaymentCheckout:
+        """Persist one Snap session under its active claim."""
+        ...
+
+    def release_checkout_claim(self, order_id: str, claim_token: str) -> None:
+        """Release a checkout claim after a provider failure."""
+        ...
+
 
 class BillingCreditRepository(Protocol):
     def credit(
@@ -138,21 +174,48 @@ class MidtransSnapProvider:
         if type(timeout) not in (int, float) or timeout <= 0 or timeout > 60:
             raise ValueError("timeout must be greater than 0 and at most 60 seconds")
         self._server_key = server_key
-        self._base_url = self._validate_base_url(base_url)
-        self._status_base_url = self._validate_base_url(status_base_url)
+        self._base_url = self._validate_base_url(
+            base_url, allowed_hosts=_MIDTRANS_SNAP_HOSTS
+        )
+        self._status_base_url = self._validate_base_url(
+            status_base_url, allowed_hosts=_MIDTRANS_API_HOSTS
+        )
+        snap_is_sandbox = urllib.parse.urlsplit(self._base_url).hostname.startswith(
+            "app.sandbox."
+        )
+        api_is_sandbox = urllib.parse.urlsplit(
+            self._status_base_url
+        ).hostname.startswith("api.sandbox.")
+        if snap_is_sandbox != api_is_sandbox:
+            raise ValueError(
+                "Midtrans Snap and API origins must use the same environment"
+            )
         self._timeout = float(timeout)
         self._opener = opener or urllib.request.urlopen
 
     @staticmethod
-    def _validate_base_url(value: str) -> str:
+    def _validate_base_url(value: str, *, allowed_hosts: frozenset[str]) -> str:
         if type(value) is not str:
             raise ValueError("provider base URL must be a string")
-        parsed = urllib.parse.urlsplit(value)
-        if parsed.scheme != "https" or not parsed.netloc or parsed.username:
-            raise ValueError("provider base URL must be an HTTPS origin")
+        try:
+            parsed = urllib.parse.urlsplit(value)
+            hostname = parsed.hostname
+            port = parsed.port
+        except ValueError:
+            raise ValueError("provider base URL is invalid") from None
+        if (
+            parsed.scheme != "https"
+            or not hostname
+            or hostname not in allowed_hosts
+            or parsed.netloc != hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or port is not None
+        ):
+            raise ValueError("provider base URL is not an approved Midtrans origin")
         if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
             raise ValueError("provider base URL must not contain a path or query")
-        return value.rstrip("/")
+        return f"https://{hostname}"
 
     def create_checkout(
         self, order_id: str, amount: Decimal, currency: str
@@ -221,12 +284,18 @@ class MidtransSnapProvider:
             raise PaymentVerificationError("Midtrans order ID does not match")
         if type(transaction_id) is not str or not transaction_id:
             raise PaymentVerificationError("Midtrans transaction ID is missing")
-        if transaction_status == "settlement":
-            pass
-        elif transaction_status == "capture" and fraud_status == "accept":
-            pass
-        else:
-            raise PaymentVerificationError("Midtrans payment is not settled")
+        if transaction_status == "pending":
+            raise PaymentNotSettledError("Midtrans payment is not settled yet")
+        if response.get("status_code") != "200":
+            raise PaymentVerificationError(
+                "Midtrans transaction status code is not successful"
+            )
+        if transaction_status != "settlement" and not (
+            transaction_status == "capture" and fraud_status == "accept"
+        ):
+            raise PaymentVerificationError(
+                "Midtrans payment state is not eligible for credit"
+            )
         try:
             amount = self._validate_idr_amount(Decimal(str(response["gross_amount"])))
         except (KeyError, InvalidOperation, ValueError):
@@ -317,9 +386,10 @@ class PaymentOrchestrator:
     def create_checkout(self, intent: PaymentIntent) -> PaymentCheckout:
         """Persist a trusted intent before exposing a hosted checkout URL.
 
-        The repository must provide a durable create(intent) operation. A
-        provider failure leaves the intent pending so a caller can retry with
-        the same order ID and identical trusted values.
+        The repository must provide a durable create(intent) operation. When
+        supported, a persisted Snap session is returned on retries so the
+        provider is not asked to replace a token for the same order ID. A
+        provider failure leaves the intent pending for a safe retry.
         """
         if not isinstance(intent, PaymentIntent):
             raise TypeError("intent must be a PaymentIntent")
@@ -327,30 +397,59 @@ class PaymentOrchestrator:
         if not callable(create_intent):
             raise PaymentError("payment intent repository is not writable")
         create_intent(intent)
-        checkout = self._provider.create_checkout(
-            intent.order_id, intent.amount, intent.currency
-        )
-        if (
-            not isinstance(checkout, PaymentCheckout)
-            or checkout.order_id != intent.order_id
-        ):
-            raise PaymentProviderError(
-                "provider checkout does not match the trusted intent"
-            )
-        return checkout
+        get_checkout = getattr(self._intents, "get_checkout", None)
+        if callable(get_checkout):
+            existing_checkout = get_checkout(intent.order_id)
+            if existing_checkout is not None:
+                if not isinstance(existing_checkout, PaymentCheckout):
+                    raise PaymentError("stored checkout session is invalid")
+                return existing_checkout
 
-    def process_webhook(self, payload: dict[str, object]) -> object:
-        if type(payload) is not dict:
-            raise PaymentVerificationError("Midtrans webhook payload is invalid")
-        if not self._provider.verify_webhook_signature(payload):
-            raise PaymentVerificationError("Midtrans webhook signature is invalid")
-        order_id = payload.get("order_id")
-        if type(order_id) is not str:
-            raise PaymentVerificationError("Midtrans order ID is missing")
+        claim_checkout = getattr(self._intents, "claim_checkout", None)
+        claim_token = (
+            claim_checkout(intent.order_id) if callable(claim_checkout) else None
+        )
+        if callable(claim_checkout) and claim_token is None:
+            existing_checkout = get_checkout(intent.order_id)
+            if existing_checkout is not None:
+                return existing_checkout
+            raise PaymentCheckoutInProgress(
+                "checkout creation is already in progress for this order"
+            )
+
+        try:
+            checkout = self._provider.create_checkout(
+                intent.order_id, intent.amount, intent.currency
+            )
+            if (
+                not isinstance(checkout, PaymentCheckout)
+                or checkout.order_id != intent.order_id
+            ):
+                raise PaymentProviderError(
+                    "provider checkout does not match the trusted intent"
+                )
+            save_checkout = getattr(self._intents, "save_checkout", None)
+            if callable(save_checkout):
+                if claim_token is not None:
+                    return save_checkout(checkout, claim_token=claim_token)
+                return save_checkout(checkout)
+            return checkout
+        except Exception:
+            release_claim = getattr(self._intents, "release_checkout_claim", None)
+            if claim_token is not None and callable(release_claim):
+                release_claim(intent.order_id, claim_token)
+            raise
+
+    def process_verified_order(self, order_id: str) -> object:
+        """Fetch canonical provider state and idempotently credit one trusted order."""
+        if type(order_id) is not str or not _ORDER_ID_PATTERN.fullmatch(order_id):
+            raise PaymentVerificationError("Midtrans order ID is invalid")
         intent = self._intents.get_by_order_id(order_id)
         if not isinstance(intent, PaymentIntent):
             raise PaymentVerificationError("Trusted payment intent is invalid")
         verified = self._provider.fetch_verified_payment(order_id)
+        if not isinstance(verified, VerifiedPayment):
+            raise PaymentVerificationError("Canonical provider payment is invalid")
         successful = verified.transaction_status == "settlement" or (
             verified.transaction_status == "capture"
             and verified.fraud_status == "accept"
@@ -358,6 +457,11 @@ class PaymentOrchestrator:
         if (
             not successful
             or verified.order_id != intent.order_id
+            or type(verified.transaction_id) is not str
+            or not verified.transaction_id
+            or len(verified.transaction_id) > 128
+            or type(verified.amount) is not Decimal
+            or not verified.amount.is_finite()
             or verified.amount != intent.amount
             or verified.currency != intent.currency
             or intent.currency != _CURRENCY
@@ -372,7 +476,48 @@ class PaymentOrchestrator:
         )
         mark_paid = getattr(self._intents, "mark_paid", None)
         if callable(mark_paid):
-            # This is a separate commit from the billing ledger. If it fails,
-            # a retry posts the same idempotent ledger credit and retries state.
+            # SQLite ledger and intent repositories commit separately. Stable
+            # ledger idempotency makes a retry safe until PostgreSQL UoW exists.
             mark_paid(verified.order_id, verified.transaction_id)
         return result
+
+    def process_webhook(self, payload: dict[str, object]) -> object:
+        if type(payload) is not dict:
+            raise PaymentVerificationError("Midtrans webhook payload is invalid")
+        if not self._provider.verify_webhook_signature(payload):
+            raise PaymentVerificationError("Midtrans webhook signature is invalid")
+        order_id = payload.get("order_id")
+        if type(order_id) is not str:
+            raise PaymentVerificationError("Midtrans order ID is missing")
+        return self.process_verified_order(order_id)
+
+    def reconcile_pending(self, *, limit: int = 100) -> tuple[tuple[str, str], ...]:
+        """Reconcile a bounded batch; isolate failures per order."""
+        if type(limit) is not int or not 1 <= limit <= 1_000:
+            raise ValueError("limit must be an integer from 1 to 1000")
+        list_pending = getattr(self._intents, "list_pending", None)
+        if not callable(list_pending):
+            raise PaymentError(
+                "payment intent repository does not support reconciliation"
+            )
+        pending = list_pending(limit=limit)
+        if type(pending) not in (tuple, list) or len(pending) > limit:
+            raise PaymentError("payment intent repository returned an invalid batch")
+        outcomes: list[tuple[str, str]] = []
+        for intent in pending:
+            if not isinstance(intent, PaymentIntent):
+                raise PaymentError(
+                    "payment intent repository returned an invalid intent"
+                )
+            try:
+                self.process_verified_order(intent.order_id)
+            except PaymentNotSettledError:
+                status = "not_settled"
+            except PaymentVerificationError:
+                status = "rejected"
+            except Exception:
+                status = "retry"
+            else:
+                status = "credited"
+            outcomes.append((intent.order_id, status))
+        return tuple(outcomes)
