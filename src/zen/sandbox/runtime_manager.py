@@ -12,7 +12,7 @@ _TRANSITIONS = {
     "STARTING": frozenset({"RUNNING", "STOPPING", "FAILED", "UNKNOWN"}),
     "RUNNING": frozenset({"STOPPING", "FAILED", "UNKNOWN"}),
     "STOPPING": frozenset({"STOPPED", "FAILED", "UNKNOWN"}),
-    "STOPPED": frozenset(),
+    "STOPPED": frozenset({"RECOVERING"}),
     "FAILED": frozenset({"RECOVERING"}),
     "UNKNOWN": frozenset({"RECOVERING", "STOPPING"}),
     "RECOVERING": frozenset({"RUNNING", "STOPPING", "STOPPED", "FAILED", "UNKNOWN"}),
