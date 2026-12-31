@@ -304,12 +304,15 @@ mod tests {
         assert!(Path::new(&report.manifest_path).is_file());
 
         // A duplicate immutable version must fail without leaving an orphan manifest.
-        assert!(build_template(
-            source.to_str().unwrap(),
-            trust.to_str().unwrap(),
-            store.to_str().unwrap(),
-            &valid_spec(),
-        ).is_err());
+        assert!(
+            build_template(
+                source.to_str().unwrap(),
+                trust.to_str().unwrap(),
+                store.to_str().unwrap(),
+                &valid_spec(),
+            )
+            .is_err()
+        );
         assert_eq!(host_fs::read_dir(&trust).unwrap().count(), 1);
 
         cleanup(&base);
