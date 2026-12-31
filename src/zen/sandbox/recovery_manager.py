@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -97,18 +98,65 @@ class RecoveryManager:
             raise
         return target
 
-    def recover(self, sandbox_id: str) -> RecoveryResult:
-        path = self._record_path(sandbox_id)
+    @staticmethod
+    def _load_record(path: Path) -> dict:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
         try:
-            raw = path.read_bytes()
+            descriptor = os.open(path, flags)
         except OSError as exc:
             raise RuntimeError("recovery record is unavailable") from exc
+        try:
+            metadata = os.fstat(descriptor)
+            if not stat.S_ISREG(metadata.st_mode):
+                raise RuntimeError("recovery record must be a regular file")
+            if metadata.st_size > _MAX_RECORD_BYTES:
+                raise RuntimeError("recovery record exceeds size limit")
+            with os.fdopen(descriptor, "rb") as stream:
+                descriptor = -1
+                raw = stream.read(_MAX_RECORD_BYTES + 1)
+        finally:
+            if descriptor >= 0:
+                os.close(descriptor)
         if len(raw) > _MAX_RECORD_BYTES:
             raise RuntimeError("recovery record exceeds size limit")
+
+        def reject_duplicate_keys(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("duplicate recovery record key")
+                result[key] = value
+            return result
+
         try:
-            record = json.loads(raw.decode("utf-8"))
+            record = json.loads(
+                raw.decode("utf-8"), object_pairs_hook=reject_duplicate_keys
+            )
         except (UnicodeDecodeError, ValueError) as exc:
             raise RuntimeError("recovery record is invalid") from exc
+        if type(record) is not dict:
+            raise RuntimeError("recovery record must be an object")
+        expected_keys = {
+            "sandbox_id", "state", "revision", "created_at", "updated_at"
+        }
+        if set(record) != expected_keys:
+            raise RuntimeError("recovery record fields are invalid")
+        if (
+            type(record["sandbox_id"]) is not str
+            or type(record["state"]) is not str
+            or type(record["revision"]) is not int
+            or record["revision"] < 0
+            or type(record["created_at"]) is not str
+            or len(record["created_at"]) > 64
+            or type(record["updated_at"]) is not str
+            or len(record["updated_at"]) > 64
+        ):
+            raise RuntimeError("recovery record values are invalid")
+        return record
+
+    def recover(self, sandbox_id: str) -> RecoveryResult:
+        path = self._record_path(sandbox_id)
+        record = self._load_record(path)
         allowed_states = {
             "CREATED",
             "STARTING",
@@ -120,9 +168,8 @@ class RecoveryManager:
             "RECOVERING",
         }
         if (
-            type(record) is not dict
-            or record.get("sandbox_id") != sandbox_id
-            or record.get("state") not in allowed_states
+            record["sandbox_id"] != sandbox_id
+            or record["state"] not in allowed_states
         ):
             raise RuntimeError("recovery record failed validation")
 
@@ -130,7 +177,12 @@ class RecoveryManager:
             observed = self.state_probe(sandbox_id)
         except Exception:
             observed = "unknown"
-        if observed not in {"running", "stopped", "absent", "unknown"}:
+        if type(observed) is not str or observed not in {
+            "running",
+            "stopped",
+            "absent",
+            "unknown",
+        }:
             observed = "unknown"
 
         attempted = False
