@@ -64,10 +64,10 @@ __all__ = [
     "compile_file_to_binary",
     "compile_source",
     "compile_source_to_binary",
-    "find_c_compiler",
-    "run_compiled_binary",
     "execute",
+    "find_c_compiler",
     "interpret",
     "parse",
+    "run_compiled_binary",
     "validate_ast",
 ]

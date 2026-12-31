@@ -1,4 +1,5 @@
 """Semantic analysis tests — OQ-01..OQ-09."""
+
 from __future__ import annotations
 
 from zen.parser import parse
@@ -138,7 +139,9 @@ def test_duplicate_related_span_populated():
     assert dups[0].symbol == "a"
     assert dups[0].severity.value == "error" or dups[0].severity.name == "ERROR"
 
+
 # Declaration-order and recursion contract regression tests.
+
 
 def test_variable_forward_reference_is_rejected():
     assert ZSS_S001_UNDEFINED in codes("""

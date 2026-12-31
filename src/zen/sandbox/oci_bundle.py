@@ -9,10 +9,13 @@ responsibility.
 import json
 import math
 import os
+import re
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from .contracts import SandboxRequest
 from .policy import SandboxPolicy
+from .resource_manager import build_oci_linux_resources, limits_for_policy
 
 
 class OCIBundleError(ValueError):
@@ -20,11 +23,13 @@ class OCIBundleError(ValueError):
 
 
 def _overlaps(left: Path, right: Path) -> bool:
-    return (
-        left == right
-        or left in right.parents
-        or right in left.parents
-    )
+    return left == right or left in right.parents or right in left.parents
+
+
+# Ceiling on host tasks in the sandbox cgroup (Sentry, gofer and their threads).
+# It is not an exact limit on the number of guest processes.
+SANDBOX_HOST_PIDS_LIMIT = 256
+_CGROUPS_PATH_PATTERN = re.compile(r"/zen-[0-9a-f]{1,60}")
 
 
 def build_oci_config(
@@ -33,6 +38,7 @@ def build_oci_config(
     *,
     bundle_dir: Path,
     rootfs_dir: Path,
+    container_id: str | None = None,
     uid: int = 65534,
     gid: int = 65534,
 ) -> dict:
@@ -61,9 +67,7 @@ def build_oci_config(
         or not 1 <= uid <= 0xFFFFFFFF
         or not 1 <= gid <= 0xFFFFFFFF
     ):
-        raise OCIBundleError(
-            "container uid and gid must be positive uint32 integers"
-        )
+        raise OCIBundleError("container uid and gid must be positive uint32 integers")
 
     try:
         argv_items = [argument.encode("utf-8") for argument in request.argv]
@@ -73,10 +77,7 @@ def build_oci_config(
     if len(argv_items) > policy.max_argv_count:
         raise OCIBundleError("argv exceeds the configured argument count limit")
 
-    if any(
-        len(argument) > policy.max_argv_item_bytes
-        for argument in argv_items
-    ):
+    if any(len(argument) > policy.max_argv_item_bytes for argument in argv_items):
         raise OCIBundleError("argv argument exceeds the configured item size limit")
 
     if sum(map(len, argv_items)) > policy.max_argv_total_bytes:
@@ -97,27 +98,19 @@ def build_oci_config(
         raise OCIBundleError("root filesystem directory must already exist")
 
     if rootfs.parent != bundle or rootfs.name != "rootfs":
-        raise OCIBundleError(
-            "root filesystem must be the bundle's direct rootfs child"
-        )
+        raise OCIBundleError("root filesystem must be the bundle's direct rootfs child")
 
     if not workspace.is_dir():
         raise OCIBundleError("workspace root must be an existing directory")
 
     if _overlaps(bundle, workspace):
-        raise OCIBundleError(
-            "bundle directory and workspace must not overlap"
-        )
+        raise OCIBundleError("bundle directory and workspace must not overlap")
 
     if not policy.contains_path(cwd) or not cwd.is_dir():
-        raise OCIBundleError(
-            "working directory must be inside the workspace"
-        )
+        raise OCIBundleError("working directory must be inside the workspace")
 
     relative_cwd = cwd.relative_to(workspace)
-    container_cwd = PurePosixPath("/workspace").joinpath(
-        *relative_cwd.parts
-    )
+    container_cwd = PurePosixPath("/workspace").joinpath(*relative_cwd.parts)
 
     if len(request.environment) > policy.max_environment_count:
         raise OCIBundleError("environment exceeds the configured entry limit")
@@ -125,9 +118,7 @@ def build_oci_config(
     environment_size = 0
     for key, value in request.environment.items():
         if key not in policy.allowed_environment:
-            raise OCIBundleError(
-                f"environment variable is not allowed: {key}"
-            )
+            raise OCIBundleError(f"environment variable is not allowed: {key}")
         if "=" in key:
             raise OCIBundleError("environment variable name contains '='")
         try:
@@ -139,17 +130,14 @@ def build_oci_config(
             ) from None
 
         if len(value_bytes) > policy.max_environment_value_bytes:
-            raise OCIBundleError(
-                f"environment value exceeds its limit: {key}"
-            )
+            raise OCIBundleError(f"environment value exceeds its limit: {key}")
         environment_size += len(key_bytes) + len(value_bytes)
 
     if environment_size > policy.max_environment_total_bytes:
         raise OCIBundleError("environment exceeds the configured byte limit")
 
     process_environment = [
-        f"{key}={value}"
-        for key, value in sorted(request.environment.items())
+        f"{key}={value}" for key, value in sorted(request.environment.items())
     ]
 
     capabilities = {
@@ -221,7 +209,7 @@ def build_oci_config(
         "/proc/sysrq-trigger",
     ]
 
-    return {
+    config: dict[str, Any] = {
         "ociVersion": "1.0.2",
         "process": {
             "terminal": False,
@@ -257,19 +245,17 @@ def build_oci_config(
                 {"type": "mount"},
                 {"type": "network"},
             ],
-            "resources": {
-                "memory": {
-                    "limit": policy.max_memory_bytes,
-                },
-            },
+            "resources": build_oci_linux_resources(policy),
             "maskedPaths": masked_paths,
             "readonlyPaths": readonly_paths,
         },
     }
-
-
-
-
+    if container_id is not None:
+        cgroups_path = f"/{container_id}"
+        if not _CGROUPS_PATH_PATTERN.fullmatch(cgroups_path):
+            raise OCIBundleError("container_id cannot name a sandbox cgroup")
+        config["linux"]["cgroupsPath"] = cgroups_path
+    return config
 
 
 MAX_OCI_CONFIG_BYTES = 1024 * 1024
@@ -301,9 +287,7 @@ def _snapshot_oci_json(value):
 
         budget["string_bytes"] += len(encoded)
         if budget["string_bytes"] > MAX_OCI_CONFIG_BYTES:
-            raise OCIBundleError(
-                "OCI config strings exceed the total byte limit"
-            )
+            raise OCIBundleError("OCI config strings exceed the total byte limit")
         return item
 
     def copy_value(item, depth):
@@ -336,9 +320,7 @@ def _snapshot_oci_json(value):
             raise OCIBundleError("OCI config contains a circular reference")
 
         if len(item) > MAX_OCI_CONFIG_ITEMS:
-            raise OCIBundleError(
-                "OCI config collection exceeds the item limit"
-            )
+            raise OCIBundleError("OCI config collection exceeds the item limit")
 
         active.add(identity)
         try:
@@ -355,16 +337,12 @@ def _snapshot_oci_json(value):
             result = {}
             for index, pair in enumerate(item.items()):
                 if index >= MAX_OCI_CONFIG_ITEMS:
-                    raise OCIBundleError(
-                        "OCI config collection exceeds the item limit"
-                    )
+                    raise OCIBundleError("OCI config collection exceeds the item limit")
 
                 key, child = pair
                 count_node()
                 if type(key) is not str:
-                    raise OCIBundleError(
-                        "OCI config object keys must be strings"
-                    )
+                    raise OCIBundleError("OCI config object keys must be strings")
 
                 copied_key = copy_string(key)
                 result[copied_key] = copy_value(child, depth + 1)
@@ -395,9 +373,7 @@ def _encode_bounded_oci_json(snapshot):
     for chunk in encoder.iterencode(snapshot):
         encoded = chunk.encode("utf-8")
         if len(payload) + len(encoded) + 1 > MAX_OCI_CONFIG_BYTES:
-            raise OCIBundleError(
-                "serialized OCI config exceeds the byte limit"
-            )
+            raise OCIBundleError("serialized OCI config exceeds the byte limit")
         payload.extend(encoded)
 
     payload.append(0x0A)
@@ -497,9 +473,7 @@ def _validate_oci_config(
 
     def require_exact_keys(value, expected, label):
         if type(value) is not dict or set(value) != set(expected):
-            raise OCIBundleError(
-                f"OCI {label} contains missing or unsupported fields"
-            )
+            raise OCIBundleError(f"OCI {label} contains missing or unsupported fields")
 
     require_exact_keys(
         config,
@@ -536,12 +510,21 @@ def _validate_oci_config(
     require_exact_keys(
         process,
         {
-            "terminal", "user", "args", "env", "cwd",
-            "noNewPrivileges", "capabilities", "rlimits",
+            "terminal",
+            "user",
+            "args",
+            "env",
+            "cwd",
+            "noNewPrivileges",
+            "capabilities",
+            "rlimits",
         },
         "process object",
     )
-    require_exact_keys(linux, {"namespaces", "resources", "maskedPaths", "readonlyPaths"}, "linux object")
+    linux_keys = {"namespaces", "resources", "maskedPaths", "readonlyPaths"}
+    if type(linux) is dict and "cgroupsPath" in linux:
+        linux_keys.add("cgroupsPath")
+    require_exact_keys(linux, linux_keys, "linux object")
 
     if process.get("terminal") is not False:
         raise OCIBundleError("OCI terminal mode must be disabled")
@@ -551,9 +534,7 @@ def _validate_oci_config(
     user = process.get("user")
     if type(user) is not dict:
         raise OCIBundleError("OCI process user is required")
-    require_exact_keys(
-        user, {"uid", "gid", "additionalGids"}, "process user"
-    )
+    require_exact_keys(user, {"uid", "gid", "additionalGids"}, "process user")
 
     for identity in ("uid", "gid"):
         value = user.get(identity)
@@ -565,15 +546,16 @@ def _validate_oci_config(
 
     capabilities = process.get("capabilities")
     expected_capabilities = {
-        "bounding", "effective", "inheritable", "permitted", "ambient"
+        "bounding",
+        "effective",
+        "inheritable",
+        "permitted",
+        "ambient",
     }
     if (
         type(capabilities) is not dict
         or set(capabilities) != expected_capabilities
-        or any(
-            type(values) is not list or values
-            for values in capabilities.values()
-        )
+        or any(type(values) is not list or values for values in capabilities.values())
     ):
         raise OCIBundleError("OCI capabilities must all be empty")
 
@@ -581,10 +563,7 @@ def _validate_oci_config(
     if (
         type(args) is not list
         or not args
-        or any(
-            type(arg) is not str or not arg or "\x00" in arg
-            for arg in args
-        )
+        or any(type(arg) is not str or not arg or "\x00" in arg for arg in args)
     ):
         raise OCIBundleError("OCI process arguments are invalid")
     try:
@@ -642,9 +621,8 @@ def _validate_oci_config(
 
     namespaces = linux.get("namespaces")
     expected_namespaces = {"pid", "ipc", "uts", "mount", "network"}
-    if (
-        type(namespaces) is not list
-        or any(type(item) is not dict for item in namespaces)
+    if type(namespaces) is not list or any(
+        type(item) is not dict for item in namespaces
     ):
         raise OCIBundleError("OCI namespaces are invalid")
 
@@ -713,9 +691,7 @@ def _validate_oci_config(
         or len(masked_paths) != len(set(masked_paths))
         or set(masked_paths) != required_masked_paths
     ):
-        raise OCIBundleError(
-            "OCI maskedPaths do not match the required protection set"
-        )
+        raise OCIBundleError("OCI maskedPaths do not match the required protection set")
 
     required_readonly_paths = {
         "/proc/bus",
@@ -737,12 +713,41 @@ def _validate_oci_config(
     resources = linux.get("resources")
     if type(resources) is not dict:
         raise OCIBundleError("OCI resources section is invalid")
-    require_exact_keys(resources, {"memory"}, "resources")
+    require_exact_keys(resources, {"cpu", "memory", "pids"}, "resources")
+
+    cpu = resources.get("cpu")
+    if type(cpu) is not dict:
+        raise OCIBundleError("OCI CPU resource section is invalid")
+    require_exact_keys(cpu, {"quota", "period"}, "CPU resource")
+    expected_limits = limits_for_policy(policy)
+    if (
+        type(cpu.get("quota")) is not int
+        or type(cpu.get("period")) is not int
+        or cpu["quota"] != expected_limits.cpu_quota_microseconds
+        or cpu["period"] != expected_limits.cpu_period_microseconds
+    ):
+        raise OCIBundleError("OCI CPU quota does not match SandboxPolicy")
+
+    pids = resources.get("pids")
+    if type(pids) is not dict:
+        raise OCIBundleError("OCI pids resource section is invalid")
+    require_exact_keys(pids, {"limit"}, "pids resource")
+    if type(pids.get("limit")) is not int or pids["limit"] != SANDBOX_HOST_PIDS_LIMIT:
+        raise OCIBundleError("OCI pids limit does not match the sandbox contract")
+
+    if "cgroupsPath" in linux:
+        cgroups_path = linux["cgroupsPath"]
+        if type(cgroups_path) is not str or not _CGROUPS_PATH_PATTERN.fullmatch(
+            cgroups_path
+        ):
+            raise OCIBundleError("OCI cgroupsPath violates the sandbox contract")
 
     memory = resources.get("memory")
     if type(memory) is not dict:
         raise OCIBundleError("OCI memory resource section is invalid")
-    require_exact_keys(memory, {"limit"}, "memory resource")
+    require_exact_keys(memory, {"limit", "swap"}, "memory resource")
+    if type(memory.get("swap")) is not int or memory["swap"] != memory.get("limit"):
+        raise OCIBundleError("OCI swap limit must disable swap")
     memory_limit = memory.get("limit")
     if type(memory_limit) is not int or memory_limit <= 0:
         raise OCIBundleError("OCI memory limit must be a positive integer")
@@ -750,9 +755,12 @@ def _validate_oci_config(
         raise OCIBundleError("OCI memory limit does not match SandboxPolicy")
 
     tmp_mount = by_destination["/tmp"]
-    tmp_options = tmp_mount.get("options")
     expected_tmp_options = {
-        "nosuid", "nodev", "noexec", "mode=1777", f"size={memory_limit}"
+        "nosuid",
+        "nodev",
+        "noexec",
+        "mode=1777",
+        f"size={memory_limit}",
     }
     if (
         tmp_mount.get("type") != "tmpfs"
@@ -775,12 +783,9 @@ def _validate_oci_config(
             raise OCIBundleError("OCI device mount options are prohibited")
 
     workspace_mount = by_destination["/workspace"]
-    if (
-        workspace_mount.get("type") != "bind"
-        or not exact_options(
-            workspace_mount,
-            {"bind", "rw", "nosuid", "nodev", "noexec"},
-        )
+    if workspace_mount.get("type") != "bind" or not exact_options(
+        workspace_mount,
+        {"bind", "rw", "nosuid", "nodev", "noexec"},
     ):
         raise OCIBundleError("OCI workspace bind options violate the contract")
 
@@ -803,9 +808,7 @@ def _validate_oci_config(
     cpu_limit = rlimits[0]
     if type(cpu_limit) is not dict:
         raise OCIBundleError("OCI CPU rlimit must be an object")
-    require_exact_keys(
-        cpu_limit, {"type", "soft", "hard"}, "CPU rlimit"
-    )
+    require_exact_keys(cpu_limit, {"type", "soft", "hard"}, "CPU rlimit")
     if (
         cpu_limit.get("type") != "RLIMIT_CPU"
         or type(cpu_limit.get("soft")) is not int
@@ -847,9 +850,7 @@ def write_oci_bundle(
         bundle = expanded_bundle_dir.resolve(strict=True)
         workspace = workspace_dir.expanduser().resolve(strict=True)
     except (OSError, RuntimeError, TypeError, ValueError):
-        raise OCIBundleError(
-            "bundle and workspace paths must resolve safely"
-        ) from None
+        raise OCIBundleError("bundle and workspace paths must resolve safely") from None
 
     if not bundle.is_dir():
         raise OCIBundleError("bundle directory must already exist")
@@ -858,9 +859,7 @@ def write_oci_bundle(
         raise OCIBundleError("workspace must be an existing directory")
 
     if _overlaps(bundle, workspace):
-        raise OCIBundleError(
-            "bundle directory and workspace must not overlap"
-        )
+        raise OCIBundleError("bundle directory and workspace must not overlap")
 
     # Copy caller-owned data using bounded traversal before serialization.
     snapshot = _snapshot_oci_json(config)
@@ -882,9 +881,7 @@ def write_oci_bundle(
         RecursionError,
         OverflowError,
     ):
-        raise OCIBundleError(
-            "OCI config is not valid bounded JSON data"
-        ) from None
+        raise OCIBundleError("OCI config is not valid bounded JSON data") from None
 
     # Validate the parsed representation too. These are the exact bytes
     # that will be written and published below.
@@ -899,10 +896,7 @@ def write_oci_bundle(
         raise OCIBundleError("platform lacks required safe directory-open flags")
 
     directory_flags = (
-        os.O_RDONLY
-        | os.O_DIRECTORY
-        | os.O_NOFOLLOW
-        | getattr(os, "O_CLOEXEC", 0)
+        os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
     )
     file_flags = (
         os.O_WRONLY
@@ -1007,9 +1001,7 @@ def write_oci_bundle(
                     "config.json was published but directory durability "
                     "could not be confirmed"
                 ) from None
-            raise OCIBundleError(
-                "failed to write or publish OCI config"
-            ) from None
+            raise OCIBundleError("failed to write or publish OCI config") from None
 
     finally:
         if temporary_fd is not None:

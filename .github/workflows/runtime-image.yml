@@ -1,0 +1,72 @@
+name: Runtime Image
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  runtime-image:
+    name: Rust runtime image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: stable
+          components: rustfmt
+
+      - name: Check Rust formatting
+        run: |
+          cargo fmt \
+            --manifest-path rust/zen-runtime-image/Cargo.toml \
+            -- --check
+
+      - name: Test runtime image
+        run: |
+          cargo test \
+            --locked \
+            --manifest-path rust/zen-runtime-image/Cargo.toml \
+            --verbose
+
+      - name: Build non-root runtime-image utility container
+        run: |
+          set -euo pipefail
+          docker build \
+            --file rust/zen-runtime-image/Dockerfile \
+            --tag zen-runtime-image:ci \
+            .
+          test "$(docker image inspect --format '{{.Config.User}}' zen-runtime-image:ci)" = "65532:65532"
+
+      - name: Smoke-test container entrypoint and bounded digest
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/empty-rootfs
+          docker run --rm \
+            --network none \
+            --read-only \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --pids-limit 64 \
+            --memory 256m \
+            --cpus 1 \
+            --mount "type=bind,src=$PWD/artifacts/empty-rootfs,dst=/input,readonly" \
+            zen-runtime-image:ci digest /input \
+            | tee artifacts/runtime-image-docker-smoke.json
+
+          python -c 'import json,pathlib; p=json.loads(pathlib.Path("artifacts/runtime-image-docker-smoke.json").read_text()); assert p["status"] == "DIGEST_COMPUTED"; assert len(p["rootfs_sha256"]) == 64'

@@ -2,9 +2,9 @@
 
 import platform
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,14 +52,9 @@ class HostCapabilityEvidence:
     def to_text(self) -> str:
         """Return deterministic, human-readable evidence."""
         lines = ["gVisor host probe: read-only observations"]
-        lines.extend(
-            f"OBSERVED {key}={value}"
-            for key, value in self.observations
-        )
+        lines.extend(f"OBSERVED {key}={value}" for key, value in self.observations)
         lines.extend(f"UNKNOWN {name}" for name in self.unknown)
-        lines.append(
-            "NOTICE: observations do not prove isolation enforcement"
-        )
+        lines.append("NOTICE: observations do not prove isolation enforcement")
         return "\n".join(lines)
 
 
@@ -94,6 +89,7 @@ class GVisorHostProbe:
     def _link(path: Path) -> str | None:
         try:
             import os
+
             return os.readlink(path)
         except OSError:
             return None
@@ -111,7 +107,7 @@ class GVisorHostProbe:
         def observe_lookup(name: str, lookup: Callable[[], str]) -> None:
             try:
                 value = lookup()
-            except Exception:
+            except Exception:  # noqa: BLE001 - An unexpected observation callback failure must remain UNKNOWN.
                 unknown.append(name)
             else:
                 record(name, value)
@@ -122,19 +118,15 @@ class GVisorHostProbe:
 
         try:
             runsc = self.executable_lookup("runsc")
-        except Exception:
+        except Exception:  # noqa: BLE001 - An unexpected executable lookup failure must remain UNKNOWN.
             unknown.append("runsc_path")
         else:
             record("runsc_path", runsc if runsc else "not_found")
 
-        seccomp = self._read(
-            self.proc_root / "sys/kernel/seccomp/actions_avail"
-        )
+        seccomp = self._read(self.proc_root / "sys/kernel/seccomp/actions_avail")
         record("seccomp_actions", seccomp)
 
-        process_status = self._read(
-            self.proc_root / "self/status"
-        )
+        process_status = self._read(self.proc_root / "self/status")
         if process_status is None:
             unknown.append("process_seccomp_status")
         else:
@@ -154,17 +146,11 @@ class GVisorHostProbe:
             else:
                 unknown.append("process_no_new_privs")
 
-        for namespace in (
-            "user", "pid", "mnt", "net", "ipc", "uts", "cgroup"
-        ):
-            value = self._link(
-                self.proc_root / f"self/ns/{namespace}"
-            )
+        for namespace in ("user", "pid", "mnt", "net", "ipc", "uts", "cgroup"):
+            value = self._link(self.proc_root / f"self/ns/{namespace}")
             record(f"namespace_{namespace}", value)
 
-        controllers = self._read(
-            self.sys_root / "fs/cgroup/cgroup.controllers"
-        )
+        controllers = self._read(self.sys_root / "fs/cgroup/cgroup.controllers")
         record("cgroup_v2_controllers", controllers)
 
         cgroup = self._read(self.proc_root / "self/cgroup")

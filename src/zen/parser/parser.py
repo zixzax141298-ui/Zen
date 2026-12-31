@@ -12,7 +12,6 @@ from typing import NoReturn
 
 from zen.ast.nodes import (
     ArrayLiteralExpr,
-    IndexAssignExpr,
     AssignExpr,
     BinaryExpr,
     BlockStmt,
@@ -23,6 +22,7 @@ from zen.ast.nodes import (
     GroupingExpr,
     IdentifierExpr,
     IfStmt,
+    IndexAssignExpr,
     IndexExpr,
     LiteralExpr,
     Program,
@@ -67,8 +67,7 @@ def parse(
         # Safety net: MAX_PARSER_DEPTH should normally trip first.
         tok = parser._peek()
         raise ParseError(
-            "Maximum nesting depth exceeded "
-            f"(parser limit: {MAX_PARSER_DEPTH})",
+            f"Maximum nesting depth exceeded (parser limit: {MAX_PARSER_DEPTH})",
             tok.line,
             tok.column,
             None,
@@ -156,14 +155,10 @@ class _Parser:
         if self._match(TokenType.COLON):
             # Grammar v0.2: only Array<T> annotations are accepted.
             if not self._check(TokenType.IDENTIFIER) or self._peek().lexeme != "Array":
-                self._error_at_current(
-                    "Only Array<T> type annotations are supported"
-                )
+                self._error_at_current("Only Array<T> type annotations are supported")
             type_annotation = self._type()
             if type_annotation.name != "Array":
-                self._error_at_current(
-                    "Only Array<T> type annotations are supported"
-                )
+                self._error_at_current("Only Array<T> type annotations are supported")
             if not self._check(TokenType.ASSIGN):
                 self._error_at_current(
                     "Array-typed declaration requires an initializer"
@@ -406,9 +401,7 @@ class _Parser:
         return self._assignment()
 
     def _assignment(self) -> Expression:
-        if self._check(TokenType.IDENTIFIER) and self._check_next(
-            TokenType.ASSIGN
-        ):
+        if self._check(TokenType.IDENTIFIER) and self._check_next(TokenType.ASSIGN):
             name_tok = self._advance()
             self._advance()
             target_span = self._token_span(name_tok)
@@ -800,8 +793,8 @@ class _Parser:
     def _span_merge(self, a: SourceSpan, b: SourceSpan) -> SourceSpan:
         start_line, start_col = a.start_line, a.start_column
         end_line, end_col = b.end_line, b.end_column
-        if (b.start_line, b.start_column) < (start_line, start_col):
-            start_line, start_col = b.start_line, b.start_column
-        if (a.end_line, a.end_column) > (end_line, end_col):
-            end_line, end_col = a.end_line, a.end_column
+        start_line, start_col = min(
+            (start_line, start_col), (b.start_line, b.start_column)
+        )
+        end_line, end_col = max((end_line, end_col), (a.end_line, a.end_column))
         return SourceSpan(start_line, start_col, end_line, end_col)

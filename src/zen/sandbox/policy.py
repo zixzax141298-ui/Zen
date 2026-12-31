@@ -1,4 +1,5 @@
 """Immutable policy for ZEAI sandbox workloads."""
+
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,6 +13,7 @@ class SandboxPolicy:
     timeout_seconds: float = 10.0
     max_memory_bytes: int = 256 * 1024 * 1024
     max_cpu_seconds: int = 10
+    max_cpu_millicores: int = 1000
     max_output_bytes: int = 1024 * 1024
     max_stdin_bytes: int = 1024 * 1024
     max_argv_count: int = 128
@@ -35,9 +37,7 @@ class SandboxPolicy:
 
         timeout = self.timeout_seconds
         if type(timeout) not in (int, float):
-            raise ValueError(
-                "timeout_seconds must be a finite positive number"
-            )
+            raise ValueError("timeout_seconds must be a finite positive number")
 
         try:
             normalized_timeout = float(timeout)
@@ -47,15 +47,14 @@ class SandboxPolicy:
             ) from None
 
         if not math.isfinite(normalized_timeout) or normalized_timeout <= 0:
-            raise ValueError(
-                "timeout_seconds must be a finite positive number"
-            )
+            raise ValueError("timeout_seconds must be a finite positive number")
 
         object.__setattr__(self, "timeout_seconds", normalized_timeout)
 
         positive_limits = {
             "max_memory_bytes": self.max_memory_bytes,
             "max_cpu_seconds": self.max_cpu_seconds,
+            "max_cpu_millicores": self.max_cpu_millicores,
             "max_output_bytes": self.max_output_bytes,
             "max_stdin_bytes": self.max_stdin_bytes,
             "max_argv_count": self.max_argv_count,

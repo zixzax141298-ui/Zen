@@ -9,16 +9,29 @@ import time
 from collections.abc import Callable, Sequence
 from contextlib import contextmanager
 from dataclasses import is_dataclass, replace
-from enum import IntEnum
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, TextIO
 
-from zen.cli_core import CLIContext, Command, CommandRegistry, ExitCode, dispatch
+from zen import (
+    Interpreter,
+    Lexer,
+    LexerError,
+    ParseError,
+    SemanticAnalyzer,
+    SemanticError,
+    TokenType,
+    parse,
+    validate_ast,
+)
+from zen import RuntimeError as ZenRuntimeError
+from zen.cli_core import CLIContext, CommandRegistry, ExitCode, dispatch
 from zen.cli_core.completion import render_completion
+from zen.cli_core.completion_install import CompletionInstallError
 from zen.cli_core.completion_install import (
-    CompletionInstallError,
     install_completion as install_shell_completion,
+)
+from zen.cli_core.completion_install import (
     uninstall_completion as uninstall_shell_completion,
 )
 from zen.cli_core.diagnostics import (
@@ -26,21 +39,9 @@ from zen.cli_core.diagnostics import (
     diagnostics_payload,
     format_diagnostic,
 )
-
-from zen import (
-    Interpreter,
-    Lexer,
-    LexerError,
-    ParseError,
-    RuntimeError as ZenRuntimeError,
-    SemanticAnalyzer,
-    SemanticError,
-    TokenType,
-    parse,
-    validate_ast,
-)
 from zen.lexer import MAX_SOURCE_CHARS
 from zen.ziif import generate_fingerprint  # <-- TAMBAHAN BARU
+
 
 # ---------------------------------------------------------------------------
 # Terminal Colors (ANSI)
@@ -56,7 +57,10 @@ class Color:
 
     @classmethod
     def disable(cls):
-        cls.RED = cls.GREEN = cls.YELLOW = cls.BLUE = cls.CYAN = cls.RESET = cls.BOLD = ""
+        cls.RED = cls.GREEN = cls.YELLOW = cls.BLUE = cls.CYAN = cls.RESET = (
+            cls.BOLD
+        ) = ""
+
 
 # ---------------------------------------------------------------------------
 # Exit Codes
@@ -64,10 +68,12 @@ class Color:
 class _ExecutionTimeout(Exception):
     pass
 
+
 class _CliError(Exception):
     def __init__(self, message: str, code: ExitCode) -> None:
         super().__init__(message)
         self.code = code
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -78,8 +84,10 @@ def _version_string() -> str:
     except PackageNotFoundError:
         return "0.1.0"
 
+
 def _write_error(message: str, output: TextIO) -> None:
     print(f"{Color.RED}zen: {message}{Color.RESET}", file=output)
+
 
 def _read_source(path: Path, error: TextIO) -> str:
     if path.suffix.lower() != ".zen":
@@ -92,13 +100,14 @@ def _read_source(path: Path, error: TextIO) -> str:
             source = source_file.read(MAX_SOURCE_CHARS + 1)
     except (OSError, UnicodeError) as exc:
         raise _CliError(f"cannot read {path}: {exc}", ExitCode.IO_ERROR) from exc
-        
+
     if len(source) > MAX_SOURCE_CHARS:
         raise _CliError(
             f"Source exceeds {MAX_SOURCE_CHARS} characters",
             ExitCode.SOURCE_ERROR,
         )
     return source
+
 
 class _CLIDiagnosticError(Exception):
     """Internal CLI-only container for normalized frontend diagnostics."""
@@ -107,9 +116,7 @@ class _CLIDiagnosticError(Exception):
         self.diagnostics = tuple(diagnostics)
         if message is None:
             message = (
-                self.diagnostics[0].message
-                if self.diagnostics
-                else "validation failed"
+                self.diagnostics[0].message if self.diagnostics else "validation failed"
             )
         super().__init__(message)
 
@@ -177,6 +184,7 @@ def _validate_program(source: str):
 
     return program
 
+
 @contextmanager
 def _timeout(seconds: float | None):
     if seconds is None or seconds <= 0 or sys.platform == "win32":
@@ -193,6 +201,7 @@ def _timeout(seconds: float | None):
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
+
 
 def _serialize_ast(node: Any) -> Any:
     if node is None or isinstance(node, (str, int, float, bool)):
@@ -214,8 +223,10 @@ def _serialize_ast(node: Any) -> Any:
         return out
     return repr(node)
 
+
 def _format_result(result: Any) -> str:
     return result if isinstance(result, str) else repr(result)
+
 
 # ---------------------------------------------------------------------------
 # Core Commands
@@ -280,7 +291,18 @@ def run_file(
 
     if check_only:
         if json_output:
-            print(json.dumps({"schema_version": 1, "file": str(path), "status": "ok", "phase": "validate", "diagnostics": []}), file=output)
+            print(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "file": str(path),
+                        "status": "ok",
+                        "phase": "validate",
+                        "diagnostics": [],
+                    }
+                ),
+                file=output,
+            )
         else:
             print(f"{Color.GREEN}✓ {path}: valid{Color.RESET}", file=output)
         if show_stats and not json_output:
@@ -316,7 +338,9 @@ def run_file(
             "schema_version": 1,
             "file": str(path),
             "status": "ok",
-            "result": result if isinstance(result, (str, int, float, bool)) or result is None else repr(result),
+            "result": result
+            if isinstance(result, (str, int, float, bool)) or result is None
+            else repr(result),
             "diagnostics": [],
         }
         if show_stats:
@@ -330,11 +354,17 @@ def run_file(
         if result is not None:
             print(_format_result(result), file=output)
         if show_stats:
-            print(f"[stats] parse+analyze={1000 * (t1 - t0):.2f}ms exec={1000 * (t3 - t2):.2f}ms total={1000 * (t3 - t0):.2f}ms", file=error)
+            print(
+                f"[stats] parse+analyze={1000 * (t1 - t0):.2f}ms exec={1000 * (t3 - t2):.2f}ms total={1000 * (t3 - t0):.2f}ms",
+                file=error,
+            )
 
     return int(ExitCode.OK)
 
-def dump_ast(path: Path, *, output: TextIO | None = None, error: TextIO | None = None) -> int:
+
+def dump_ast(
+    path: Path, *, output: TextIO | None = None, error: TextIO | None = None
+) -> int:
     if output is None:
         output = sys.stdout
     if error is None:
@@ -347,14 +377,23 @@ def dump_ast(path: Path, *, output: TextIO | None = None, error: TextIO | None =
 
     try:
         program = _validate_program(source)
-    except (_CLIDiagnosticError, LexerError, ParseError, SemanticError, ValueError) as exc:
+    except (
+        _CLIDiagnosticError,
+        LexerError,
+        ParseError,
+        SemanticError,
+        ValueError,
+    ) as exc:
         _write_cli_diagnostics(str(path), exc, error)
         return int(ExitCode.SOURCE_ERROR)
 
     print(json.dumps(_serialize_ast(program), indent=2), file=output)
     return int(ExitCode.OK)
 
-def dump_tokens(path: Path, *, output: TextIO | None = None, error: TextIO | None = None) -> int:
+
+def dump_tokens(
+    path: Path, *, output: TextIO | None = None, error: TextIO | None = None
+) -> int:
     if output is None:
         output = sys.stdout
     if error is None:
@@ -383,7 +422,10 @@ def dump_tokens(path: Path, *, output: TextIO | None = None, error: TextIO | Non
         print(f"[{index:04d}] {Color.CYAN}{name:<20}{Color.RESET}{extra}", file=output)
     return int(ExitCode.OK)
 
-def fingerprint_file(path: Path, *, output: TextIO | None = None, error: TextIO | None = None) -> int:
+
+def fingerprint_file(
+    path: Path, *, output: TextIO | None = None, error: TextIO | None = None
+) -> int:
     if output is None:
         output = sys.stdout
     if error is None:
@@ -396,7 +438,13 @@ def fingerprint_file(path: Path, *, output: TextIO | None = None, error: TextIO 
 
     try:
         program = _validate_program(source)
-    except (_CLIDiagnosticError, LexerError, ParseError, SemanticError, ValueError) as exc:
+    except (
+        _CLIDiagnosticError,
+        LexerError,
+        ParseError,
+        SemanticError,
+        ValueError,
+    ) as exc:
         _write_cli_diagnostics(str(path), exc, error)
         return int(ExitCode.SOURCE_ERROR)
 
@@ -404,7 +452,10 @@ def fingerprint_file(path: Path, *, output: TextIO | None = None, error: TextIO 
     print(f"{Color.CYAN}{fp}{Color.RESET}", file=output)
     return int(ExitCode.OK)
 
-def format_source(path: Path, *, output: TextIO | None = None, error: TextIO | None = None) -> int:
+
+def format_source(
+    path: Path, *, output: TextIO | None = None, error: TextIO | None = None
+) -> int:
     if output is None:
         output = sys.stdout
     if error is None:
@@ -415,12 +466,19 @@ def format_source(path: Path, *, output: TextIO | None = None, error: TextIO | N
     except _CliError as exc:
         _write_error(str(exc), error)
         return int(exc.code)
-    except (_CLIDiagnosticError, LexerError, ParseError, SemanticError, ValueError) as exc:
+    except (
+        _CLIDiagnosticError,
+        LexerError,
+        ParseError,
+        SemanticError,
+        ValueError,
+    ) as exc:
         _write_cli_diagnostics(str(path), exc, error)
         return int(ExitCode.SOURCE_ERROR)
 
     print(source.strip(), file=output)
     return int(ExitCode.OK)
+
 
 def print_docs(output: TextIO | None = None) -> int:
     if output is None:
@@ -439,6 +497,7 @@ def print_docs(output: TextIO | None = None) -> int:
     print("  while (condition) { ... }\n", file=output)
     print("Run 'zen repl' to start exploring interactively.", file=output)
     return int(ExitCode.OK)
+
 
 # ---------------------------------------------------------------------------
 # REPL
@@ -467,6 +526,7 @@ def _needs_more_input(source: str) -> bool:
 
     return bool(stack)
 
+
 class _ReplSession:
     def __init__(self) -> None:
         self.interpreter = Interpreter()
@@ -481,7 +541,7 @@ class _ReplSession:
     def execute_submission(self, submission: str):
         candidate_source = f"{self.source}\n{submission}" if self.source else submission
         program = _validate_program(candidate_source)
-        new_statements = program.statements[self.statement_count:]
+        new_statements = program.statements[self.statement_count :]
 
         if not new_statements:
             self.source = candidate_source
@@ -503,18 +563,40 @@ class _ReplSession:
         self.statement_count = len(program.statements)
         return result
 
+
 def _print_repl_help(output: TextIO) -> None:
     print(f"{Color.BOLD}Zen Interactive Shell{Color.RESET}", file=output)
-    print("Enter a ZSS statement or expression. Multi-line blocks are supported.\n", file=output)
+    print(
+        "Enter a ZSS statement or expression. Multi-line blocks are supported.\n",
+        file=output,
+    )
     print(f"{Color.CYAN}:help{Color.RESET}          Show this help", file=output)
-    print(f"{Color.CYAN}:reset{Color.RESET}         Clear the current session", file=output)
-    print(f"{Color.CYAN}:vars{Color.RESET}          List all defined global variables", file=output)
-    print(f"{Color.CYAN}:ast{Color.RESET}           Summarize the current session AST", file=output)
-    print(f"{Color.CYAN}:load <file>{Color.RESET}   Load and execute a .zen file into the session", file=output)
-    print(f"{Color.CYAN}:save <file>{Color.RESET}   Save the current session source to a file", file=output)
+    print(
+        f"{Color.CYAN}:reset{Color.RESET}         Clear the current session",
+        file=output,
+    )
+    print(
+        f"{Color.CYAN}:vars{Color.RESET}          List all defined global variables",
+        file=output,
+    )
+    print(
+        f"{Color.CYAN}:ast{Color.RESET}           Summarize the current session AST",
+        file=output,
+    )
+    print(
+        f"{Color.CYAN}:load <file>{Color.RESET}   Load and execute a .zen file into the session",
+        file=output,
+    )
+    print(
+        f"{Color.CYAN}:save <file>{Color.RESET}   Save the current session source to a file",
+        file=output,
+    )
     print(f"{Color.CYAN}:quit{Color.RESET}          Exit the shell", file=output)
 
-def run_repl(*, input_fn: Callable[[str], str] | None = None, output: TextIO | None = None) -> int:
+
+def run_repl(
+    *, input_fn: Callable[[str], str] | None = None, output: TextIO | None = None
+) -> int:
     if input_fn is None:
         input_fn = input
     if output is None:
@@ -523,10 +605,17 @@ def run_repl(*, input_fn: Callable[[str], str] | None = None, output: TextIO | N
     repl = _ReplSession()
     pending = ""
 
-    print(f"{Color.GREEN}Zen v{_version_string()} interactive shell.{Color.RESET} Type :help for help.", file=output)
+    print(
+        f"{Color.GREEN}Zen v{_version_string()} interactive shell.{Color.RESET} Type :help for help.",
+        file=output,
+    )
 
     while True:
-        prompt = f"{Color.YELLOW}... {Color.RESET}" if pending else f"{Color.BLUE}>>> {Color.RESET}"
+        prompt = (
+            f"{Color.YELLOW}... {Color.RESET}"
+            if pending
+            else f"{Color.BLUE}>>> {Color.RESET}"
+        )
 
         try:
             line = input_fn(prompt)
@@ -557,7 +646,7 @@ def run_repl(*, input_fn: Callable[[str], str] | None = None, output: TextIO | N
             pending = ""
             print("Session reset.", file=output)
             continue
-            
+
         if command == ":vars":
             vals = repl.interpreter.globals.values
             if not vals:
@@ -566,7 +655,10 @@ def run_repl(*, input_fn: Callable[[str], str] | None = None, output: TextIO | N
                 for k, v in vals.items():
                     is_const = k in repl.interpreter.globals.constants
                     prefix = "const" if is_const else "let"
-                    print(f"  {prefix} {Color.CYAN}{k}{Color.RESET} = {_format_result(v)}", file=output)
+                    print(
+                        f"  {prefix} {Color.CYAN}{k}{Color.RESET} = {_format_result(v)}",
+                        file=output,
+                    )
             continue
 
         if command == ":ast":
@@ -575,14 +667,20 @@ def run_repl(*, input_fn: Callable[[str], str] | None = None, output: TextIO | N
                 continue
             try:
                 program = _validate_program(repl.source)
-            except (_CLIDiagnosticError, LexerError, ParseError, SemanticError, ValueError) as exc:
+            except (
+                _CLIDiagnosticError,
+                LexerError,
+                ParseError,
+                SemanticError,
+                ValueError,
+            ) as exc:
                 _write_repl_exception(exc, output)
                 continue
             print(f"AST: {len(program.statements)} statement(s)", file=output)
             continue
 
         if command.startswith(":load "):
-            path_str = command[len(":load "):].strip()
+            path_str = command[len(":load ") :].strip()
             try:
                 file_source = _read_source(Path(path_str), output)
             except _CliError as exc:
@@ -590,7 +688,14 @@ def run_repl(*, input_fn: Callable[[str], str] | None = None, output: TextIO | N
                 continue
             try:
                 result = repl.execute_submission(file_source)
-            except (_CLIDiagnosticError, LexerError, ParseError, SemanticError, ZenRuntimeError, ValueError) as exc:
+            except (
+                _CLIDiagnosticError,
+                LexerError,
+                ParseError,
+                SemanticError,
+                ZenRuntimeError,
+                ValueError,
+            ) as exc:
                 _write_repl_exception(exc, output)
                 continue
             if result is not None:
@@ -600,7 +705,7 @@ def run_repl(*, input_fn: Callable[[str], str] | None = None, output: TextIO | N
             continue
 
         if command.startswith(":save "):
-            path_str = command[len(":save "):].strip()
+            path_str = command[len(":save ") :].strip()
             try:
                 Path(path_str).write_text(repl.source, encoding="utf-8")
             except OSError as exc:
@@ -618,7 +723,14 @@ def run_repl(*, input_fn: Callable[[str], str] | None = None, output: TextIO | N
 
         try:
             result = repl.execute_submission(pending)
-        except (_CLIDiagnosticError, LexerError, ParseError, SemanticError, ZenRuntimeError, ValueError) as exc:
+        except (
+            _CLIDiagnosticError,
+            LexerError,
+            ParseError,
+            SemanticError,
+            ZenRuntimeError,
+            ValueError,
+        ) as exc:
             _write_repl_exception(exc, output)
             pending = ""
             continue
@@ -627,6 +739,7 @@ def run_repl(*, input_fn: Callable[[str], str] | None = None, output: TextIO | N
 
         if result is not None:
             print(_format_result(result), file=output)
+
 
 # ---------------------------------------------------------------------------
 # Argparse Setup
@@ -651,14 +764,28 @@ def _argument_parser() -> argparse.ArgumentParser:
 
     run_p = commands.add_parser("run", help="execute a .zen source file")
     run_p.add_argument("file", type=Path, help="path to a .zen source file")
-    run_p.add_argument("--check", action="store_true", help="validate without executing")
-    run_p.add_argument("--json", action="store_true", help="emit machine-readable JSON to stdout")
-    run_p.add_argument("--stats", action="store_true", help="print timing statistics to stderr")
-    run_p.add_argument("--timeout", type=float, default=None, metavar="SECONDS", help="abort execution after N seconds")
+    run_p.add_argument(
+        "--check", action="store_true", help="validate without executing"
+    )
+    run_p.add_argument(
+        "--json", action="store_true", help="emit machine-readable JSON to stdout"
+    )
+    run_p.add_argument(
+        "--stats", action="store_true", help="print timing statistics to stderr"
+    )
+    run_p.add_argument(
+        "--timeout",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help="abort execution after N seconds",
+    )
 
     check_p = commands.add_parser("check", help="validate a .zen source file")
     check_p.add_argument("file", type=Path, help="path to a .zen source file")
-    check_p.add_argument("--json", action="store_true", help="emit machine-readable JSON to stdout")
+    check_p.add_argument(
+        "--json", action="store_true", help="emit machine-readable JSON to stdout"
+    )
 
     ast_p = commands.add_parser("ast", help="dump the AST as JSON")
     ast_p.add_argument("file", type=Path, help="path to a .zen source file")
@@ -669,16 +796,22 @@ def _argument_parser() -> argparse.ArgumentParser:
     tokens_p = commands.add_parser("tokens", help="dump the token stream")
     tokens_p.add_argument("file", type=Path, help="path to a .zen source file")
 
-    fmt_p = commands.add_parser("format", aliases=["fmt"], help="format a .zen source file")
+    fmt_p = commands.add_parser(
+        "format", aliases=["fmt"], help="format a .zen source file"
+    )
     fmt_p.add_argument("file", type=Path, help="path to a .zen source file")
 
     commands.add_parser("docs", help="print a quick reference guide for ZSS")
     commands.add_parser("env", help="print environment and system information")
     commands.add_parser("version", help="print the Zen version")
     commands.add_parser("repl", help="start the interactive shell")
-    commands.add_parser("doctor", help="inspect basic ZEN CLI and Python environment details")
+    commands.add_parser(
+        "doctor", help="inspect basic ZEN CLI and Python environment details"
+    )
     commands.add_parser("info", help="print ZEN and host environment information")
-    completion_p = commands.add_parser("completion", help="generate or manage shell completion")
+    completion_p = commands.add_parser(
+        "completion", help="generate or manage shell completion"
+    )
     completion_p.add_argument("shell", choices=("bash", "zsh"), help="target shell")
     completion_action = completion_p.add_mutually_exclusive_group()
     completion_action.add_argument(
@@ -693,6 +826,7 @@ def _argument_parser() -> argparse.ArgumentParser:
     )
 
     return parser
+
 
 def _build_command_registry() -> CommandRegistry:
     """Build the command table using explicitly injected CLI operations."""
@@ -714,6 +848,7 @@ def _build_command_registry() -> CommandRegistry:
         uninstall_completion=_uninstall_completion,
     )
     return register_commands(CommandRegistry(), operations)
+
 
 def _generate_completion(shell: str, *, output: TextIO, error: TextIO) -> int:
     # Generate from the same argparse parser used by the CLI.
@@ -752,7 +887,10 @@ def _uninstall_completion(shell: str, *, output: TextIO, error: TextIO) -> int:
 
 def _print_environment(output: TextIO) -> int:
     print(f"Zen Version: {_version_string()}", file=output)
-    print(f"Python:      {platform.python_version()} ({platform.python_implementation()})", file=output)
+    print(
+        f"Python:      {platform.python_version()} ({platform.python_implementation()})",
+        file=output,
+    )
     print(f"OS:          {platform.system()} {platform.release()}", file=output)
     return int(ExitCode.OK)
 
@@ -766,7 +904,10 @@ def _print_doctor(output: TextIO) -> int:
     """Report basic host/package facts; this is not a sandbox security audit."""
     print("ZEN CLI diagnostics", file=output)
     print(f"Version:      {_version_string()}", file=output)
-    print(f"Python:       {platform.python_version()} ({platform.python_implementation()})", file=output)
+    print(
+        f"Python:       {platform.python_version()} ({platform.python_implementation()})",
+        file=output,
+    )
     print(f"Platform:     {platform.system()} {platform.release()}", file=output)
     print(f"Source limit: {MAX_SOURCE_CHARS} characters", file=output)
     print("Status:       basic environment inspection completed", file=output)
@@ -778,7 +919,7 @@ def _print_doctor(output: TextIO) -> int:
 # ---------------------------------------------------------------------------
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _argument_parser()
-    
+
     # Biarkan SystemExit dari argparse berjalan natural
     args = parser.parse_args(argv)
 
@@ -806,6 +947,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     finally:
         for name, value in previous_colors.items():
             setattr(Color, name, value)
+
 
 if __name__ == "__main__":
     sys.exit(main())

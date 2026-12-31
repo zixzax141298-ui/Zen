@@ -6,22 +6,38 @@ from zen import (
     LexerError,
     Token,
     TokenType,
-    parse,
     analyze,
-    interpret,
     execute,
+    interpret,
+    parse,
 )
 
 
 class TestPackageAPI(unittest.TestCase):
     def test_public_exports_contain_core(self):
         required = {
-            "Lexer", "LexerError", "Token", "TokenType",
-            "parse", "ParseError", "analyze", "SemanticAnalyzer",
-            "SemanticError", "interpret", "Interpreter",
-            "RuntimeError", "execute",
+            "Lexer",
+            "LexerError",
+            "Token",
+            "TokenType",
+            "parse",
+            "ParseError",
+            "analyze",
+            "SemanticAnalyzer",
+            "SemanticError",
+            "interpret",
+            "Interpreter",
+            "RuntimeError",
+            "execute",
         }
         self.assertTrue(required.issubset(set(zen.__all__)))
+
+        # Verify that the public package exports the intended objects.
+        self.assertIs(zen.LexerError, LexerError)
+        self.assertIs(zen.Token, Token)
+        self.assertIs(zen.analyze, analyze)
+        self.assertIs(zen.interpret, interpret)
+        self.assertIs(zen.parse, parse)
 
     def test_end_to_end_pipeline(self):
         result = execute("fn f(x) { return x + 1 }\nf(41)")

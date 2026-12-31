@@ -20,7 +20,6 @@ from .nodes import (
     VarDecl,
     WhileStmt,
 )
-
 from .source_identity import SourceIdentifier
 from .traversal import iter_child_nodes
 from .validation import ASTValidationLimits, _validate_ast
@@ -35,28 +34,21 @@ def _with_identity(
     changes = {"source_id": source_id}
 
     if isinstance(node, (Program, BlockStmt)):
-        changes["statements"] = tuple(
-            clones[id(child)]
-            for child in node.statements
-        )
+        changes["statements"] = tuple(clones[id(child)] for child in node.statements)
 
     elif isinstance(node, FunctionDecl):
         changes["body"] = clones[id(node.body)]
 
     elif isinstance(node, VarDecl):
         if node.initializer is not None:
-            changes["initializer"] = clones[
-                id(node.initializer)
-            ]
+            changes["initializer"] = clones[id(node.initializer)]
 
     elif isinstance(node, IfStmt):
         changes["condition"] = clones[id(node.condition)]
         changes["then_branch"] = clones[id(node.then_branch)]
 
         if node.else_branch is not None:
-            changes["else_branch"] = clones[
-                id(node.else_branch)
-            ]
+            changes["else_branch"] = clones[id(node.else_branch)]
 
     elif isinstance(node, WhileStmt):
         changes["condition"] = clones[id(node.condition)]
@@ -85,10 +77,7 @@ def _with_identity(
 
     elif isinstance(node, CallExpr):
         changes["callee"] = clones[id(node.callee)]
-        changes["arguments"] = tuple(
-            clones[id(child)]
-            for child in node.arguments
-        )
+        changes["arguments"] = tuple(clones[id(child)] for child in node.arguments)
 
     elif not isinstance(node, (LiteralExpr, IdentifierExpr)):
         raise TypeError("unsupported legacy AST node type")
@@ -119,9 +108,7 @@ def adapt_legacy_ast(
         limits = ASTValidationLimits()
 
     if not isinstance(limits, ASTValidationLimits):
-        raise TypeError(
-            "limits must be ASTValidationLimits or None"
-        )
+        raise TypeError("limits must be ASTValidationLimits or None")
 
     result = _validate_ast(
         root,
@@ -137,9 +124,7 @@ def adapt_legacy_ast(
             else "incomplete validation"
         )
 
-        raise ValueError(
-            f"legacy AST cannot be adapted: {first}"
-        )
+        raise ValueError(f"legacy AST cannot be adapted: {first}")
 
     # Explicitly reject any existing identity. The adapter must not overwrite it.
     stack = [root]
@@ -150,9 +135,7 @@ def adapt_legacy_ast(
         node_id = id(node)
 
         if node_id in seen:
-            raise ValueError(
-                "legacy AST contains a cycle or reused node"
-            )
+            raise ValueError("legacy AST contains a cycle or reused node")
 
         seen.add(node_id)
 
@@ -161,9 +144,7 @@ def adapt_legacy_ast(
                 "legacy adapter refuses to overwrite an existing source identity"
             )
 
-        stack.extend(
-            reversed(tuple(iter_child_nodes(node)))
-        )
+        stack.extend(reversed(tuple(iter_child_nodes(node))))
 
     # Iterative post-order cloning; no recursive Python calls.
     clones: dict[int, Node] = {}

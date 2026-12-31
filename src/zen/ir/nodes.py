@@ -7,7 +7,7 @@ contracts. Spans are optional diagnostics only.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 
@@ -20,15 +20,15 @@ class IrNode:
 class IrModule(IrNode):
     """A compilation unit: top-level functions plus the main body statements."""
 
-    functions: tuple["IrFunction", ...]
-    body: tuple["IrStmt", ...]
+    functions: tuple[IrFunction, ...]
+    body: tuple[IrStmt, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class IrFunction(IrNode):
     name: str
     parameters: tuple[str, ...]
-    body: tuple["IrStmt", ...]
+    body: tuple[IrStmt, ...]
 
 
 # ----- statements -----
@@ -42,13 +42,13 @@ class IrStmt(IrNode):
 @dataclass(frozen=True, slots=True)
 class IrVarDecl(IrStmt):
     name: str
-    initializer: "IrExpr | None"
+    initializer: IrExpr | None
     is_const: bool
 
 
 @dataclass(frozen=True, slots=True)
 class IrExprStmt(IrStmt):
-    expression: "IrExpr"
+    expression: IrExpr
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,20 +58,20 @@ class IrBlock(IrStmt):
 
 @dataclass(frozen=True, slots=True)
 class IrIf(IrStmt):
-    condition: "IrExpr"
+    condition: IrExpr
     then_branch: IrBlock
     else_branch: IrBlock | None
 
 
 @dataclass(frozen=True, slots=True)
 class IrWhile(IrStmt):
-    condition: "IrExpr"
+    condition: IrExpr
     body: IrBlock
 
 
 @dataclass(frozen=True, slots=True)
 class IrReturn(IrStmt):
-    value: "IrExpr | None"
+    value: IrExpr | None
 
 
 # ----- expressions -----

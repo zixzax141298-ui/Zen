@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 from argparse import Namespace
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 
 from .context import CLIContext
-
 
 CommandHandler = Callable[[CLIContext, Namespace], int]
 

@@ -60,9 +60,7 @@ def _emit_function(fn: IrFunction) -> str:
         "  z_env = z_push_env(parent);",
     ]
     for i, name in enumerate(fn.parameters):
-        lines.append(
-            f'  z_define(z_env, "{_escape_c_string(name)}", p_{i}, 0);'
-        )
+        lines.append(f'  z_define(z_env, "{_escape_c_string(name)}", p_{i}, 0);')
     lines.append("  ZValue __result = z_null();")
     for stmt in fn.body:
         lines.extend(_emit_stmt(stmt, indent=2, in_function=True))
@@ -87,9 +85,7 @@ def _emit_main(module: IrModule) -> str:
         "  int __have_result = 0;",
     ]
     for i, fn in enumerate(module.functions):
-        lines.append(
-            f'  z_define(z_env, "{_escape_c_string(fn.name)}", z_fn({i}), 0);'
-        )
+        lines.append(f'  z_define(z_env, "{_escape_c_string(fn.name)}", z_fn({i}), 0);')
     for stmt in module.body:
         lines.extend(_emit_stmt(stmt, indent=2, in_function=False))
     lines.append("  if (__have_result) z_print_value(__result);")
@@ -107,8 +103,10 @@ def _emit_stmt(stmt: IrStmt, *, indent: int, in_function: bool) -> list:
             init = _emit_expr(stmt.initializer)
         return [
             f"{pad}z_tick();",
-            f'{pad}z_define(z_env, "{_escape_c_string(stmt.name)}", {init}, '
-            f"{1 if stmt.is_const else 0});",
+            (
+                f'{pad}z_define(z_env, "{_escape_c_string(stmt.name)}", {init}, '
+                f"{1 if stmt.is_const else 0});"
+            ),
         ]
     if isinstance(stmt, IrExprStmt):
         lines = [
@@ -148,9 +146,7 @@ def _emit_stmt(stmt: IrStmt, *, indent: int, in_function: bool) -> list:
             lines.append(f"{pad}    ZEnv *_blk_parent = z_env;")
             lines.append(f"{pad}    z_env = z_push_env(_blk_parent);")
             for s in stmt.else_branch.statements:
-                lines.extend(
-                    _emit_stmt(s, indent=indent + 4, in_function=in_function)
-                )
+                lines.extend(_emit_stmt(s, indent=indent + 4, in_function=in_function))
             lines.append(f"{pad}    z_env = _blk_parent;")
             lines.append(f"{pad}  }}")
         lines.append(f"{pad}}}")
@@ -194,9 +190,7 @@ def _emit_expr(expr: IrExpr) -> str:
             return f"z_bool({1 if v else 0})"
         if type(v) is int:
             if v < -(1 << 63) or v > (1 << 63) - 1:
-                raise CodegenError(
-                    "integer literal exceeds NC-0 C backend int64 range"
-                )
+                raise CodegenError("integer literal exceeds NC-0 C backend int64 range")
             return f"z_int({v}LL)"
         if type(v) is float:
             return f"z_float({v!r})"
@@ -207,8 +201,7 @@ def _emit_expr(expr: IrExpr) -> str:
         return f'z_get(z_env, "{_escape_c_string(expr.name)}")'
     if isinstance(expr, IrUnary):
         return (
-            f'z_unary("{_escape_c_string(expr.operator)}", '
-            f"{_emit_expr(expr.operand)})"
+            f'z_unary("{_escape_c_string(expr.operator)}", {_emit_expr(expr.operand)})'
         )
     if isinstance(expr, IrBinary):
         op = expr.operator

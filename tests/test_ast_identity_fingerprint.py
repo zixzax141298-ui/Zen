@@ -1,16 +1,11 @@
-
 import re
 import unittest
 from unittest.mock import patch
 
 from zen import parse
-
-from zen.ast.fingerprint import _NODE_SCHEMAS
-from zen.ast.validation import ASTValidationResult
-
 from zen.ast import (
-    ASTFingerprintError,
     AssignExpr,
+    ASTFingerprintError,
     BinaryExpr,
     BlockStmt,
     CallExpr,
@@ -29,6 +24,8 @@ from zen.ast import (
     WhileStmt,
     fingerprint_ast,
 )
+from zen.ast.fingerprint import _NODE_SCHEMAS
+from zen.ast.validation import ASTValidationResult
 
 
 def make_program(
@@ -123,10 +120,7 @@ class ASTIdentityFingerprintTests(unittest.TestCase):
     def test_primitive_types_have_pairwise_distinct_encodings(self):
         values = (None, False, 0, 0.0, "")
 
-        fingerprints = [
-            fingerprint_ast(make_program(value))
-            for value in values
-        ]
+        fingerprints = [fingerprint_ast(make_program(value)) for value in values]
 
         self.assertEqual(
             len(fingerprints),
@@ -304,27 +298,17 @@ class ASTIdentityFingerprintTests(unittest.TestCase):
         second_arg_span = SourceSpan(1, 6, 1, 7)
 
         def make_call(first_value, second_value):
-            callee = IdentifierExpr(
-                callee_span, "f", source_id=source_id
-            )
-            first = LiteralExpr(
-                first_arg_span, first_value, source_id=source_id
-            )
-            second = LiteralExpr(
-                second_arg_span, second_value, source_id=source_id
-            )
+            callee = IdentifierExpr(callee_span, "f", source_id=source_id)
+            first = LiteralExpr(first_arg_span, first_value, source_id=source_id)
+            second = LiteralExpr(second_arg_span, second_value, source_id=source_id)
             call = CallExpr(
                 parent_span,
                 callee,
                 (first, second),
                 source_id=source_id,
             )
-            statement = ExpressionStmt(
-                parent_span, call, source_id=source_id
-            )
-            return Program(
-                parent_span, (statement,), source_id=source_id
-            )
+            statement = ExpressionStmt(parent_span, call, source_id=source_id)
+            return Program(parent_span, (statement,), source_id=source_id)
 
         self.assertNotEqual(
             fingerprint_ast(make_call(1, 2)),
@@ -466,12 +450,8 @@ class ASTIdentityFingerprintTests(unittest.TestCase):
         span = SourceSpan(1, 1, 1, 20)
 
         literal = LiteralExpr(span, 42, source_id=source_id)
-        statement = ExpressionStmt(
-            span, literal, source_id=source_id
-        )
-        program = Program(
-            span, (statement,), source_id=source_id
-        )
+        statement = ExpressionStmt(span, literal, source_id=source_id)
+        program = Program(span, (statement,), source_id=source_id)
 
         object.__setattr__(statement, "expression", object())
 
@@ -492,20 +472,12 @@ class ASTIdentityFingerprintTests(unittest.TestCase):
         root_span = span(1, 100)
         node_span = span(2, 99)
 
-        literal = LiteralExpr(
-            span(10, 15), 7, source_id=source_id
-        )
-        identifier = IdentifierExpr(
-            span(10, 15), "value", source_id=source_id
-        )
+        literal = LiteralExpr(span(10, 15), 7, source_id=source_id)
+        identifier = IdentifierExpr(span(10, 15), "value", source_id=source_id)
 
-        empty_block = BlockStmt(
-            span(20, 90), (), source_id=source_id
-        )
+        empty_block = BlockStmt(span(20, 90), (), source_id=source_id)
 
-        function_body = BlockStmt(
-            span(30, 90), (), source_id=source_id
-        )
+        function_body = BlockStmt(span(30, 90), (), source_id=source_id)
         function = FunctionDecl(
             node_span,
             "compute",
@@ -518,84 +490,55 @@ class ASTIdentityFingerprintTests(unittest.TestCase):
 
         call = CallExpr(
             node_span,
-            IdentifierExpr(
-                span(5, 10), "compute", source_id=source_id
-            ),
+            IdentifierExpr(span(5, 10), "compute", source_id=source_id),
             (
-                LiteralExpr(
-                    span(15, 20), 1, source_id=source_id
-                ),
-                LiteralExpr(
-                    span(25, 30), 2, source_id=source_id
-                ),
+                LiteralExpr(span(15, 20), 1, source_id=source_id),
+                LiteralExpr(span(25, 30), 2, source_id=source_id),
             ),
             source_id=source_id,
         )
 
         nodes = {
-            "Program": Program(
-                root_span, (), source_id=source_id
-            ),
+            "Program": Program(root_span, (), source_id=source_id),
             "VarDecl": VarDecl(
-                node_span, "value", literal, False,
+                node_span,
+                "value",
+                literal,
+                False,
                 source_id=source_id,
             ),
             "FunctionDecl": function,
             "BlockStmt": empty_block,
             "IfStmt": IfStmt(
                 node_span,
-                IdentifierExpr(
-                    span(5, 10), "condition", source_id=source_id
-                ),
-                BlockStmt(
-                    span(20, 40), (), source_id=source_id
-                ),
-                BlockStmt(
-                    span(50, 80), (), source_id=source_id
-                ),
+                IdentifierExpr(span(5, 10), "condition", source_id=source_id),
+                BlockStmt(span(20, 40), (), source_id=source_id),
+                BlockStmt(span(50, 80), (), source_id=source_id),
                 source_id=source_id,
             ),
             "WhileStmt": WhileStmt(
                 node_span,
-                IdentifierExpr(
-                    span(5, 10), "condition", source_id=source_id
-                ),
-                BlockStmt(
-                    span(20, 90), (), source_id=source_id
-                ),
+                IdentifierExpr(span(5, 10), "condition", source_id=source_id),
+                BlockStmt(span(20, 90), (), source_id=source_id),
                 source_id=source_id,
             ),
-            "ReturnStmt": ReturnStmt(
-                node_span, literal, source_id=source_id
-            ),
-            "ExpressionStmt": ExpressionStmt(
-                node_span, literal, source_id=source_id
-            ),
+            "ReturnStmt": ReturnStmt(node_span, literal, source_id=source_id),
+            "ExpressionStmt": ExpressionStmt(node_span, literal, source_id=source_id),
             "LiteralExpr": literal,
             "IdentifierExpr": identifier,
-            "UnaryExpr": UnaryExpr(
-                node_span, "-", literal, source_id=source_id
-            ),
+            "UnaryExpr": UnaryExpr(node_span, "-", literal, source_id=source_id),
             "BinaryExpr": BinaryExpr(
                 node_span,
                 literal,
                 "+",
-                LiteralExpr(
-                    span(30, 40), 8, source_id=source_id
-                ),
+                LiteralExpr(span(30, 40), 8, source_id=source_id),
                 source_id=source_id,
             ),
-            "GroupingExpr": GroupingExpr(
-                node_span, literal, source_id=source_id
-            ),
+            "GroupingExpr": GroupingExpr(node_span, literal, source_id=source_id),
             "AssignExpr": AssignExpr(
                 node_span,
-                IdentifierExpr(
-                    span(5, 10), "target", source_id=source_id
-                ),
-                LiteralExpr(
-                    span(20, 25), 9, source_id=source_id
-                ),
+                IdentifierExpr(span(5, 10), "target", source_id=source_id),
+                LiteralExpr(span(20, 25), 9, source_id=source_id),
                 source_id=source_id,
             ),
             "CallExpr": call,
@@ -638,8 +581,6 @@ class ASTIdentityFingerprintTests(unittest.TestCase):
                     fingerprint,
                     r"^zen-ast-sha256-v1:[0-9a-f]{64}$",
                 )
-
-
 
     def test_v02_type_annotation_is_rejected_by_v1_fingerprint(self):
         typed_program = parse("let a: Array<Integer> = source")
@@ -714,15 +655,9 @@ class ASTIdentityFingerprintTests(unittest.TestCase):
         span = SourceSpan(1, 1, 1, 20)
 
         literal = LiteralExpr(span, 42, source_id=source_id)
-        expression = UnaryExpr(
-            span, "!", literal, source_id=source_id
-        )
-        statement = ExpressionStmt(
-            span, expression, source_id=source_id
-        )
-        program = Program(
-            span, (statement,), source_id=source_id
-        )
+        expression = UnaryExpr(span, "!", literal, source_id=source_id)
+        statement = ExpressionStmt(span, expression, source_id=source_id)
+        program = Program(span, (statement,), source_id=source_id)
 
         object.__setattr__(expression, "operand", expression)
 
@@ -738,12 +673,8 @@ class ASTIdentityFingerprintTests(unittest.TestCase):
         source_id = SourceIdentifier("reused-node-test")
         span = SourceSpan(1, 1, 1, 20)
 
-        statement = ReturnStmt(
-            span, None, source_id=source_id
-        )
-        program = Program(
-            span, (), source_id=source_id
-        )
+        statement = ReturnStmt(span, None, source_id=source_id)
+        program = Program(span, (), source_id=source_id)
 
         object.__setattr__(
             program,
@@ -766,15 +697,9 @@ class ASTIdentityFingerprintTests(unittest.TestCase):
         source_id = SourceIdentifier("unsupported-node-test")
         span = SourceSpan(1, 1, 1, 20)
 
-        literal = UnsupportedLiteral(
-            span, 42, source_id=source_id
-        )
-        statement = ExpressionStmt(
-            span, literal, source_id=source_id
-        )
-        program = Program(
-            span, (statement,), source_id=source_id
-        )
+        literal = UnsupportedLiteral(span, 42, source_id=source_id)
+        statement = ExpressionStmt(span, literal, source_id=source_id)
+        program = Program(span, (statement,), source_id=source_id)
 
         with self.assertRaises(ASTFingerprintError) as context:
             fingerprint_ast(program)
@@ -796,12 +721,15 @@ class ASTIdentityFingerprintTests(unittest.TestCase):
             False,
         )
 
-        with patch(
-            "zen.ast.fingerprint.validate_ast",
-            return_value=incomplete_result,
+        with (
+            patch(
+                "zen.ast.fingerprint.validate_ast",
+                return_value=incomplete_result,
+            ),
+            self.assertRaises(ASTFingerprintError),
         ):
-            with self.assertRaises(ASTFingerprintError):
-                fingerprint_ast(make_program(42))
+            fingerprint_ast(make_program(42))
+
 
 if __name__ == "__main__":
     unittest.main()

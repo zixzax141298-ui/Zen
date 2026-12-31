@@ -6,14 +6,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
-from zen.limits import MAX_CALL_DEPTH, MAX_RUNTIME_STEPS, MAX_INTEGER_BITS
-
-from zen.builtins import BUILTIN_ARITY
 from zen.ast.nodes import (
     ArrayLiteralExpr,
-    IndexAssignExpr,
-    IndexExpr,
-    TypeNode,
     AssignExpr,
     BinaryExpr,
     BlockStmt,
@@ -24,14 +18,19 @@ from zen.ast.nodes import (
     GroupingExpr,
     IdentifierExpr,
     IfStmt,
+    IndexAssignExpr,
+    IndexExpr,
     LiteralExpr,
     Program,
     ReturnStmt,
     Statement,
+    TypeNode,
     UnaryExpr,
     VarDecl,
     WhileStmt,
 )
+from zen.builtins import BUILTIN_ARITY
+from zen.limits import MAX_CALL_DEPTH, MAX_INTEGER_BITS, MAX_RUNTIME_STEPS
 
 
 class ZenRuntimeError(Exception):
@@ -39,9 +38,7 @@ class ZenRuntimeError(Exception):
 
     def __init__(self, message: str, line: int | None = None) -> None:
         self.line = line
-        super().__init__(
-            message if line is None else f"{message} (line {line})"
-        )
+        super().__init__(message if line is None else f"{message} (line {line})")
 
 
 RuntimeError = ZenRuntimeError
@@ -51,15 +48,11 @@ class MutationJournal:
     """Records environment mutations while a transaction is active."""
 
     def __init__(self) -> None:
-        self._entries: list[
-            tuple[Environment, str, bool, Any, bool]
-        ] | None = None
+        self._entries: list[tuple[Environment, str, bool, Any, bool]] | None = None
 
     def begin(self) -> None:
         if self._entries is not None:
-            raise ZenRuntimeError(
-                "A mutation transaction is already active"
-            )
+            raise ZenRuntimeError("A mutation transaction is already active")
         self._entries = []
 
     def record(self, env: Environment, name: str) -> None:
@@ -70,22 +63,16 @@ class MutationJournal:
         previous_value = env.values.get(name)
         was_constant = name in env.constants
 
-        self._entries.append(
-            (env, name, existed, previous_value, was_constant)
-        )
+        self._entries.append((env, name, existed, previous_value, was_constant))
 
     def commit(self) -> None:
         if self._entries is None:
-            raise ZenRuntimeError(
-                "No mutation transaction is active"
-            )
+            raise ZenRuntimeError("No mutation transaction is active")
         self._entries = None
 
     def rollback(self) -> None:
         if self._entries is None:
-            raise ZenRuntimeError(
-                "No mutation transaction is active"
-            )
+            raise ZenRuntimeError("No mutation transaction is active")
 
         entries = self._entries
         self._entries = None
@@ -102,7 +89,6 @@ class MutationJournal:
                 env.constants.discard(name)
 
 
-
 class ReturnSignal(Exception):
     def __init__(self, value: Any) -> None:
         self.value = value
@@ -113,9 +99,7 @@ class Environment:
     parent: Environment | None = None
     values: dict[str, Any] = field(default_factory=dict)
     constants: set[str] = field(default_factory=set)
-    journal: MutationJournal | None = field(
-        default=None, repr=False, compare=False
-    )
+    journal: MutationJournal | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.journal is None and self.parent is not None:
@@ -134,9 +118,7 @@ class Environment:
         while env is not None:
             if name in env.values:
                 if name in env.constants:
-                    raise ZenRuntimeError(
-                        f"Cannot assign to constant '{name}'"
-                    )
+                    raise ZenRuntimeError(f"Cannot assign to constant '{name}'")
 
                 if env.journal is not None:
                     env.journal.record(env, name)
@@ -210,8 +192,7 @@ def _checked_arithmetic(
                 and type(right) is int
                 and left != 0
                 and right != 0
-                and left.bit_length() + right.bit_length() - 1
-                > MAX_INTEGER_BITS
+                and left.bit_length() + right.bit_length() - 1 > MAX_INTEGER_BITS
             ):
                 _raise_integer_size_error(line)
             result = left * right
@@ -302,7 +283,7 @@ def _runtime_key(value: Any, line: int | None = None) -> str:
 class BuiltinFunction:
     """A reserved Array built-in (length, append, remove). Arguments are evaluated by the caller."""
 
-    __slots__ = ("name", "arity")
+    __slots__ = ("arity", "name")
 
     def __init__(self, name: str) -> None:
         self.name = name
@@ -336,7 +317,7 @@ def _element_key_of(array_key: str) -> str:
         or len(array_key) <= len("Array<>")
     ):
         raise ZenRuntimeError(f"Malformed array type key: {array_key!r}")
-    return array_key[len("Array<"):-1]
+    return array_key[len("Array<") : -1]
 
 
 def _is_primitive(value: Any) -> bool:
@@ -346,9 +327,7 @@ def _is_primitive(value: Any) -> bool:
 def _primitive_equal(left: Any, right: Any) -> bool:
     """OQ-07: same-type primitive equality only; no function/object equality."""
     if not _is_primitive(left) or not _is_primitive(right):
-        raise ZenRuntimeError(
-            "Equality is only defined for primitive values"
-        )
+        raise ZenRuntimeError("Equality is only defined for primitive values")
     if type(left) is not type(right):
         return False
     return left == right
@@ -416,7 +395,9 @@ class Interpreter:
         self.env.assign(name, new_child)
         return value
 
-    def _call_builtin(self, fn: BuiltinFunction, arguments: tuple, line: int | None) -> Any:
+    def _call_builtin(
+        self, fn: BuiltinFunction, arguments: tuple, line: int | None
+    ) -> Any:
         if len(arguments) != fn.arity:
             raise ZenRuntimeError(
                 f"Expected {fn.arity} arguments but got {len(arguments)}", line
@@ -438,7 +419,7 @@ class Interpreter:
             raise ZenRuntimeError("remove() index must be an Integer", line)
         if index < 0 or index >= len(arr.items):
             raise ZenRuntimeError("Array index out of bounds", line)
-        return ArrayValue(arr.element_key, arr.items[:index] + arr.items[index + 1:])
+        return ArrayValue(arr.element_key, arr.items[:index] + arr.items[index + 1 :])
 
     def begin_transaction(self) -> None:
         self._mutation_journal.begin()
@@ -501,13 +482,9 @@ class Interpreter:
                 cond = self._evaluate(stmt.condition)
                 if not _is_bool(cond):
                     line = (
-                        stmt.condition.span.start_line
-                        if stmt.condition.span
-                        else None
+                        stmt.condition.span.start_line if stmt.condition.span else None
                     )
-                    raise ZenRuntimeError(
-                        "while condition must be a Boolean", line
-                    )
+                    raise ZenRuntimeError("while condition must be a Boolean", line)
                 if cond is not True:
                     break
                 result = self._execute(stmt.body)
@@ -534,9 +511,7 @@ class Interpreter:
         span = getattr(expr, "span", None)
         self._tick(span.start_line if span else None)
         if isinstance(expr, LiteralExpr):
-            return _check_integer_size(
-                expr.value, span.start_line if span else None
-            )
+            return _check_integer_size(expr.value, span.start_line if span else None)
         if isinstance(expr, IdentifierExpr):
             return _check_integer_size(
                 self.env.get(expr.name),
@@ -606,9 +581,7 @@ class Interpreter:
                         "Operand of unary '-' must be a number",
                         expr.span.start_line if expr.span else None,
                     )
-                return _check_integer_size(
-                    -operand, span.start_line if span else None
-                )
+                return _check_integer_size(-operand, span.start_line if span else None)
             raise ZenRuntimeError(f"Unknown unary operator '{expr.operator}'")
         if isinstance(expr, BinaryExpr):
             op = expr.operator
@@ -654,14 +627,10 @@ class Interpreter:
                         right,
                         span.start_line if span else None,
                     )
-                raise ZenRuntimeError(
-                    "Operands of '+' must be numbers"
-                )
+                raise ZenRuntimeError("Operands of '+' must be numbers")
             if op in ("-", "*", "/", "%"):
                 if not _is_number(left) or not _is_number(right):
-                    raise ZenRuntimeError(
-                        f"Operands of '{op}' must be numbers"
-                    )
+                    raise ZenRuntimeError(f"Operands of '{op}' must be numbers")
                 return _checked_arithmetic(
                     op,
                     left,
@@ -670,9 +639,7 @@ class Interpreter:
                 )
             if op in ("<", "<=", ">", ">="):
                 if not _is_number(left) or not _is_number(right):
-                    raise ZenRuntimeError(
-                        f"Operands of '{op}' must be numbers"
-                    )
+                    raise ZenRuntimeError(f"Operands of '{op}' must be numbers")
                 if op == "<":
                     return left < right
                 if op == "<=":
@@ -686,9 +653,7 @@ class Interpreter:
                 return not _primitive_equal(left, right)
             raise ZenRuntimeError(f"Unknown binary operator '{op}'")
         if isinstance(expr, IndexAssignExpr):
-            return self._evaluate_index_assign(
-                expr, span.start_line if span else None
-            )
+            return self._evaluate_index_assign(expr, span.start_line if span else None)
         if isinstance(expr, CallExpr):
             callee = self._evaluate(expr.callee)
             if isinstance(callee, BuiltinFunction):
@@ -703,9 +668,7 @@ class Interpreter:
                     f"Expected {callee.arity()} arguments but got {len(args)}"
                 )
             return self._call(callee, args)
-        raise ZenRuntimeError(
-            f"Unsupported expression type: {type(expr).__name__}"
-        )
+        raise ZenRuntimeError(f"Unsupported expression type: {type(expr).__name__}")
 
     def _evaluate_expected(self, expr: Expression, key: str) -> Any:
         """Evaluate ``expr`` in a context expecting type ``key`` (v0.2)."""

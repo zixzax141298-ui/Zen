@@ -2,12 +2,25 @@ import unittest
 
 from zen import parse
 from zen.ast import (
-    AssignExpr, BinaryExpr, BlockStmt, CallExpr, ExpressionStmt, IdentifierExpr,
-    IfStmt, LiteralExpr, Program, SourceSpan,
+    AssignExpr,
+    BinaryExpr,
+    BlockStmt,
+    CallExpr,
+    ExpressionStmt,
+    IdentifierExpr,
+    IfStmt,
+    LiteralExpr,
+    Program,
+    SourceSpan,
 )
 from zen.ast.validation import (
-    count_nodes, detect_cycles, detect_reused_nodes, measure_depth,
-    require_child_span, require_ordered_children, validate_ast,
+    count_nodes,
+    detect_cycles,
+    detect_reused_nodes,
+    measure_depth,
+    require_child_span,
+    require_ordered_children,
+    validate_ast,
 )
 
 
@@ -107,9 +120,10 @@ class AstStructuralValidationTests(unittest.TestCase):
         self.assertEqual(IdentifierExpr(sp(1, 2), "").name, "")
         left = LiteralExpr(sp(1, 2), 1)
         right = LiteralExpr(sp(3, 4), 2)
-        self.assertEqual(BinaryExpr(sp(1, 4), left, "not-a-lexer-token", right).operator, "not-a-lexer-token")
-
-
+        self.assertEqual(
+            BinaryExpr(sp(1, 4), left, "not-a-lexer-token", right).operator,
+            "not-a-lexer-token",
+        )
 
     def test_validator_rejects_unknown_type_name(self):
         program = parse("let a: Array<Integer> = []")
@@ -146,7 +160,6 @@ class AstStructuralValidationTests(unittest.TestCase):
         self.assertFalse(result.is_valid)
         self.assertFalse(result.complete)
         self.assertIn("AST_TYPED_VAR_INITIALIZER_MISSING", codes)
-
 
     def test_validator_rejects_primitive_type_with_element(self):
         program = parse("let a: Array<Integer> = []")
@@ -186,6 +199,7 @@ class AstStructuralValidationTests(unittest.TestCase):
         self.assertFalse(result.is_valid)
         self.assertFalse(result.complete)
         self.assertIn("AST_VAR_TYPE_ANNOTATION_INVALID", codes)
+
 
 if __name__ == "__main__":
     unittest.main()

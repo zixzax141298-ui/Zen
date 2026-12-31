@@ -1,17 +1,20 @@
 """Typed contracts between the sandbox runtime and an OS isolation backend."""
+
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from types import MappingProxyType
 from pathlib import Path
-from typing import Mapping, Protocol
+from types import MappingProxyType
+from typing import Protocol
 
-
-REQUIRED_CONTROLS = frozenset({
-    "process_isolation",
-    "filesystem_isolation",
-    "network_isolation",
-    "resource_limits",
-    "secret_isolation",
-})
+REQUIRED_CONTROLS = frozenset(
+    {
+        "process_isolation",
+        "filesystem_isolation",
+        "network_isolation",
+        "resource_limits",
+        "secret_isolation",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,17 +29,16 @@ class SandboxRequest:
             type(self.argv) is not tuple
             or not self.argv
             or any(
-                type(arg) is not str or not arg or "\x00" in arg
-                for arg in self.argv
+                type(arg) is not str or not arg or "\x00" in arg for arg in self.argv
             )
         ):
             raise ValueError("argv must be a non-empty tuple of valid strings")
 
         if not isinstance(self.cwd, Path):
-            raise ValueError("cwd must be a Path")
+            raise TypeError("cwd must be a Path")
 
         if not isinstance(self.environment, Mapping):
-            raise ValueError("environment must be a mapping")
+            raise TypeError("environment must be a mapping")
 
         snapshot = {}
         for key, value in self.environment.items():
@@ -53,9 +55,7 @@ class SandboxRequest:
         if type(self.stdin) is not bytes:
             raise ValueError("stdin must be bytes")
 
-        object.__setattr__(
-            self, "environment", MappingProxyType(snapshot)
-        )
+        object.__setattr__(self, "environment", MappingProxyType(snapshot))
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,10 +122,7 @@ class SandboxOutputCollector:
     def __init__(self, max_output_bytes: int):
         from threading import Lock
 
-        if (
-            type(max_output_bytes) is not int
-            or max_output_bytes <= 0
-        ):
+        if type(max_output_bytes) is not int or max_output_bytes <= 0:
             raise ValueError("max_output_bytes must be a positive integer")
 
         self._limit = max_output_bytes

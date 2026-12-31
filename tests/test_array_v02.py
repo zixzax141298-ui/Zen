@@ -53,7 +53,9 @@ class ArrayParseTests(unittest.TestCase):
     # AV2-P-06: index assignment is accepted (value semantics, see test_array_v02_ops.py).
     def test_index_assignment_parses(self):
         program = parse("let a = [1]\na[0] = 2")
-        self.assertEqual(type(program.statements[1].expression).__name__, "IndexAssignExpr")
+        self.assertEqual(
+            type(program.statements[1].expression).__name__, "IndexAssignExpr"
+        )
 
     # AV2-P-07: v0.1 grammar still rejects bare brackets as statements.
     def test_v01_rejections_unchanged(self):
@@ -72,9 +74,7 @@ class ArrayRuntimeTests(unittest.TestCase):
 
     # AV2-R-03: empty typed literal and reassignment of same type.
     def test_empty_typed_literal_and_reassign(self):
-        self.assertEqual(
-            execute("let a: Array<Integer> = []\na = [4]\na[0]"), 4
-        )
+        self.assertEqual(execute("let a: Array<Integer> = []\na = [4]\na[0]"), 4)
 
     # AV2-R-04: out-of-bounds read is an error (D-7 recommended policy, ASSUMED).
     def test_out_of_bounds_is_error(self):
@@ -95,9 +95,7 @@ class ArrayRuntimeTests(unittest.TestCase):
     # AV2-R-07: dynamically typed element is checked at runtime (limitation:
     # static analysis cannot see the type of x).
     def test_dynamic_element_type_checked_at_runtime(self):
-        program = parse(
-            "fn f() { return true }\nlet a: Array<Integer> = [f()]"
-        )
+        program = parse("fn f() { return true }\nlet a: Array<Integer> = [f()]")
         analyzer_codes = [d.code for d in SemanticAnalyzer().analyze(program)]
         self.assertEqual(analyzer_codes, [])
         with self.assertRaises(ZenRuntimeError):
@@ -105,9 +103,7 @@ class ArrayRuntimeTests(unittest.TestCase):
 
     # AV2-R-08: assignment of another Array type to a typed variable fails at runtime.
     def test_dynamic_assignment_type_checked_at_runtime(self):
-        program = parse(
-            "let a = [1]\nlet b = [true]\na = b"
-        )
+        program = parse("let a = [1]\nlet b = [true]\na = b")
         with self.assertRaises(ZenRuntimeError):
             Interpreter().interpret(program)
 
@@ -179,7 +175,9 @@ class ArrayIntegrationTests(unittest.TestCase):
 
     # AV2-I-03: v0.1 programs still fingerprint.
     def test_v01_fingerprint_unchanged_path(self):
-        self.assertTrue(fingerprint_ast(parse("let x = 1")).startswith(FINGERPRINT_PREFIX))
+        self.assertTrue(
+            fingerprint_ast(parse("let x = 1")).startswith(FINGERPRINT_PREFIX)
+        )
 
     # AV2-I-04: IR/C backend fails closed on Array programs.
     def test_ir_lowering_fails_closed(self):
