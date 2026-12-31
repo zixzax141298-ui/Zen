@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Callable
 
 from zen_platform.payment import (
+    PaymentCheckout,
     PaymentIntent,
     PaymentIntentConflict,
     PaymentVerificationError,
@@ -100,7 +101,7 @@ class SQLitePaymentIntentRepository:
             if str(mode).lower() != "wal":
                 raise RuntimeError("SQLite WAL mode is required")
             version = int(connection.execute("PRAGMA user_version").fetchone()[0])
-            if version not in (0, 1):
+            if version not in (0, 1, 2):
                 raise RuntimeError("unsupported payment database schema version")
             connection.execute(
                 """
@@ -111,16 +112,32 @@ class SQLitePaymentIntentRepository:
                     currency TEXT NOT NULL CHECK(currency = 'IDR'),
                     state TEXT NOT NULL CHECK(state IN ('pending', 'paid')),
                     provider_transaction_id TEXT UNIQUE,
+                    checkout_token TEXT,
+                    checkout_url TEXT,
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL
                 )
                 """
             )
+            columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(payment_intents)"
+                ).fetchall()
+            }
+            if "checkout_token" not in columns:
+                connection.execute(
+                    "ALTER TABLE payment_intents ADD COLUMN checkout_token TEXT"
+                )
+            if "checkout_url" not in columns:
+                connection.execute(
+                    "ALTER TABLE payment_intents ADD COLUMN checkout_url TEXT"
+                )
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS payment_intents_state_created "
                 "ON payment_intents(state, created_at)"
             )
-            connection.execute("PRAGMA user_version=1")
+            connection.execute("PRAGMA user_version=2")
         finally:
             connection.close()
 
@@ -180,6 +197,91 @@ class SQLitePaymentIntentRepository:
         if row is None:
             raise PaymentVerificationError("Trusted payment intent was not found")
         return self._to_intent(row)
+
+    def get_checkout(self, order_id: str) -> PaymentCheckout | None:
+        if type(order_id) is not str or not _ORDER_ID.fullmatch(order_id):
+            raise PaymentVerificationError("Payment order ID is invalid")
+        connection = self._connect()
+        try:
+            row = connection.execute(
+                "SELECT state, checkout_token, checkout_url FROM payment_intents "
+                "WHERE order_id=?",
+                (order_id,),
+            ).fetchone()
+        finally:
+            connection.close()
+        if row is None:
+            raise PaymentVerificationError("Trusted payment intent was not found")
+        if row["state"] == "paid":
+            raise PaymentIntentConflict("payment order is already paid")
+        token = row["checkout_token"]
+        redirect_url = row["checkout_url"]
+        if token is None and redirect_url is None:
+            return None
+        if (
+            type(token) is not str
+            or not token
+            or type(redirect_url) is not str
+            or not redirect_url.startswith("https://")
+        ):
+            raise PaymentIntentConflict("stored checkout session is incomplete")
+        return PaymentCheckout(order_id, token, redirect_url)
+
+    def save_checkout(self, checkout: PaymentCheckout) -> PaymentCheckout:
+        if (
+            not isinstance(checkout, PaymentCheckout)
+            or type(checkout.order_id) is not str
+            or not _ORDER_ID.fullmatch(checkout.order_id)
+            or type(checkout.token) is not str
+            or not checkout.token
+            or len(checkout.token) > 4096
+            or type(checkout.redirect_url) is not str
+            or not checkout.redirect_url.startswith("https://")
+            or len(checkout.redirect_url) > 4096
+        ):
+            raise ValueError("checkout session is invalid")
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT state, checkout_token, checkout_url FROM payment_intents "
+                "WHERE order_id=?",
+                (checkout.order_id,),
+            ).fetchone()
+            if row is None:
+                raise PaymentVerificationError("Trusted payment intent was not found")
+            if row["state"] == "paid":
+                raise PaymentIntentConflict("payment order is already paid")
+            token = row["checkout_token"]
+            redirect_url = row["checkout_url"]
+            if token is not None or redirect_url is not None:
+                if (
+                    type(token) is not str
+                    or not token
+                    or type(redirect_url) is not str
+                    or not redirect_url.startswith("https://")
+                ):
+                    raise PaymentIntentConflict("stored checkout session is incomplete")
+                connection.commit()
+                return PaymentCheckout(checkout.order_id, token, redirect_url)
+            connection.execute(
+                "UPDATE payment_intents SET checkout_token=?, checkout_url=?, "
+                "updated_at=? WHERE order_id=? AND state='pending' "
+                "AND checkout_token IS NULL AND checkout_url IS NULL",
+                (
+                    checkout.token,
+                    checkout.redirect_url,
+                    float(self._clock()),
+                    checkout.order_id,
+                ),
+            )
+            connection.commit()
+            return checkout
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     def mark_paid(self, order_id: str, transaction_id: str) -> None:
         if type(order_id) is not str or not _ORDER_ID.fullmatch(order_id):
