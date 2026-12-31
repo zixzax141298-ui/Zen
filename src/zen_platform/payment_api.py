@@ -205,9 +205,10 @@ class PaymentAPI:
                 return None
             if message.get("type") != "http.request":
                 continue
-            chunks.extend(message.get("body", b""))
-            if len(chunks) > MAX_BODY_BYTES:
+            chunk = message.get("body", b"")
+            if type(chunk) is not bytes or len(chunk) > MAX_BODY_BYTES - len(chunks):
                 return None
+            chunks.extend(chunk)
             if not message.get("more_body", False):
                 break
         try:
