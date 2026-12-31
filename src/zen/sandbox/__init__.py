@@ -10,6 +10,15 @@ from .contracts import (
     SandboxUnavailableError,
 )
 from .gvisor_backend import GVisorBackend
+from .delegated_cgroup_manager import (
+    DelegatedCgroup,
+    DelegatedCgroupError,
+    DelegatedCgroupManager,
+)
+from .execution_engine import ExecutionEngine, ExecutionEngineError
+from .process_manager import ProcessHandle, ProcessManager, ProcessTermination
+from .recovery_manager import RecoveryManager, RecoveryResult
+from .runtime_manager import RuntimeManager, SandboxLifecycle
 from .gvisor_host import GVisorHostProbe, HostCapabilityEvidence
 from .policy import SandboxPolicy
 from .resource_manager import ResourceLimits, limits_for_policy
@@ -21,6 +30,11 @@ __all__ = [
     "CgroupObservationError",
     "CgroupV2Manager",
     "CgroupV2Snapshot",
+    "DelegatedCgroup",
+    "DelegatedCgroupError",
+    "DelegatedCgroupManager",
+    "ExecutionEngine",
+    "ExecutionEngineError",
     "GVisorBackend",
     "GVisorHostProbe",
     "HostCapabilityEvidence",
@@ -32,4 +46,11 @@ __all__ = [
     "SandboxResult",
     "SandboxRuntime",
     "SandboxUnavailableError",
+    "ProcessHandle",
+    "ProcessManager",
+    "ProcessTermination",
+    "RecoveryManager",
+    "RecoveryResult",
+    "RuntimeManager",
+    "SandboxLifecycle",
 ]
