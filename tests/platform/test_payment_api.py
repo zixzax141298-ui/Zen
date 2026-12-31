@@ -283,6 +283,22 @@ def test_webhook_credits_only_canonical_success_and_is_idempotent():
     assert intents.paid["zen-order-1"] == "midtrans-txn-1"
 
 
+def test_webhook_returns_retryable_status_when_canonical_payment_is_pending():
+    app, intents, provider, ledger = _app()
+    intents.create(PaymentIntent("zen-order-pending", "tenant-a", Decimal("19000")))
+
+    status, body = _request(
+        app,
+        "/webhooks/midtrans",
+        {"order_id": "zen-order-pending"},
+        headers=[(b"content-type", b"application/json")],
+    )
+
+    assert status == 503
+    assert body == {"error": "payment status is not settled yet"}
+    assert ledger.credits == {}
+
+
 def test_webhook_requires_json_and_enforces_body_limit():
     app, intents, provider, ledger = _app()
     status, _ = _request(
