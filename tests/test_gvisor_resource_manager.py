@@ -56,7 +56,9 @@ def _write_cgroup(
 def test_cgroup_manager_reports_exact_limit_readback(tmp_path):
     root = tmp_path / "cgroup"
     root.mkdir()
-    policy = SandboxPolicy(tmp_path, max_cpu_millicores=500, max_memory_bytes=64 * 1024 * 1024)
+    policy = SandboxPolicy(
+        tmp_path, max_cpu_millicores=500, max_memory_bytes=64 * 1024 * 1024
+    )
     _write_cgroup(root / "zen-0123456789abcdef01234567")
     snapshot = CgroupV2Manager(root).inspect("zen-0123456789abcdef01234567", policy)
     assert snapshot.matched_limits == (
@@ -72,7 +74,9 @@ def test_cgroup_manager_reports_exact_limit_readback(tmp_path):
 def test_cgroup_manager_does_not_claim_all_limits_when_one_differs(tmp_path):
     root = tmp_path / "cgroup"
     root.mkdir()
-    policy = SandboxPolicy(tmp_path, max_cpu_millicores=500, max_memory_bytes=64 * 1024 * 1024)
+    policy = SandboxPolicy(
+        tmp_path, max_cpu_millicores=500, max_memory_bytes=64 * 1024 * 1024
+    )
     _write_cgroup(root / "zen-0123456789abcdef01234567", cpu="max 100000")
     snapshot = CgroupV2Manager(root).inspect("zen-0123456789abcdef01234567", policy)
     assert "cpu.max" not in snapshot.matched_limits
