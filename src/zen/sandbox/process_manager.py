@@ -5,6 +5,7 @@ processes which deliberately escape the group have stopped. Production
 workload-wide termination must additionally be tied to the delegated cgroup
 or runsc container lifecycle and independently verified.
 """
+
 from __future__ import annotations
 
 import os
@@ -63,14 +64,25 @@ class ProcessManager:
             raise TypeError("environment must be a mapping")
         env: dict[str, str] = {}
         for key, value in environment.items():
-            if (type(key) is not str or not key or "=" in key or "\x00" in key
-                    or type(value) is not str or "\x00" in value):
+            if (
+                type(key) is not str
+                or not key
+                or "=" in key
+                or "\x00" in key
+                or type(value) is not str
+                or "\x00" in value
+            ):
                 raise ValueError("environment contains an invalid entry")
             env[key] = value
         proc = subprocess.Popen(
-            list(argv), cwd=workdir, env=env, stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            close_fds=True, start_new_session=True,
+            list(argv),
+            cwd=workdir,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            start_new_session=True,
         )
         handle = ProcessHandle(proc.pid, proc.pid)
         with self._lock:
@@ -90,7 +102,11 @@ class ProcessManager:
     def terminate(
         self, handle: ProcessHandle, *, grace_seconds: float = 1.0
     ) -> ProcessTermination:
-        if type(handle) is not ProcessHandle or handle.pid <= 0 or handle.process_group_id <= 0:
+        if (
+            type(handle) is not ProcessHandle
+            or handle.pid <= 0
+            or handle.process_group_id <= 0
+        ):
             raise ValueError("invalid process handle")
         if type(grace_seconds) not in (int, float) or grace_seconds < 0:
             raise ValueError("grace_seconds must be non-negative")
@@ -106,7 +122,9 @@ class ProcessManager:
         except OSError:
             pass
         deadline = time.monotonic() + float(grace_seconds)
-        while time.monotonic() < deadline and self._group_exists(handle.process_group_id):
+        while time.monotonic() < deadline and self._group_exists(
+            handle.process_group_id
+        ):
             time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
         if self._group_exists(handle.process_group_id):
             try:
