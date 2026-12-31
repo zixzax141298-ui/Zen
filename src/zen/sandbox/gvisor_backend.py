@@ -809,6 +809,7 @@ class GVisorBackend:
         stop_detail = ""
 
         if container_was_registered:
+
             def request_termination() -> None:
                 if report.termination_attempted:
                     return
@@ -840,9 +841,7 @@ class GVisorBackend:
             # A normal runsc run exit is not proof that the container stopped.
             report.stop_verification_attempted = True
             try:
-                verified, stop_detail = self._verify_stopped(
-                    runtime, container_id, env
-                )
+                verified, stop_detail = self._verify_stopped(runtime, container_id, env)
             except Exception as exc:  # noqa: BLE001 - Treat unexpected stop-verification failures as unverified.
                 verified = False
                 stop_detail = f"state query error:{type(exc).__name__}"
