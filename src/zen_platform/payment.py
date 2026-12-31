@@ -253,6 +253,10 @@ class MidtransSnapProvider:
             raise PaymentVerificationError("Midtrans transaction ID is missing")
         if transaction_status == "pending":
             raise PaymentNotSettledError("Midtrans payment is not settled yet")
+        if response.get("status_code") != "200":
+            raise PaymentVerificationError(
+                "Midtrans transaction status code is not successful"
+            )
         if transaction_status != "settlement" and not (
             transaction_status == "capture" and fraud_status == "accept"
         ):
