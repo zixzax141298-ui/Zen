@@ -36,6 +36,10 @@ class PaymentVerificationError(PaymentError):
     """A provider notification or status could not be verified."""
 
 
+class PaymentNotSettledError(PaymentVerificationError):
+    """The provider confirms that the transaction has not settled yet."""
+
+
 @dataclass(frozen=True, slots=True)
 class PaymentIntent:
     """Trusted server-side mapping between an order and its billing account."""
@@ -221,12 +225,12 @@ class MidtransSnapProvider:
             raise PaymentVerificationError("Midtrans order ID does not match")
         if type(transaction_id) is not str or not transaction_id:
             raise PaymentVerificationError("Midtrans transaction ID is missing")
-        if transaction_status == "settlement":
-            pass
-        elif transaction_status == "capture" and fraud_status == "accept":
-            pass
-        else:
-            raise PaymentVerificationError("Midtrans payment is not settled")
+        if transaction_status == "pending":
+            raise PaymentNotSettledError("Midtrans payment is not settled yet")
+        if transaction_status != "settlement" and not (
+            transaction_status == "capture" and fraud_status == "accept"
+        ):
+            raise PaymentVerificationError("Midtrans payment state is not eligible for credit")
         try:
             amount = self._validate_idr_amount(Decimal(str(response["gross_amount"])))
         except (KeyError, InvalidOperation, ValueError):
