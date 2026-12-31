@@ -1,0 +1,172 @@
+"""Security and contract tests for workspace, network, secrets and audit evidence."""
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from zen.sandbox.audit_evidence import AuditEvidenceJournal, AuditEvidenceError
+from zen.sandbox.network_policy import (
+    NetworkDestination, NetworkEnforcementEvidence, NetworkPolicy,
+    NetworkPolicyError, NetworkPolicyManager,
+)
+from zen.sandbox.secrets import (
+    SecretAccessError, SecretAccessPolicy, SecretBroker, SecretDeliveryReceipt,
+    SecretReference,
+)
+from zen.sandbox.workspace import WorkspaceError, WorkspaceManager
+
+
+def test_workspace_persists_files_with_private_permissions(tmp_path: Path) -> None:
+    manager = WorkspaceManager(tmp_path / "workspaces")
+    workspace = manager.create("zen-work01")
+    manager.write_file("zen-work01", "src/main.py", b"print('ok')")
+    assert manager.read_file("zen-work01", "src/main.py") == b"print('ok')"
+    assert workspace.stat().st_mode & 0o077 == 0
+
+
+@pytest.mark.parametrize("path", ["../escape", "/etc/passwd", "a/../../escape"])
+def test_workspace_rejects_traversal(tmp_path: Path, path: str) -> None:
+    manager = WorkspaceManager(tmp_path / "workspaces")
+    manager.create("zen-work02")
+    with pytest.raises(WorkspaceError):
+        manager.resolve("zen-work02", path)
+
+
+def test_workspace_rejects_symlink_escape(tmp_path: Path) -> None:
+    manager = WorkspaceManager(tmp_path / "workspaces")
+    workspace = manager.create("zen-work03")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (workspace / "escape").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(WorkspaceError):
+        manager.resolve("zen-work03", "escape/file")
+
+
+def test_workspace_enforces_file_size(tmp_path: Path) -> None:
+    manager = WorkspaceManager(tmp_path / "workspaces", max_file_bytes=3)
+    manager.create("zen-work04")
+    with pytest.raises(WorkspaceError, match="size"):
+        manager.write_file("zen-work04", "large.bin", b"four")
+
+
+def test_network_policy_defaults_to_deny_all() -> None:
+    assert NetworkPolicy().destinations == ()
+
+
+def test_network_policy_rejects_private_and_wildcard_destinations() -> None:
+    with pytest.raises(ValueError):
+        NetworkDestination("127.0.0.1", 443)
+    with pytest.raises(ValueError):
+        NetworkDestination("*.example.com", 443)
+
+
+def test_network_policy_requires_independent_matching_evidence() -> None:
+    policy = NetworkPolicy((NetworkDestination("example.com", 443),))
+    backend = Mock()
+    backend.apply_and_verify.return_value = NetworkEnforcementEvidence(
+        policy.digest, True, True, "evidence-1"
+    )
+    evidence = NetworkPolicyManager().enforce("zen-net01", policy, backend)
+    assert evidence.verified is True
+
+
+def test_network_policy_fails_closed_on_mismatched_evidence() -> None:
+    policy = NetworkPolicy((NetworkDestination("example.com", 443),))
+    backend = Mock()
+    backend.apply_and_verify.return_value = NetworkEnforcementEvidence(
+        "0" * 64, True, True, "evidence-2"
+    )
+    with pytest.raises(NetworkPolicyError, match="unverified"):
+        NetworkPolicyManager().enforce("zen-net02", policy, backend)
+
+
+def test_secret_broker_delivers_only_with_explicit_scope() -> None:
+    reference = SecretReference("project/db-password", "v1")
+    policy = SecretAccessPolicy(
+        "agent-1", "zen-secret01", frozenset({reference})
+    )
+    provider = Mock()
+    provider.get.return_value = b"secret-value"
+    backend = Mock()
+    backend.deliver.return_value = SecretDeliveryReceipt(
+        reference.secret_id, "zen-secret01", True, True, "receipt-1"
+    )
+    audit = Mock()
+    receipt = SecretBroker(provider, backend, audit).deliver(
+        reference, policy, principal_id="agent-1", sandbox_id="zen-secret01"
+    )
+    assert receipt.verified is True
+    assert backend.deliver.call_args.args[2] == b"secret-value"
+    assert audit.call_count == 2
+
+
+def test_secret_broker_rejects_scope_mismatch_before_provider_lookup() -> None:
+    reference = SecretReference("project/db-password", "v1")
+    policy = SecretAccessPolicy("agent-1", "zen-secret02", frozenset({reference}))
+    provider = Mock()
+    backend = Mock()
+    with pytest.raises(SecretAccessError, match="scope"):
+        SecretBroker(provider, backend).deliver(
+            reference, policy, principal_id="agent-2", sandbox_id="zen-secret02"
+        )
+    provider.get.assert_not_called()
+
+
+def test_secret_broker_rejects_unverified_delivery() -> None:
+    reference = SecretReference("project/api-token", "v1")
+    policy = SecretAccessPolicy("agent-1", "zen-secret03", frozenset({reference}))
+    provider = Mock()
+    provider.get.return_value = b"token"
+    backend = Mock()
+    backend.deliver.return_value = SecretDeliveryReceipt(
+        reference.secret_id, "zen-secret03", True, False, "receipt-2"
+    )
+    with pytest.raises(SecretAccessError, match="verified"):
+        SecretBroker(provider, backend).deliver(
+            reference, policy, principal_id="agent-1", sandbox_id="zen-secret03"
+        )
+
+
+def test_audit_journal_appends_and_verifies_chain(tmp_path: Path) -> None:
+    journal = AuditEvidenceJournal(tmp_path / "audit" / "events.jsonl")
+    first = journal.append(
+        "sandbox.created", actor="control-plane", execution_id="exec-1",
+        attributes={"sandbox_id": "zen-audit01"},
+    )
+    second = journal.append(
+        "sandbox.stopped", actor="supervisor", execution_id="exec-1",
+        attributes={"stop_verified": True},
+    )
+    result = journal.verify()
+    assert first != second
+    assert result.valid is True
+    assert result.event_count == 2
+    assert result.head_hash == second
+
+
+def test_audit_journal_detects_tampering(tmp_path: Path) -> None:
+    path = tmp_path / "events.jsonl"
+    journal = AuditEvidenceJournal(path)
+    journal.append("sandbox.created", actor="control-plane", execution_id="exec-2")
+    path.write_bytes(path.read_bytes().replace(b"sandbox.created", b"sandbox.deleted"))
+    assert journal.verify().valid is False
+
+
+def test_audit_journal_rejects_secret_like_attributes(tmp_path: Path) -> None:
+    journal = AuditEvidenceJournal(tmp_path / "events.jsonl")
+    with pytest.raises(ValueError, match="sensitive"):
+        journal.append(
+            "secret.read", actor="agent", execution_id="exec-3",
+            attributes={"access_token": "must-not-be-recorded"},
+        )
+
+
+def test_audit_journal_refuses_to_append_to_corrupt_history(tmp_path: Path) -> None:
+    path = tmp_path / "events.jsonl"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("{broken}\n", encoding="utf-8")
+    journal = AuditEvidenceJournal(path)
+    with pytest.raises(AuditEvidenceError, match="integrity"):
+        journal.append("sandbox.created", actor="control-plane", execution_id="exec-4")
