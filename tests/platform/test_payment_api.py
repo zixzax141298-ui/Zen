@@ -122,12 +122,23 @@ def _checkout_headers():
     ]
 
 
-def test_checkout_uses_server_owned_plan_price_and_ignores_client_amount():
+def test_checkout_rejects_client_amount_and_tenant_and_uses_server_price():
     app, intents, provider, ledger = _app()
-    status, body = _request(
+
+    status, _ = _request(
         app,
         "/v1/payments/checkout",
         {"plan_id": "developer", "amount": 1, "tenant_id": "tenant-attacker"},
+        headers=_checkout_headers(),
+    )
+
+    assert status == 400
+    assert intents.items == {}
+
+    status, body = _request(
+        app,
+        "/v1/payments/checkout",
+        {"plan_id": "developer"},
         headers=_checkout_headers(),
     )
 
