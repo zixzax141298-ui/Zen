@@ -1027,13 +1027,18 @@ class GVisorBackendTests(unittest.TestCase):
         backend = GVisorBackend(command_runner=runner)
         state_dir = mock.Mock()
         runtime = RunscRuntimeInfo(
-            path="/usr/bin/runsc", version="test", platform="systrap",
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
             raw_version_output="test",
         )
         with mock.patch("zen.sandbox.gvisor_backend.time.sleep"):
             report = backend._cleanup(
-                runtime, "zen-normal-exit-still-running", state_dir,
-                container_was_registered=True, termination_required=False,
+                runtime,
+                "zen-normal-exit-still-running",
+                state_dir,
+                container_was_registered=True,
+                termination_required=False,
             )
 
         self.assertEqual(
