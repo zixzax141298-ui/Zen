@@ -230,7 +230,9 @@ class MidtransSnapProvider:
         if transaction_status != "settlement" and not (
             transaction_status == "capture" and fraud_status == "accept"
         ):
-            raise PaymentVerificationError("Midtrans payment state is not eligible for credit")
+            raise PaymentVerificationError(
+                "Midtrans payment state is not eligible for credit"
+            )
         try:
             amount = self._validate_idr_amount(Decimal(str(response["gross_amount"])))
         except (KeyError, InvalidOperation, ValueError):
