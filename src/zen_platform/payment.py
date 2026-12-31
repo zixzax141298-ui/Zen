@@ -105,8 +105,18 @@ class PaymentIntentRepository(Protocol):
         """Return the persisted Snap session, if one has already been created."""
         ...
 
-    def save_checkout(self, checkout: PaymentCheckout) -> PaymentCheckout:
-        """Persist one Snap session and return the canonical stored session."""
+    def claim_checkout(self, order_id: str) -> str | None:
+        """Acquire a bounded lease for creating the Snap session."""
+        ...
+
+    def save_checkout(
+        self, checkout: PaymentCheckout, *, claim_token: str
+    ) -> PaymentCheckout:
+        """Persist one Snap session under its active claim."""
+        ...
+
+    def release_checkout_claim(self, order_id: str, claim_token: str) -> None:
+        """Release a checkout claim after a provider failure."""
         ...
 
 
