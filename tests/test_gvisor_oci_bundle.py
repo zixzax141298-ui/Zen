@@ -1189,7 +1189,6 @@ class GVisorOCIBundleTests(unittest.TestCase):
                 workspace_dir=self.workspace,
             )
 
-
     def test_oci_config_contains_aggregate_cpu_quota(self):
         policy = replace(self.policy, max_cpu_millicores=500)
         config = build_oci_config(

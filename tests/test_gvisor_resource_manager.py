@@ -10,7 +10,9 @@ from zen.sandbox.resource_manager import build_oci_linux_resources, limits_for_p
 
 
 def test_resource_limits_map_to_oci_cpu_memory_swap_and_pids(tmp_path):
-    policy = SandboxPolicy(tmp_path, max_cpu_millicores=500, max_memory_bytes=64 * 1024 * 1024)
+    policy = SandboxPolicy(
+        tmp_path, max_cpu_millicores=500, max_memory_bytes=64 * 1024 * 1024
+    )
     resources = build_oci_linux_resources(policy)
     assert resources["cpu"] == {"quota": 50_000, "period": 100_000}
     assert resources["memory"] == {
@@ -33,7 +35,15 @@ def test_cpu_quota_is_derived_without_float_rounding(tmp_path):
     assert limits.cpu_period_microseconds == 100_000
 
 
-def _write_cgroup(path: Path, *, cpu="50000 100000", memory="67108864", swap="0", pids="256", populated="1"):
+def _write_cgroup(
+    path: Path,
+    *,
+    cpu="50000 100000",
+    memory="67108864",
+    swap="0",
+    pids="256",
+    populated="1",
+):
     path.mkdir(parents=True)
     (path / "cgroup.procs").write_text("1234\n")
     (path / "cpu.max").write_text(cpu + "\n")
@@ -49,7 +59,12 @@ def test_cgroup_manager_reports_exact_limit_readback(tmp_path):
     policy = SandboxPolicy(tmp_path, max_cpu_millicores=500, max_memory_bytes=64 * 1024 * 1024)
     _write_cgroup(root / "zen-0123456789abcdef01234567")
     snapshot = CgroupV2Manager(root).inspect("zen-0123456789abcdef01234567", policy)
-    assert snapshot.matched_limits == ("cpu.max", "memory.max", "memory.swap.max", "pids.max")
+    assert snapshot.matched_limits == (
+        "cpu.max",
+        "memory.max",
+        "memory.swap.max",
+        "pids.max",
+    )
     assert snapshot.configuration_status == "MATCHED"
     assert snapshot.populated == 1
 
@@ -72,6 +87,8 @@ def test_cgroup_manager_rejects_traversal_and_symlink(tmp_path):
         CgroupV2Manager(root).inspect("../outside", policy)
     outside = tmp_path / "outside"
     _write_cgroup(outside)
-    (root / "zen-0123456789abcdef01234567").symlink_to(outside, target_is_directory=True)
+    (root / "zen-0123456789abcdef01234567").symlink_to(
+        outside, target_is_directory=True
+    )
     with pytest.raises(CgroupObservationError):
         CgroupV2Manager(root).inspect("zen-0123456789abcdef01234567", policy)

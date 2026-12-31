@@ -48,8 +48,12 @@ class CgroupV2Snapshot:
             f"OBSERVED cgroup_populated={self.populated if self.populated is not None else 'UNKNOWN'}",
             f"OBSERVED cgroup_limit_configuration={self.configuration_status}",
         ]
-        lines.extend(f"OBSERVED cgroup_limit_match={name}" for name in self.matched_limits)
-        lines.append("NOTICE: configuration readback is not workload-under-load enforcement proof")
+        lines.extend(
+            f"OBSERVED cgroup_limit_match={name}" for name in self.matched_limits
+        )
+        lines.append(
+            "NOTICE: configuration readback is not workload-under-load enforcement proof"
+        )
         return tuple(lines)
 
 
@@ -65,7 +69,9 @@ class CgroupV2Manager:
             with path.open("rb") as handle:
                 data = handle.read(_MAX_READ_BYTES + 1)
         except OSError as exc:
-            raise CgroupObservationError(f"cannot read cgroup file: {path.name}") from exc
+            raise CgroupObservationError(
+                f"cannot read cgroup file: {path.name}"
+            ) from exc
         if len(data) > _MAX_READ_BYTES:
             raise CgroupObservationError(f"cgroup file too large: {path.name}")
         try:
@@ -87,10 +93,14 @@ class CgroupV2Manager:
             path = root / container_id
             resolved = path.resolve(strict=True)
         except (OSError, RuntimeError, ValueError) as exc:
-            raise CgroupObservationError("cgroup root or sandbox cgroup is unavailable") from exc
+            raise CgroupObservationError(
+                "cgroup root or sandbox cgroup is unavailable"
+            ) from exc
 
         if resolved.parent != root or resolved != path:
-            raise CgroupObservationError("sandbox cgroup must be a direct, non-symlink child")
+            raise CgroupObservationError(
+                "sandbox cgroup must be a direct, non-symlink child"
+            )
         if not (resolved / "cgroup.procs").is_file():
             raise CgroupObservationError("path is not a cgroup v2 directory")
 
@@ -113,14 +123,18 @@ class CgroupV2Manager:
             populated = None
 
         limits = limits_for_policy(policy)
-        expected_cpu = f"{limits.cpu_quota_microseconds} {limits.cpu_period_microseconds}"
+        expected_cpu = (
+            f"{limits.cpu_quota_microseconds} {limits.cpu_period_microseconds}"
+        )
         expected = {
             "cpu.max": expected_cpu,
             "memory.max": str(limits.memory_bytes),
             "memory.swap.max": "0",
             "pids.max": str(limits.pids),
         }
-        matched = tuple(name for name, value in expected.items() if values[name] == value)
+        matched = tuple(
+            name for name, value in expected.items() if values[name] == value
+        )
         return CgroupV2Snapshot(
             container_id=container_id,
             path=resolved,

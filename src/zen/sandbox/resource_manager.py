@@ -43,7 +43,9 @@ def limits_for_policy(policy: SandboxPolicy) -> ResourceLimits:
     if type(policy) is not SandboxPolicy:
         raise TypeError("policy must be a SandboxPolicy")
     return ResourceLimits(
-        cpu_quota_microseconds=policy.max_cpu_millicores * CPU_PERIOD_MICROSECONDS // 1000,
+        cpu_quota_microseconds=policy.max_cpu_millicores
+        * CPU_PERIOD_MICROSECONDS
+        // 1000,
         cpu_period_microseconds=CPU_PERIOD_MICROSECONDS,
         memory_bytes=policy.max_memory_bytes,
         swap_bytes=0,

@@ -298,7 +298,9 @@ class RealRunscLifecycleTests(unittest.TestCase):
         # Headroom check for an idle workload only; load is not exercised.
         self.assertLess(seen["peak"], 128)
         self.assertNotIn(str(os.getpid()), seen["cgroup.procs"].split())
-        self.assertIn("OBSERVED cgroup_limit_configuration=MATCHED", result.evidence_lines)
+        self.assertIn(
+            "OBSERVED cgroup_limit_configuration=MATCHED", result.evidence_lines
+        )
         self.assertFalse(seen["path"].exists(), "cgroup was not removed")
 
     def test_success_returns_output_with_verified_stop(self):
