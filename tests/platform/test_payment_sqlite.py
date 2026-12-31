@@ -120,8 +120,13 @@ def test_schema_v1_migrates_checkout_session_columns_without_losing_intents(tmp_
         }
     finally:
         connection.close()
-    assert version == 2
-    assert {"checkout_token", "checkout_url"}.issubset(columns)
+    assert version == 3
+    assert {
+        "checkout_token",
+        "checkout_url",
+        "checkout_claim_token",
+        "checkout_claimed_at",
+    }.issubset(columns)
 
 
 def test_checkout_session_survives_repository_restart_and_is_reused(tmp_path):
@@ -143,6 +148,32 @@ def test_checkout_session_survives_repository_restart_and_is_reused(tmp_path):
     assert second.get_checkout("zen-order-1") == checkout
     assert second.claim_checkout("zen-order-1") is None
 
+
+
+
+def test_expired_checkout_claim_can_be_recovered_without_stale_owner_overwrite(tmp_path):
+    now = {"value": 1000.0}
+    repository = SQLitePaymentIntentRepository(
+        tmp_path / "payments.sqlite3", clock=lambda: now["value"]
+    )
+    repository.create(_intent())
+
+    first_claim = repository.claim_checkout("zen-order-1")
+    assert first_claim is not None
+    now["value"] += 91
+    second_claim = repository.claim_checkout("zen-order-1")
+    assert second_claim is not None
+    assert second_claim != first_claim
+
+    checkout = PaymentCheckout(
+        "zen-order-1",
+        "snap-token",
+        "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token",
+    )
+    with pytest.raises(PaymentCheckoutInProgress):
+        repository.save_checkout(checkout, claim_token=first_claim)
+
+    assert repository.save_checkout(checkout, claim_token=second_claim) == checkout
 
 
 def test_checkout_claim_excludes_concurrent_creators_and_can_be_released(tmp_path):
