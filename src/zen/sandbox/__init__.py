@@ -1,5 +1,6 @@
-"""ZEAI sandbox isolation contracts and fail-closed runtime."""
+""""ZEAI sandbox isolation contracts and fail-closed runtime."""
 
+from .cgroup_manager import CgroupObservationError, CgroupV2Manager, CgroupV2Snapshot
 from .contracts import (
     REQUIRED_CONTROLS,
     CapabilityReport,
@@ -9,8 +10,18 @@ from .contracts import (
     SandboxUnavailableError,
 )
 from .gvisor_backend import GVisorBackend
+from .delegated_cgroup_manager import (
+    DelegatedCgroup,
+    DelegatedCgroupError,
+    DelegatedCgroupManager,
+)
+from .execution_engine import ExecutionEngine, ExecutionEngineError
+from .process_manager import ProcessHandle, ProcessManager, ProcessTermination
+from .recovery_manager import RecoveryManager, RecoveryResult
+from .runtime_manager import RuntimeManager, SandboxLifecycle
 from .gvisor_host import GVisorHostProbe, HostCapabilityEvidence
 from .policy import SandboxPolicy
+from .resource_manager import ResourceLimits, limits_for_policy
 from .runtime import SandboxRuntime
 from .workspace import WorkspaceError, WorkspaceManager
 from .network_policy import (
@@ -36,15 +47,32 @@ from .audit_evidence import (
 __all__ = [
     "REQUIRED_CONTROLS",
     "CapabilityReport",
+    "CgroupObservationError",
+    "CgroupV2Manager",
+    "CgroupV2Snapshot",
+    "DelegatedCgroup",
+    "DelegatedCgroupError",
+    "DelegatedCgroupManager",
+    "ExecutionEngine",
+    "ExecutionEngineError",
     "GVisorBackend",
     "GVisorHostProbe",
     "HostCapabilityEvidence",
     "SandboxExecutionError",
     "SandboxPolicy",
+    "ResourceLimits",
+    "limits_for_policy",
     "SandboxRequest",
     "SandboxResult",
     "SandboxRuntime",
     "SandboxUnavailableError",
+    "ProcessHandle",
+    "ProcessManager",
+    "ProcessTermination",
+    "RecoveryManager",
+    "RecoveryResult",
+    "RuntimeManager",
+    "SandboxLifecycle",
     "WorkspaceError",
     "WorkspaceManager",
     "NetworkDestination",
