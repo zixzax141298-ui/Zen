@@ -1,7 +1,8 @@
 """Payment-provider boundary and Midtrans Snap adapter.
 
-This module is an integration foundation. It does not expose an HTTP webhook
-server, persist payment intents, or enable live payments by itself.
+Durable payment-intent persistence lives in zen_platform.payment_sqlite;
+HTTP ingress is a separate ASGI layer. This module does not enable live
+payments or provide a production application composition by itself.
 """
 
 from __future__ import annotations
