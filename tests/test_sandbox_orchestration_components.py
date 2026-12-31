@@ -120,8 +120,12 @@ def test_recovery_manager_keeps_unknown_when_stop_is_unverified(tmp_path):
     state_root.mkdir()
     manager = RuntimeManager()
     item = manager.create("zen-recover02")
-    item = manager.transition(item.sandbox_id, "STARTING", expected_revision=item.revision)
-    item = manager.transition(item.sandbox_id, "RUNNING", expected_revision=item.revision)
+    item = manager.transition(
+        item.sandbox_id, "STARTING", expected_revision=item.revision
+    )
+    item = manager.transition(
+        item.sandbox_id, "RUNNING", expected_revision=item.revision
+    )
     recovery = RecoveryManager(
         state_root, manager, lambda _id: "running", lambda _id: False
     )
