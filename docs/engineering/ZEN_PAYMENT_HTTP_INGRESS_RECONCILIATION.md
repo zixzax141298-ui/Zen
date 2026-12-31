@@ -32,8 +32,8 @@ provider state is classified as `rejected`. Provider transport errors and
 unexpected per-order failures are classified as `retry`, and do not abort
 the rest of the bounded batch.
 
-Only canonical `settlement`, or `capture` with `fraud_status=accept`, can
-credit the ledger. Credit uses stable order-scoped idempotency and a payment
+Only canonical status-code `200` with `settlement`, or `capture` with
+`fraud_status=accept`, can credit the ledger. Credit uses stable order-scoped idempotency and a payment
 reference. The ledger and payment-intent database are separate SQLite
 transactions; recovery depends on repeating the same idempotent ledger credit.
 
