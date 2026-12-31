@@ -153,11 +153,14 @@ class MidtransSnapProvider:
         )
         token = response.get("token")
         redirect_url = response.get("redirect_url")
+        redirect = urllib.parse.urlsplit(redirect_url) if type(redirect_url) is str else None
+        expected_host = urllib.parse.urlsplit(self._base_url).netloc
         if (
             type(token) is not str
             or not token
-            or type(redirect_url) is not str
-            or not redirect_url.startswith("https://")
+            or redirect is None
+            or redirect.scheme != "https"
+            or redirect.netloc != expected_host
         ):
             raise PaymentProviderError("Midtrans returned an invalid checkout response")
         return PaymentCheckout(order_id, token, redirect_url)
@@ -205,7 +208,7 @@ class MidtransSnapProvider:
             amount = self._validate_idr_amount(Decimal(str(response["gross_amount"])))
         except (KeyError, InvalidOperation, ValueError):
             raise PaymentVerificationError("Midtrans amount is invalid") from None
-        currency = response.get("currency", _CURRENCY)
+        currency = response.get("currency")
         if currency != _CURRENCY:
             raise PaymentVerificationError("Midtrans currency is not IDR")
         return VerifiedPayment(
