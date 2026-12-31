@@ -7,6 +7,7 @@ workload enforcement until the workload is attached and observed separately.
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,8 +34,11 @@ class DelegatedCgroup:
 class DelegatedCgroupManager:
     """Manage children under an already delegated cgroup-v2 directory."""
 
-    def __init__(self, delegated_root: Path) -> None:
+    def __init__(
+        self, delegated_root: Path, mount_root: Path = Path("/sys/fs/cgroup")
+    ) -> None:
         self.root = Path(delegated_root)
+        self.mount_root = Path(mount_root)
 
     @staticmethod
     def _read(path: Path) -> str:
@@ -103,7 +107,14 @@ class DelegatedCgroupManager:
                             if self._read(child / name) == value)
             if len(matched) != len(values):
                 raise DelegatedCgroupError("sandbox cgroup resource readback mismatch")
-            return DelegatedCgroup(sandbox_id, parent, child, f"{parent.name}/{sandbox_id}", matched)
+            try:
+                mount_root = self.mount_root.resolve(strict=True)
+                relative_path = str(child.relative_to(mount_root))
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise DelegatedCgroupError(
+                    "delegated cgroup is outside the configured cgroup mount"
+                ) from exc
+            return DelegatedCgroup(sandbox_id, parent, child, relative_path, matched)
         except Exception:
             # Never recursively remove a cgroup or delete unrelated contents.
             try:
@@ -111,6 +122,43 @@ class DelegatedCgroupManager:
             except OSError:
                 pass
             raise
+
+    def terminate_all(
+        self, cgroup: DelegatedCgroup, *, timeout_seconds: float = 2.0
+    ) -> bool:
+        """Use cgroup.kill and verify populated=0; never infer success from write."""
+        if type(cgroup) is not DelegatedCgroup:
+            raise TypeError("cgroup must be a DelegatedCgroup")
+        if type(timeout_seconds) not in (int, float) or timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be positive")
+        try:
+            root = self.mount_root.resolve(strict=True)
+            child = cgroup.path.resolve(strict=True)
+            child.relative_to(root)
+            if child.parent != cgroup.parent.resolve(strict=True):
+                raise DelegatedCgroupError("cgroup path escaped delegated parent")
+            kill_file = child / "cgroup.kill"
+            if not kill_file.is_file():
+                raise DelegatedCgroupError("cgroup.kill is unavailable")
+            self._write(kill_file, "1")
+        except (OSError, RuntimeError, ValueError) as exc:
+            if isinstance(exc, DelegatedCgroupError):
+                raise
+            raise DelegatedCgroupError("cannot request cgroup-wide termination") from exc
+
+        deadline = time.monotonic() + float(timeout_seconds)
+        while True:
+            try:
+                events = dict(
+                    line.split() for line in self._read(child / "cgroup.events").splitlines()
+                )
+            except (OSError, ValueError) as exc:
+                raise DelegatedCgroupError("cannot verify cgroup termination") from exc
+            if events.get("populated") == "0":
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
 
     def remove_empty(self, cgroup: DelegatedCgroup) -> bool:
         if type(cgroup) is not DelegatedCgroup:
