@@ -60,8 +60,7 @@ fn main() {
             }),
         Some("materialize") if args.len() == 6 => {
             materialize(&args[2], &args[3], &args[4], &args[5]).and_then(|r| {
-                serde_json::to_value(r)
-                    .map_err(|e| RuntimeImageError::Invalid(e.to_string()))
+                serde_json::to_value(r).map_err(|e| RuntimeImageError::Invalid(e.to_string()))
             })
         }
         Some("publish") if args.len() == 6 => publish(&args[2], &args[3], &args[4], &args[5])
