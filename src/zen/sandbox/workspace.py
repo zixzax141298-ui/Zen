@@ -3,6 +3,7 @@
 The workspace root must be a service-owned directory that is not writable by
 untrusted workloads. This module is not a substitute for host mount isolation.
 """
+
 from __future__ import annotations
 
 import os
@@ -61,7 +62,9 @@ class WorkspaceManager:
     def resolve(self, workspace_id: str, relative_path: str | Path = ".") -> Path:
         workspace = self._workspace(workspace_id)
         candidate = Path(relative_path)
-        if candidate.is_absolute() or any(part in ("..", "") for part in candidate.parts):
+        if candidate.is_absolute() or any(
+            part in ("..", "") for part in candidate.parts
+        ):
             raise WorkspaceError("workspace path must be relative and traversal-free")
         target = workspace / candidate
         try:
@@ -142,4 +145,6 @@ class WorkspaceManager:
         try:
             workspace.rmdir()
         except OSError:
-            raise WorkspaceError("workspace is not empty or cannot be removed") from None
+            raise WorkspaceError(
+                "workspace is not empty or cannot be removed"
+            ) from None

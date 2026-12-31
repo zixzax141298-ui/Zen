@@ -4,6 +4,7 @@ The hash chain detects modification/reordering relative to a trusted checkpoint.
 It does not provide signer authenticity or protect against a privileged host
 rewriting the entire journal; production needs remote anchoring or signatures.
 """
+
 from __future__ import annotations
 
 import fcntl
@@ -18,7 +19,14 @@ from pathlib import Path
 from typing import Any
 
 _ZERO_HASH = "0" * 64
-_FORBIDDEN_KEYS = ("secret", "token", "password", "credential", "private_key", "api_key")
+_FORBIDDEN_KEYS = (
+    "secret",
+    "token",
+    "password",
+    "credential",
+    "private_key",
+    "api_key",
+)
 
 
 class AuditEvidenceError(RuntimeError):
@@ -28,7 +36,10 @@ class AuditEvidenceError(RuntimeError):
 def _canonical(value: Any) -> bytes:
     try:
         return json.dumps(
-            value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            value,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
             allow_nan=False,
         ).encode("utf-8")
     except (TypeError, ValueError, UnicodeEncodeError):
@@ -67,7 +78,9 @@ class AuditEvidenceJournal:
         event_type: str, actor: str, execution_id: str, attributes: dict[str, Any]
     ) -> None:
         for name, value in (
-            ("event_type", event_type), ("actor", actor), ("execution_id", execution_id)
+            ("event_type", event_type),
+            ("actor", actor),
+            ("execution_id", execution_id),
         ):
             if type(value) is not str or not value or len(value) > 256:
                 raise ValueError(f"{name} must be a non-empty bounded string")
@@ -115,13 +128,24 @@ class AuditEvidenceJournal:
                     raise ValueError("invalid audit envelope")
                 record = envelope["record"]
                 if type(record) is not dict or set(record) != {
-                    "sequence", "event_id", "timestamp_ns", "event_type",
-                    "actor", "execution_id", "attributes", "previous_hash",
+                    "sequence",
+                    "event_id",
+                    "timestamp_ns",
+                    "event_type",
+                    "actor",
+                    "execution_id",
+                    "attributes",
+                    "previous_hash",
                 }:
                     raise ValueError("invalid audit record schema")
-                if record["sequence"] != count + 1 or record["previous_hash"] != previous:
+                if (
+                    record["sequence"] != count + 1
+                    or record["previous_hash"] != previous
+                ):
                     raise ValueError("audit sequence or previous hash mismatch")
-                expected = hashlib.sha256(previous.encode() + _canonical(record)).hexdigest()
+                expected = hashlib.sha256(
+                    previous.encode() + _canonical(record)
+                ).hexdigest()
                 if envelope["hash"] != expected:
                     raise ValueError("audit record hash mismatch")
                 previous = expected
@@ -151,10 +175,14 @@ class AuditEvidenceJournal:
                     break
                 existing += chunk
                 if len(existing) > self.max_bytes:
-                    raise AuditEvidenceError("audit journal exceeds configured size limit")
+                    raise AuditEvidenceError(
+                        "audit journal exceeds configured size limit"
+                    )
             verification = self._verify_bytes(existing)
             if not verification.valid:
-                raise AuditEvidenceError("existing audit journal failed integrity verification")
+                raise AuditEvidenceError(
+                    "existing audit journal failed integrity verification"
+                )
             record = {
                 "sequence": verification.event_count + 1,
                 "event_id": str(uuid.uuid4()),
@@ -195,7 +223,9 @@ class AuditEvidenceJournal:
                     break
                 total += len(chunk)
                 if total > self.max_bytes:
-                    return AuditVerification(False, 0, _ZERO_HASH, "journal size limit exceeded")
+                    return AuditVerification(
+                        False, 0, _ZERO_HASH, "journal size limit exceeded"
+                    )
                 chunks.append(chunk)
             return self._verify_bytes(b"".join(chunks))
         except OSError as exc:

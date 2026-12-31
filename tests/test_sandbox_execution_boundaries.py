@@ -1,4 +1,5 @@
 """Security and contract tests for workspace, network, secrets and audit evidence."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -8,11 +9,17 @@ import pytest
 
 from zen.sandbox.audit_evidence import AuditEvidenceJournal, AuditEvidenceError
 from zen.sandbox.network_policy import (
-    NetworkDestination, NetworkEnforcementEvidence, NetworkPolicy,
-    NetworkPolicyError, NetworkPolicyManager,
+    NetworkDestination,
+    NetworkEnforcementEvidence,
+    NetworkPolicy,
+    NetworkPolicyError,
+    NetworkPolicyManager,
 )
 from zen.sandbox.secrets import (
-    SecretAccessError, SecretAccessPolicy, SecretBroker, SecretDeliveryReceipt,
+    SecretAccessError,
+    SecretAccessPolicy,
+    SecretBroker,
+    SecretDeliveryReceipt,
     SecretReference,
 )
 from zen.sandbox.workspace import WorkspaceError, WorkspaceManager
@@ -84,9 +91,7 @@ def test_network_policy_fails_closed_on_mismatched_evidence() -> None:
 
 def test_secret_broker_delivers_only_with_explicit_scope() -> None:
     reference = SecretReference("project/db-password", "v1")
-    policy = SecretAccessPolicy(
-        "agent-1", "zen-secret01", frozenset({reference})
-    )
+    policy = SecretAccessPolicy("agent-1", "zen-secret01", frozenset({reference}))
     provider = Mock()
     provider.get.return_value = b"secret-value"
     backend = Mock()
@@ -132,11 +137,15 @@ def test_secret_broker_rejects_unverified_delivery() -> None:
 def test_audit_journal_appends_and_verifies_chain(tmp_path: Path) -> None:
     journal = AuditEvidenceJournal(tmp_path / "audit" / "events.jsonl")
     first = journal.append(
-        "sandbox.created", actor="control-plane", execution_id="exec-1",
+        "sandbox.created",
+        actor="control-plane",
+        execution_id="exec-1",
         attributes={"sandbox_id": "zen-audit01"},
     )
     second = journal.append(
-        "sandbox.stopped", actor="supervisor", execution_id="exec-1",
+        "sandbox.stopped",
+        actor="supervisor",
+        execution_id="exec-1",
         attributes={"stop_verified": True},
     )
     result = journal.verify()
@@ -158,7 +167,9 @@ def test_audit_journal_rejects_secret_like_attributes(tmp_path: Path) -> None:
     journal = AuditEvidenceJournal(tmp_path / "events.jsonl")
     with pytest.raises(ValueError, match="sensitive"):
         journal.append(
-            "secret.read", actor="agent", execution_id="exec-3",
+            "secret.read",
+            actor="agent",
+            execution_id="exec-3",
             attributes={"access_token": "must-not-be-recorded"},
         )
 

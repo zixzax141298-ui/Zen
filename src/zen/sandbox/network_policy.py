@@ -1,4 +1,5 @@
 """Deny-by-default network policy contracts and fail-closed backend adapter."""
+
 from __future__ import annotations
 
 import hashlib
@@ -36,8 +37,12 @@ class NetworkDestination:
         except ValueError:
             address = None
         if address is not None and (
-            address.is_private or address.is_loopback or address.is_link_local
-            or address.is_multicast or address.is_reserved or address.is_unspecified
+            address.is_private
+            or address.is_loopback
+            or address.is_link_local
+            or address.is_multicast
+            or address.is_reserved
+            or address.is_unspecified
         ):
             raise ValueError("non-public IP destinations are prohibited")
         if type(self.port) is not int or not 1 <= self.port <= 65535:
@@ -58,7 +63,9 @@ class NetworkPolicy:
             raise ValueError("network destinations must be a tuple")
         if any(type(item) is not NetworkDestination for item in self.destinations):
             raise ValueError("network destinations contain an invalid entry")
-        identities = [(item.host, item.port, item.protocol) for item in self.destinations]
+        identities = [
+            (item.host, item.port, item.protocol) for item in self.destinations
+        ]
         if len(identities) != len(set(identities)):
             raise ValueError("network destinations must be unique")
 

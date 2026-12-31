@@ -3,6 +3,7 @@
 Secret bytes are never returned to callers, put in environment variables, or
 included in audit metadata. A reviewed host-side delivery adapter is required.
 """
+
 from __future__ import annotations
 
 import re
@@ -40,7 +41,9 @@ class SecretAccessPolicy:
     def __post_init__(self) -> None:
         if type(self.principal_id) is not str or not self.principal_id.strip():
             raise ValueError("principal_id is required")
-        if type(self.sandbox_id) is not str or not _SANDBOX_ID.fullmatch(self.sandbox_id):
+        if type(self.sandbox_id) is not str or not _SANDBOX_ID.fullmatch(
+            self.sandbox_id
+        ):
             raise ValueError("invalid sandbox identifier")
         if type(self.allowed_references) is not frozenset or any(
             type(item) is not SecretReference for item in self.allowed_references
@@ -48,7 +51,10 @@ class SecretAccessPolicy:
             raise ValueError("allowed_references must be a frozenset of references")
         if type(self.operations) is not frozenset or not self.operations <= {"read"}:
             raise ValueError("only explicit read access is supported")
-        if type(self.max_ttl_seconds) is not int or not 1 <= self.max_ttl_seconds <= 300:
+        if (
+            type(self.max_ttl_seconds) is not int
+            or not 1 <= self.max_ttl_seconds <= 300
+        ):
             raise ValueError("secret TTL must be between 1 and 300 seconds")
 
 
