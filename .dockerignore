@@ -1,0 +1,29 @@
+# Git metadata and local development state
+.git
+.github
+.venv
+venv
+.env
+.env.*
+.ssh
+.aws
+.config/gcloud
+
+# Build and test outputs
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/target
+target
+build
+dist
+node_modules
+
+# Private key and certificate material
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
