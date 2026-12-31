@@ -32,7 +32,9 @@ class FakeIntents:
         self.paid[order_id] = transaction_id
 
     def list_pending(self, *, limit=100):
-        return tuple(self.items[key] for key in sorted(self.items) if key not in self.paid)[:limit]
+        return tuple(
+            self.items[key] for key in sorted(self.items) if key not in self.paid
+        )[:limit]
 
 
 class FakeProvider:
@@ -154,7 +156,10 @@ def test_checkout_rejects_client_amount_and_tenant_and_uses_server_price():
 def test_checkout_idempotency_reuses_same_order_and_intent():
     app, intents, provider, ledger = _app()
     first_status, first = _request(
-        app, "/v1/payments/checkout", {"plan_id": "developer"}, headers=_checkout_headers()
+        app,
+        "/v1/payments/checkout",
+        {"plan_id": "developer"},
+        headers=_checkout_headers(),
     )
     second_status, second = _request(
         app, "/v1/payments/checkout", {"plan_id": "developer"}, headers=_checkout_headers()
@@ -171,7 +176,10 @@ def test_checkout_rejects_missing_auth_and_invalid_idempotency():
         app,
         "/v1/payments/checkout",
         {"plan_id": "developer"},
-        headers=[(b"content-type", b"application/json"), (b"idempotency-key", b"request-0001")],
+        headers=[
+            (b"content-type", b"application/json"),
+            (b"idempotency-key", b"request-0001"),
+        ],
     )
     assert status == 401
 
@@ -180,7 +188,9 @@ def test_checkout_rejects_missing_auth_and_invalid_idempotency():
         (b"content-type", b"application/json"),
         (b"idempotency-key", b"short"),
     ]
-    status, _ = _request(app, "/v1/payments/checkout", {"plan_id": "developer"}, headers=headers)
+    status, _ = _request(
+        app, "/v1/payments/checkout", {"plan_id": "developer"}, headers=headers
+    )
     assert status == 400
 
 
