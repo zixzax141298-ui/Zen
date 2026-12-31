@@ -1,9 +1,11 @@
 """Durable single-host SQLite payment-intent repository.
 
-Payment intent state is separate from the prepaid ledger. A successful ledger
-credit is always posted with a stable idempotency key before mark_paid(); if
-the process crashes between those operations, webhook retry/reconciliation
-repeats the credit safely and then records the paid state.
+Payment intent and Snap checkout-session state are separate from the prepaid
+ledger. Checkout sessions are persisted and guarded by a bounded SQLite claim
+lease. A successful ledger credit is always posted with a stable idempotency
+key before mark_paid(); if the process crashes between those operations,
+webhook retry/reconciliation repeats the credit safely and then records the
+paid state.
 """
 
 from __future__ import annotations
