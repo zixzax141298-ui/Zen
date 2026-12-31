@@ -130,6 +130,53 @@ def test_midtrans_snap_checkout_uses_basic_auth_and_integer_idr():
 
 
 @pytest.mark.parametrize(
+    ("base_url", "status_base_url"),
+    [
+        ("https://app.midtrans.com", "https://api.midtrans.com"),
+        (
+            "https://app.sandbox.midtrans.com/",
+            "https://api.sandbox.midtrans.com/",
+        ),
+    ],
+)
+def test_midtrans_accepts_only_official_matching_environment_origins(
+    base_url, status_base_url
+):
+    provider = MidtransSnapProvider(
+        "sandbox-secret",
+        base_url=base_url,
+        status_base_url=status_base_url,
+    )
+
+    assert provider._base_url == base_url.rstrip("/")
+    assert provider._status_base_url == status_base_url.rstrip("/")
+
+
+@pytest.mark.parametrize(
+    ("base_url", "status_base_url"),
+    [
+        ("https://attacker.example", "https://api.sandbox.midtrans.com"),
+        ("https://app.sandbox.midtrans.com.attacker.example", "https://api.sandbox.midtrans.com"),
+        ("https://app.sandbox.midtrans.com.evil", "https://api.sandbox.midtrans.com"),
+        ("https://user@app.sandbox.midtrans.com", "https://api.sandbox.midtrans.com"),
+        ("https://app.sandbox.midtrans.com:8443", "https://api.sandbox.midtrans.com"),
+        ("http://app.sandbox.midtrans.com", "https://api.sandbox.midtrans.com"),
+        ("https://app.sandbox.midtrans.com", "https://api.attacker.example"),
+        ("https://app.midtrans.com", "https://api.sandbox.midtrans.com"),
+    ],
+)
+def test_midtrans_rejects_unapproved_or_mixed_environment_origins(
+    base_url, status_base_url
+):
+    with pytest.raises(ValueError):
+        MidtransSnapProvider(
+            "sandbox-secret",
+            base_url=base_url,
+            status_base_url=status_base_url,
+        )
+
+
+@pytest.mark.parametrize(
     ("amount", "currency"),
     [
         (Decimal("0"), "IDR"),
