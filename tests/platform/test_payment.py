@@ -10,6 +10,7 @@ import pytest
 from zen_platform.payment import (
     MidtransSnapProvider,
     PaymentCheckout,
+    PaymentNotSettledError,
     PaymentOrchestrator,
     PaymentVerificationError,
     VerifiedPayment,
@@ -201,7 +202,7 @@ def test_midtrans_rejects_pending_or_denied_provider_status():
             }
         ),
     )
-    with pytest.raises(PaymentVerificationError):
+    with pytest.raises(PaymentNotSettledError):
         provider.fetch_verified_payment("zen-order-1")
 
 
