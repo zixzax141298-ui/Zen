@@ -51,6 +51,7 @@ jobs:
             --file rust/zen-runtime-image/Dockerfile \
             --tag zen-runtime-image:ci \
             .
+          test "$(docker image inspect --format '{{.Config.User}}' zen-runtime-image:ci)" = "65532:65532"
 
       - name: Smoke-test container entrypoint and bounded digest
         run: |
