@@ -169,6 +169,7 @@ def test_midtrans_status_is_fetched_server_to_server_and_validated():
             {
                 "order_id": "zen-order-1",
                 "transaction_id": "txn-1",
+                "status_code": "200",
                 "transaction_status": "settlement",
                 "gross_amount": "25000.00",
                 "currency": "IDR",
@@ -187,6 +188,26 @@ def test_midtrans_status_is_fetched_server_to_server_and_validated():
     )
     assert captured["url"] == ("https://api.sandbox.midtrans.com/v2/zen-order-1/status")
     assert captured["request"].get_method() == "GET"
+
+
+
+def test_midtrans_rejects_settlement_with_unsuccessful_status_code():
+    provider = MidtransSnapProvider(
+        "sandbox-secret",
+        opener=lambda request, timeout: FakeResponse(
+            {
+                "order_id": "zen-order-1",
+                "transaction_id": "txn-1",
+                "status_code": "201",
+                "transaction_status": "settlement",
+                "gross_amount": "25000.00",
+                "currency": "IDR",
+            }
+        ),
+    )
+
+    with pytest.raises(PaymentVerificationError):
+        provider.fetch_verified_payment("zen-order-1")
 
 
 def test_midtrans_rejects_pending_or_denied_provider_status():
