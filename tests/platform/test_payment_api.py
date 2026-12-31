@@ -1,0 +1,248 @@
+"""ASGI payment ingress tests using an in-process protocol harness."""
+
+import asyncio
+import json
+from decimal import Decimal
+
+from zen_platform.payment import (
+    PaymentCheckout,
+    PaymentIntent,
+    PaymentOrchestrator,
+    VerifiedPayment,
+)
+from zen_platform.payment_api import PaymentAPI
+
+
+class FakeIntents:
+    def __init__(self):
+        self.items = {}
+        self.paid = {}
+
+    def create(self, intent):
+        current = self.items.get(intent.order_id)
+        if current is not None and current != intent:
+            raise ValueError("conflict")
+        self.items[intent.order_id] = intent
+        return intent
+
+    def get_by_order_id(self, order_id):
+        return self.items[order_id]
+
+    def mark_paid(self, order_id, transaction_id):
+        self.paid[order_id] = transaction_id
+
+    def list_pending(self, *, limit=100):
+        return tuple(self.items[key] for key in sorted(self.items) if key not in self.paid)[:limit]
+
+
+class FakeProvider:
+    def __init__(self):
+        self.signature_valid = True
+        self.verified = {}
+
+    def create_checkout(self, order_id, amount, currency):
+        return PaymentCheckout(
+            order_id,
+            "sandbox-token",
+            "https://app.sandbox.midtrans.com/snap/v2/vtweb/sandbox-token",
+        )
+
+    def verify_webhook_signature(self, payload):
+        return self.signature_valid
+
+    def fetch_verified_payment(self, order_id):
+        return self.verified[order_id]
+
+
+class FakeLedger:
+    def __init__(self):
+        self.credits = {}
+
+    def credit(
+        self,
+        tenant_id,
+        amount,
+        *,
+        currency,
+        idempotency_key,
+        payment_reference,
+    ):
+        value = (tenant_id, amount, currency, payment_reference)
+        prior = self.credits.setdefault(idempotency_key, value)
+        if prior != value:
+            raise ValueError("idempotency conflict")
+        return prior
+
+
+def _app():
+    intents = FakeIntents()
+    provider = FakeProvider()
+    ledger = FakeLedger()
+    orchestrator = PaymentOrchestrator(provider, intents, ledger)
+    app = PaymentAPI(
+        orchestrator,
+        tenant_resolver=lambda auth: "tenant-a" if auth == "Bearer valid-key" else None,
+        plan_price_resolver=lambda tenant, plan: {
+            ("tenant-a", "developer"): Decimal("19000"),
+            ("tenant-a", "team"): Decimal("49000"),
+        }[(tenant, plan)],
+    )
+    return app, intents, provider, ledger
+
+
+def _request(app, path, body, *, headers=(), method="POST"):
+    raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+    sent = []
+
+    async def receive():
+        nonlocal raw
+        chunk, raw = raw, b""
+        return {"type": "http.request", "body": chunk, "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "method": method,
+        "path": path,
+        "headers": list(headers),
+    }
+    asyncio.run(app(scope, receive, send))
+    start = sent[0]
+    payload = json.loads(sent[1]["body"])
+    return start["status"], payload
+
+
+def _checkout_headers():
+    return [
+        (b"authorization", b"Bearer valid-key"),
+        (b"content-type", b"application/json"),
+        (b"idempotency-key", b"request-0001"),
+    ]
+
+
+def test_checkout_uses_server_owned_plan_price_and_ignores_client_amount():
+    app, intents, provider, ledger = _app()
+    status, body = _request(
+        app,
+        "/v1/payments/checkout",
+        {"plan_id": "developer", "amount": 1, "tenant_id": "tenant-attacker"},
+        headers=_checkout_headers(),
+    )
+
+    assert status == 201
+    assert body["amount"] == "19000"
+    assert body["order_id"] in intents.items
+    intent = intents.items[body["order_id"]]
+    assert intent.tenant_id == "tenant-a"
+    assert intent.amount == Decimal("19000")
+    assert body["checkout_url"].startswith("https://app.sandbox.midtrans.com/")
+
+
+def test_checkout_idempotency_reuses_same_order_and_intent():
+    app, intents, provider, ledger = _app()
+    first_status, first = _request(
+        app, "/v1/payments/checkout", {"plan_id": "developer"}, headers=_checkout_headers()
+    )
+    second_status, second = _request(
+        app, "/v1/payments/checkout", {"plan_id": "developer"}, headers=_checkout_headers()
+    )
+
+    assert first_status == second_status == 201
+    assert first["order_id"] == second["order_id"]
+    assert len(intents.items) == 1
+
+
+def test_checkout_rejects_missing_auth_and_invalid_idempotency():
+    app, intents, provider, ledger = _app()
+    status, _ = _request(
+        app,
+        "/v1/payments/checkout",
+        {"plan_id": "developer"},
+        headers=[(b"content-type", b"application/json"), (b"idempotency-key", b"request-0001")],
+    )
+    assert status == 401
+
+    headers = [
+        (b"authorization", b"Bearer valid-key"),
+        (b"content-type", b"application/json"),
+        (b"idempotency-key", b"short"),
+    ]
+    status, _ = _request(app, "/v1/payments/checkout", {"plan_id": "developer"}, headers=headers)
+    assert status == 400
+
+
+def test_checkout_rejects_unknown_plan_without_creating_intent():
+    app, intents, provider, ledger = _app()
+    status, _ = _request(
+        app, "/v1/payments/checkout", {"plan_id": "unknown"}, headers=_checkout_headers()
+    )
+    assert status == 400
+    assert intents.items == {}
+
+
+def test_webhook_rejects_invalid_signature_without_credit():
+    app, intents, provider, ledger = _app()
+    status, _ = _request(
+        app,
+        "/webhooks/midtrans",
+        {"order_id": "zen-order-1"},
+        headers=[(b"content-type", b"application/json")],
+    )
+    assert status == 400
+    assert ledger.credits == {}
+
+
+def test_webhook_credits_only_canonical_success_and_is_idempotent():
+    app, intents, provider, ledger = _app()
+    intent = PaymentIntent("zen-order-1", "tenant-a", Decimal("19000"))
+    intents.create(intent)
+    provider.verified["zen-order-1"] = VerifiedPayment(
+        "zen-order-1", "midtrans-txn-1", Decimal("19000"), "IDR", "settlement"
+    )
+    for _ in range(2):
+        status, body = _request(
+            app,
+            "/webhooks/midtrans",
+            {"order_id": "zen-order-1"},
+            headers=[(b"content-type", b"application/json")],
+        )
+        assert status == 200
+        assert body["status"] == "accepted"
+
+    assert len(ledger.credits) == 1
+    assert intents.paid["zen-order-1"] == "midtrans-txn-1"
+
+
+def test_webhook_requires_json_and_enforces_body_limit():
+    app, intents, provider, ledger = _app()
+    status, _ = _request(
+        app,
+        "/webhooks/midtrans",
+        {"order_id": "zen-order-1"},
+        headers=[(b"content-type", b"text/plain")],
+    )
+    assert status == 415
+
+    status, _ = _request(
+        app,
+        "/webhooks/midtrans",
+        b'{"data":"' + b"x" * 17000 + b'"}',
+        headers=[(b"content-type", b"application/json")],
+    )
+    assert status == 400
+
+
+def test_reconciliation_credits_pending_intent_without_public_webhook_signature():
+    app, intents, provider, ledger = _app()
+    intent = PaymentIntent("zen-order-2", "tenant-a", Decimal("49000"))
+    intents.create(intent)
+    provider.verified["zen-order-2"] = VerifiedPayment(
+        "zen-order-2", "midtrans-txn-2", Decimal("49000"), "IDR", "settlement"
+    )
+    result = app._orchestrator.reconcile_pending()
+
+    assert result == (("zen-order-2", "credited"),)
+    assert intents.paid["zen-order-2"] == "midtrans-txn-2"
+    assert len(ledger.credits) == 1
