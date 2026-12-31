@@ -187,14 +187,14 @@ class MidtransSnapProvider:
             self._status_base_url
         ).hostname.startswith("api.sandbox.")
         if snap_is_sandbox != api_is_sandbox:
-            raise ValueError("Midtrans Snap and API origins must use the same environment")
+            raise ValueError(
+                "Midtrans Snap and API origins must use the same environment"
+            )
         self._timeout = float(timeout)
         self._opener = opener or urllib.request.urlopen
 
     @staticmethod
-    def _validate_base_url(
-        value: str, *, allowed_hosts: frozenset[str]
-    ) -> str:
+    def _validate_base_url(value: str, *, allowed_hosts: frozenset[str]) -> str:
         if type(value) is not str:
             raise ValueError("provider base URL must be a string")
         try:
