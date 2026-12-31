@@ -1,4 +1,5 @@
 """Resolve an interpreter strictly inside a sandbox rootfs and execute via policy runtime."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -27,15 +28,23 @@ class ExecutionEngine:
             raise ExecutionEngineError("rootfs must be a directory")
 
     def _guest_executable(self, guest_path: str) -> str:
-        if type(guest_path) is not str or not guest_path.startswith("/") or "\x00" in guest_path:
-            raise ExecutionEngineError("interpreter path must be absolute inside rootfs")
+        if (
+            type(guest_path) is not str
+            or not guest_path.startswith("/")
+            or "\x00" in guest_path
+        ):
+            raise ExecutionEngineError(
+                "interpreter path must be absolute inside rootfs"
+            )
         candidate = self.rootfs / guest_path.lstrip("/")
         try:
             resolved = candidate.resolve(strict=True)
             resolved.relative_to(self.rootfs)
             mode = resolved.stat().st_mode
         except (OSError, RuntimeError, ValueError) as exc:
-            raise ExecutionEngineError("interpreter is missing or escapes rootfs") from exc
+            raise ExecutionEngineError(
+                "interpreter is missing or escapes rootfs"
+            ) from exc
         import stat
         if not stat.S_ISREG(mode) or not (mode & 0o111):
             raise ExecutionEngineError("interpreter is not an executable regular file")
@@ -76,7 +85,9 @@ class ExecutionEngine:
             ).resolve(strict=True)
             resolved_script.relative_to(self.runtime.policy.workspace_root)
         except (OSError, RuntimeError, ValueError) as exc:
-            raise ExecutionEngineError("script is outside the authorized workspace") from exc
+            raise ExecutionEngineError(
+                "script is outside the authorized workspace"
+            ) from exc
         if not resolved_script.is_file():
             raise ExecutionEngineError("script is not a regular file")
         argv = (executable, script, *tuple(arguments))
