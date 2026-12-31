@@ -94,6 +94,9 @@ class SQLitePaymentIntentRepository:
             mode = connection.execute("PRAGMA journal_mode=WAL").fetchone()[0]
             if str(mode).lower() != "wal":
                 raise RuntimeError("SQLite WAL mode is required")
+            version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if version not in (0, 1):
+                raise RuntimeError("unsupported payment database schema version")
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS payment_intents (
