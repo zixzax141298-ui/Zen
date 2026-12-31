@@ -337,6 +337,13 @@ class PaymentOrchestrator:
         if not callable(create_intent):
             raise PaymentError("payment intent repository is not writable")
         create_intent(intent)
+        get_checkout = getattr(self._intents, "get_checkout", None)
+        if callable(get_checkout):
+            existing_checkout = get_checkout(intent.order_id)
+            if existing_checkout is not None:
+                if not isinstance(existing_checkout, PaymentCheckout):
+                    raise PaymentError("stored checkout session is invalid")
+                return existing_checkout
         checkout = self._provider.create_checkout(
             intent.order_id, intent.amount, intent.currency
         )
@@ -347,6 +354,9 @@ class PaymentOrchestrator:
             raise PaymentProviderError(
                 "provider checkout does not match the trusted intent"
             )
+        save_checkout = getattr(self._intents, "save_checkout", None)
+        if callable(save_checkout):
+            return save_checkout(checkout)
         return checkout
 
     def process_webhook(self, payload: dict[str, object]) -> object:
