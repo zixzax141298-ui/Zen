@@ -107,3 +107,51 @@ Official references:
 - Midtrans Snap integration: https://docs.midtrans.com/docs/snap-snap-integration-guide
 - Get Transaction Status: https://docs.midtrans.com/reference/get-transaction-status
 - HTTP Notification / Webhooks: https://docs.midtrans.com/docs/https-notification-webhooks
+
+
+## 8. Durable payment-intent repository and checkout workflow
+
+The branch now includes `SQLitePaymentIntentRepository` in
+`zen_platform.payment_sqlite`. It persists trusted order-to-tenant mappings,
+whole-IDR amounts, pending/paid state, and provider transaction IDs. The
+repository enforces private local database-file permissions, WAL mode,
+bounded busy waits, unique order IDs, and unique provider transaction IDs.
+Creating an identical order is idempotent; reusing an order ID with different
+tenant or amount data is rejected.
+
+`PaymentOrchestrator.create_checkout(intent)` persists the trusted intent
+before requesting a hosted Snap checkout. A provider failure leaves the intent
+pending so a retry can reuse the same order ID and trusted values. After
+canonical provider verification, the orchestrator posts the ledger credit with
+a stable idempotency key and then marks the payment intent paid.
+
+The payment database and billing ledger remain separate commit boundaries. If
+ledger credit succeeds and the payment-state update fails, the intent remains
+pending; retry or reconciliation must repeat the same idempotent ledger credit
+before recording the paid state. This is intentionally not described as a
+distributed atomic transaction.
+
+## 9. Remaining integration gates
+
+This PR still does not expose a public HTTP checkout or webhook route. The
+repository has a transport-independent execution gateway but no established
+HTTP application/listener framework. Adding a payment listener without an
+approved application-server boundary, tenant-authentication contract, TLS
+termination model, request limits, rate limiting, and operational deployment
+contract would create an unsafe public ingress surface.
+
+Before sandbox merchant onboarding or production payment activation, the next
+engineering increment must add and test:
+- authenticated tenant checkout API that derives plan/credit amounts from
+  server-owned pricing and authorization, never client-supplied credit;
+- public webhook ingress with strict JSON/content-type/body limits, HTTPS,
+  rate limiting, safe acknowledgements, and no tenant selection from payload;
+- scheduled reconciliation of pending intents against canonical provider
+  status, including crash recovery and audit outcomes;
+- durable operational audit events and retention/backup procedures;
+- refund, dispute, expiry, and manual reconciliation workflows;
+- sandbox end-to-end tests against a merchant test account, followed by a
+  separately approved live-readiness review.
+
+Current tests use fakes and local SQLite only. They do not prove Midtrans
+network connectivity, merchant approval, webhook delivery, or real settlement.
