@@ -317,6 +317,74 @@ def test_webhook_requires_json_and_enforces_body_limit():
     assert status == 400
 
 
+def test_webhook_rejects_oversized_streamed_body_before_appending_chunk():
+    app, intents, provider, ledger = _app()
+    chunks = [
+        {
+            "type": "http.request",
+            "body": b'{"data":"',
+            "more_body": True,
+        },
+        {
+            "type": "http.request",
+            "body": b"x" * 17000,
+            "more_body": False,
+        },
+    ]
+    received = []
+
+    async def receive():
+        message = chunks.pop(0)
+        received.append(message)
+        return message
+
+    sent = []
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/webhooks/midtrans",
+        "headers": [(b"content-type", b"application/json")],
+    }
+    asyncio.run(app(scope, receive, send))
+
+    assert sent[0]["status"] == 400
+    assert len(received) == 2
+    assert ledger.credits == {}
+
+
+def test_webhook_rejects_non_bytes_asgi_body_chunk():
+    app, intents, provider, ledger = _app()
+    messages = [
+        {
+            "type": "http.request",
+            "body": bytearray(b'{"order_id":"zen-order-1"}'),
+            "more_body": False,
+        }
+    ]
+    sent = []
+
+    async def receive():
+        return messages.pop(0)
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/webhooks/midtrans",
+        "headers": [(b"content-type", b"application/json")],
+    }
+    asyncio.run(app(scope, receive, send))
+
+    assert sent[0]["status"] == 400
+    assert ledger.credits == {}
+
+
 def test_reconciliation_keeps_processing_after_one_unexpected_failure():
     app, intents, provider, ledger = _app()
     first = PaymentIntent("zen-order-2", "tenant-a", Decimal("49000"))
