@@ -1,7 +1,7 @@
 """Durability and idempotency tests for SQLite payment intents."""
 
-from decimal import Decimal
 import sqlite3
+from decimal import Decimal
 
 import pytest
 
