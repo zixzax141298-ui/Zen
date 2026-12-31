@@ -36,7 +36,7 @@ class CgroupV2Snapshot:
 
     @property
     def configuration_status(self) -> str:
-        return "PROVEN" if len(self.verified_limits) == 4 else "UNKNOWN"
+        return "MATCHED" if len(self.matched_limits) == 4 else "UNKNOWN"
 
     def evidence_lines(self) -> tuple[str, ...]:
         lines = [
@@ -48,7 +48,7 @@ class CgroupV2Snapshot:
             f"OBSERVED cgroup_populated={self.populated if self.populated is not None else 'UNKNOWN'}",
             f"OBSERVED cgroup_limit_configuration={self.configuration_status}",
         ]
-        lines.extend(f"OBSERVED cgroup_limit_match={name}" for name in self.verified_limits)
+        lines.extend(f"OBSERVED cgroup_limit_match={name}" for name in self.matched_limits)
         lines.append("NOTICE: configuration readback is not workload-under-load enforcement proof")
         return tuple(lines)
 
@@ -129,5 +129,5 @@ class CgroupV2Manager:
             memory_swap_max=values["memory.swap.max"],
             pids_max=values["pids.max"],
             populated=populated,
-            verified_limits=matched,
+            matched_limits=matched,
         )

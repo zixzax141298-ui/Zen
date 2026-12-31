@@ -60,7 +60,7 @@ def test_cgroup_manager_does_not_claim_all_limits_when_one_differs(tmp_path):
     policy = SandboxPolicy(tmp_path, max_cpu_millicores=500, max_memory_bytes=64 * 1024 * 1024)
     _write_cgroup(root / "zen-0123456789abcdef01234567", cpu="max 100000")
     snapshot = CgroupV2Manager(root).inspect("zen-0123456789abcdef01234567", policy)
-    assert "cpu.max" not in snapshot.verified_limits
+    assert "cpu.max" not in snapshot.matched_limits
     assert snapshot.configuration_status == "UNKNOWN"
 
 

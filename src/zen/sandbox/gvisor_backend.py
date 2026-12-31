@@ -29,7 +29,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
-from .cgroup_manager import CgroupObservationError, CgroupV2Manager
+from .cgroup_manager import CgroupV2Manager
 from .contracts import (
     REQUIRED_CONTROLS,
     CapabilityReport,
