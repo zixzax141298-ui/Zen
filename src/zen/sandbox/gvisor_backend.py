@@ -808,20 +808,59 @@ class GVisorBackend:
         env = {"PATH": "/usr/bin:/bin", "HOME": "/tmp"}
         stop_detail = ""
 
+        if container_was_registered:
+            def request_termination() -> None:
+                if report.termination_attempted:
+                    return
+
+                report.termination_attempted = True
+                try:
+                    result = self._run(
+                        [runtime.path, "kill", "--all", container_id, "KILL"],
+                        timeout=_RUNSC_DELETE_TIMEOUT_SECONDS,
+                        max_output_bytes=8192,
+                        env=env,
+                    )
+                    report.termination_command_succeeded = result.returncode == 0
+
+                    if result.returncode != 0:
+                        detail = (result.stderr or result.stdout or b"")[:256]
+                        report.termination_error = (
+                            detail.decode("utf-8", errors="replace")
+                            or f"runsc kill --all exited {result.returncode}"
+                        )
+                except Exception as exc:  # noqa: BLE001 - Record unexpected termination failures and continue independent stop verification.
+                    report.termination_command_succeeded = False
+                    report.termination_error = (f"{type(exc).__name__}:{exc}")[:256]
+
+            # Explicitly requested termination happens before stop verification.
+            if termination_required:
+                request_termination()
 
             # A normal runsc run exit is not proof that the container stopped.
             report.stop_verification_attempted = True
-
+            try:
+                verified, stop_detail = self._verify_stopped(
+                    runtime, container_id, env
+                )
+            except Exception as exc:  # noqa: BLE001 - Treat unexpected stop-verification failures as unverified.
+                verified = False
+                stop_detail = f"state query error:{type(exc).__name__}"
 
             # Normal completion that still reports running/unknown is escalated.
             if not verified and not report.termination_attempted:
                 request_termination()
                 report.stop_verification_attempted = True
-                verified, stop_detail = self._verify_stopped(
-                    runtime, container_id, env
-                )
+                try:
+                    verified, stop_detail = self._verify_stopped(
+                        runtime, container_id, env
+                    )
+                except Exception as exc:  # noqa: BLE001 - Preserve state when the post-termination verification fails.
+                    verified = False
+                    stop_detail = f"state query error:{type(exc).__name__}"
 
             report.stop_verified = verified
+            report.stop_verification_result = stop_detail
             if not verified:
                 report.stop_verification_error = stop_detail[:256]
 
