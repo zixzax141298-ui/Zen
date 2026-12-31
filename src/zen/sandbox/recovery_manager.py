@@ -97,12 +97,24 @@ class RecoveryManager:
             record = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, ValueError) as exc:
             raise RuntimeError("recovery record is invalid") from exc
-        if (type(record) is not dict or record.get("sandbox_id") != sandbox_id
-                or record.get("state") not in {"CREATED", "STARTING", "RUNNING", "STOPPING", "FAILED", "UNKNOWN", "RECOVERING"}):
+        allowed_states = {
+            "CREATED", "STARTING", "RUNNING", "STOPPING", "STOPPED",
+            "FAILED", "UNKNOWN", "RECOVERING",
+        }
+        if (
+            type(record) is not dict
+            or record.get("sandbox_id") != sandbox_id
+            or record.get("state") not in allowed_states
+        ):
             raise RuntimeError("recovery record failed validation")
-        observed = self.state_probe(sandbox_id)
+
+        try:
+            observed = self.state_probe(sandbox_id)
+        except Exception:
+            observed = "unknown"
         if observed not in {"running", "stopped", "absent", "unknown"}:
             observed = "unknown"
+
         attempted = False
         verified = observed in {"stopped", "absent"}
         detail = "runtime state observed"
@@ -112,36 +124,63 @@ class RecoveryManager:
                 self.stop_runtime(sandbox_id)
             except Exception:
                 detail = "stop request failed"
-            observed = self.state_probe(sandbox_id)
+            try:
+                observed = self.state_probe(sandbox_id)
+            except Exception:
+                observed = "unknown"
             verified = observed in {"stopped", "absent"}
             detail = "stop verified" if verified else "stop remains unverified"
-        if verified:
-            state = "STOPPED"
-        elif observed == "running":
-            state = "UNKNOWN"
-        else:
-            state = "UNKNOWN"
+
+        target_state = "STOPPED" if verified else "UNKNOWN"
         current = self.runtime_manager.get(sandbox_id)
         if current is None:
             current = self.runtime_manager.create(sandbox_id)
-        if current.state != state:
-            if state == "STOPPED":
-                if current.state not in {"STOPPING", "UNKNOWN", "RECOVERING", "FAILED", "STARTING"}:
-                    self.runtime_manager.transition(sandbox_id, "UNKNOWN", expected_revision=current.revision)
-                    current = self.runtime_manager.get(sandbox_id)
-                if current.state != "STOPPED":
-                    if current.state == "CREATED":
-                        self.runtime_manager.transition(sandbox_id, "FAILED", expected_revision=current.revision)
-                        current = self.runtime_manager.get(sandbox_id)
-                    if current.state == "FAILED":
-                        self.runtime_manager.transition(sandbox_id, "RECOVERING", expected_revision=current.revision)
-                        current = self.runtime_manager.get(sandbox_id)
-                    if current.state != "STOPPING":
-                        self.runtime_manager.transition(sandbox_id, "STOPPING", expected_revision=current.revision)
-                        current = self.runtime_manager.get(sandbox_id)
-                    self.runtime_manager.transition(sandbox_id, "STOPPED", expected_revision=current.revision)
-            elif current.state not in {"UNKNOWN", "FAILED"}:
-                if current.state in {"CREATED", "STARTING", "RUNNING", "STOPPING"}:
-                    self.runtime_manager.transition(sandbox_id, "UNKNOWN", expected_revision=current.revision)
-        current = self.runtime_manager.get(sandbox_id)
-        return RecoveryResult(sandbox_id, observed, current.state, attempted, verified, detail)
+
+        if current.state != target_state:
+            if current.state == "CREATED":
+                current = self.runtime_manager.transition(
+                    sandbox_id, "FAILED", expected_revision=current.revision,
+                    detail="recovery found no trusted active lifecycle",
+                )
+            if current.state == "STOPPED":
+                current = self.runtime_manager.transition(
+                    sandbox_id, "RECOVERING", expected_revision=current.revision,
+                    detail="runtime state conflicts with stopped record",
+                )
+            if current.state == "FAILED":
+                current = self.runtime_manager.transition(
+                    sandbox_id, "RECOVERING", expected_revision=current.revision,
+                )
+            if current.state in {"STARTING", "RUNNING", "STOPPING"}:
+                current = self.runtime_manager.transition(
+                    sandbox_id, "UNKNOWN", expected_revision=current.revision,
+                    detail="recovery reconciliation in progress",
+                )
+            if current.state == "RECOVERING":
+                current = self.runtime_manager.transition(
+                    sandbox_id, target_state, expected_revision=current.revision,
+                    detail=detail,
+                )
+            elif current.state == "UNKNOWN" and target_state == "STOPPED":
+                current = self.runtime_manager.transition(
+                    sandbox_id, "RECOVERING", expected_revision=current.revision,
+                )
+                current = self.runtime_manager.transition(
+                    sandbox_id, "STOPPING", expected_revision=current.revision,
+                )
+                current = self.runtime_manager.transition(
+                    sandbox_id, "STOPPED", expected_revision=current.revision,
+                    detail=detail,
+                )
+            elif current.state == "UNKNOWN" and target_state == "UNKNOWN":
+                current = self.runtime_manager.transition(
+                    sandbox_id, "RECOVERING", expected_revision=current.revision,
+                )
+                current = self.runtime_manager.transition(
+                    sandbox_id, "UNKNOWN", expected_revision=current.revision,
+                    detail=detail,
+                )
+        self.persist(current)
+        return RecoveryResult(
+            sandbox_id, observed, current.state, attempted, verified, detail
+        )
