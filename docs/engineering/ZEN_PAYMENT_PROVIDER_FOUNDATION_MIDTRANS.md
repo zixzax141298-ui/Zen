@@ -53,18 +53,24 @@ The webhook body never supplies the tenant ID or the amount that is credited.
 
 ## 4. Important implementation boundary
 
-This PR intentionally does not provide:
-- A durable implementation of `PaymentIntentRepository`.
-- Payment-intent creation, expiry, cancellation, or reconciliation workflows.
-- An HTTP webhook route, request-size/rate-limit middleware, or deployment.
-- PostgreSQL payment-event storage or cross-store outbox processing.
-- Refunds, chargebacks, partial payments, or non-IDR currencies.
-- Live merchant credentials, live payment transactions, or production enablement.
+This PR provides a durable SQLite payment-intent repository and persists
+the trusted intent before requesting hosted checkout. It intentionally does
+not provide:
+- A public HTTP checkout or webhook ingress route, TLS termination, or
+  distributed rate limiting.
+- A scheduler or supervised worker for periodic reconciliation, or durable
+  operational audit events and retry telemetry.
+- Payment expiry/cancellation, refunds, disputes, chargebacks, or partial
+  payment workflows.
+- PostgreSQL payment-intent storage or cross-store outbox processing.
+- Non-IDR currencies, live merchant credentials, live transactions, or
+  production enablement.
 
-Therefore this is a code foundation, not an end-to-end payment product. It must
-not be wired to a public webhook endpoint until a separately reviewed durable
-payment-intent repository and HTTP ingress boundary exist. The trusted intent
-must be committed before a checkout URL is exposed to a customer.
+Therefore this is a durable provider foundation, not an end-to-end payment
+product. It must not be exposed as a public payment service until a separately
+reviewed HTTP ingress, persistent tenant authentication, operational
+reconciliation, and deployment boundary exist. The trusted intent is committed
+before a checkout URL is exposed to a customer.
 
 ## 5. Failure and retry semantics
 
@@ -75,9 +81,11 @@ stable per-order idempotency and payment-reference values so a conforming
 ledger returns the original credit rather than posting a second one.
 
 The payment intent repository and ledger are separate persistence boundaries.
-This PR does not claim an atomic transaction across them. A later durable
-payment workflow must define reconciliation for the case where ledger credit
-succeeds but the payment-intent status update fails.
+This PR does not claim an atomic transaction across them. If ledger credit
+succeeds but the payment-intent status update fails, the pending intent must
+be retried using the same ledger idempotency key. Periodic scheduling,
+durable retry telemetry, and operational audit ownership remain outside this
+PR's scope.
 
 ## 6. Security and operational exclusions
 
