@@ -23,6 +23,26 @@ from .gvisor_host import GVisorHostProbe, HostCapabilityEvidence
 from .policy import SandboxPolicy
 from .resource_manager import ResourceLimits, limits_for_policy
 from .runtime import SandboxRuntime
+from .workspace import WorkspaceError, WorkspaceManager
+from .network_policy import (
+    NetworkDestination,
+    NetworkEnforcementEvidence,
+    NetworkPolicy,
+    NetworkPolicyError,
+    NetworkPolicyManager,
+)
+from .secrets import (
+    SecretAccessError,
+    SecretAccessPolicy,
+    SecretBroker,
+    SecretDeliveryReceipt,
+    SecretReference,
+)
+from .audit_evidence import (
+    AuditEvidenceError,
+    AuditEvidenceJournal,
+    AuditVerification,
+)
 
 __all__ = [
     "REQUIRED_CONTROLS",
@@ -53,4 +73,19 @@ __all__ = [
     "RecoveryResult",
     "RuntimeManager",
     "SandboxLifecycle",
+    "WorkspaceError",
+    "WorkspaceManager",
+    "NetworkDestination",
+    "NetworkEnforcementEvidence",
+    "NetworkPolicy",
+    "NetworkPolicyError",
+    "NetworkPolicyManager",
+    "SecretAccessError",
+    "SecretAccessPolicy",
+    "SecretBroker",
+    "SecretDeliveryReceipt",
+    "SecretReference",
+    "AuditEvidenceError",
+    "AuditEvidenceJournal",
+    "AuditVerification",
 ]
