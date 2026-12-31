@@ -1,4 +1,5 @@
 """Crash-recovery reconciliation for persisted sandbox lifecycle records."""
+
 from __future__ import annotations
 
 import json
@@ -61,11 +62,17 @@ class RecoveryManager:
         if type(item) is not SandboxLifecycle:
             raise TypeError("item must be a SandboxLifecycle")
         target = self._record_path(item.sandbox_id)
-        payload = json.dumps({
-            "sandbox_id": item.sandbox_id, "state": item.state,
-            "revision": item.revision, "created_at": item.created_at,
-            "updated_at": item.updated_at,
-        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        payload = json.dumps(
+            {
+                "sandbox_id": item.sandbox_id,
+                "state": item.state,
+                "revision": item.revision,
+                "created_at": item.created_at,
+                "updated_at": item.updated_at,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
         if len(payload) > _MAX_RECORD_BYTES:
             raise ValueError("recovery record exceeds size limit")
         temp = target.with_name(f".{target.name}.{secrets.token_hex(8)}.tmp")
@@ -103,8 +110,14 @@ class RecoveryManager:
         except (UnicodeDecodeError, ValueError) as exc:
             raise RuntimeError("recovery record is invalid") from exc
         allowed_states = {
-            "CREATED", "STARTING", "RUNNING", "STOPPING", "STOPPED",
-            "FAILED", "UNKNOWN", "RECOVERING",
+            "CREATED",
+            "STARTING",
+            "RUNNING",
+            "STOPPING",
+            "STOPPED",
+            "FAILED",
+            "UNKNOWN",
+            "RECOVERING",
         }
         if (
             type(record) is not dict
@@ -144,12 +157,16 @@ class RecoveryManager:
         if current.state != target_state:
             if current.state == "CREATED":
                 current = self.runtime_manager.transition(
-                    sandbox_id, "FAILED", expected_revision=current.revision,
+                    sandbox_id,
+                    "FAILED",
+                    expected_revision=current.revision,
                     detail="recovery found no trusted active lifecycle",
                 )
             if current.state == "STOPPED":
                 current = self.runtime_manager.transition(
-                    sandbox_id, "RECOVERING", expected_revision=current.revision,
+                    sandbox_id,
+                    "RECOVERING",
+                    expected_revision=current.revision,
                     detail="runtime state conflicts with stopped record",
                 )
             if current.state == "FAILED":
@@ -158,12 +175,16 @@ class RecoveryManager:
                 )
             if current.state in {"STARTING", "RUNNING", "STOPPING"}:
                 current = self.runtime_manager.transition(
-                    sandbox_id, "UNKNOWN", expected_revision=current.revision,
+                    sandbox_id,
+                    "UNKNOWN",
+                    expected_revision=current.revision,
                     detail="recovery reconciliation in progress",
                 )
             if current.state == "RECOVERING":
                 current = self.runtime_manager.transition(
-                    sandbox_id, target_state, expected_revision=current.revision,
+                    sandbox_id,
+                    target_state,
+                    expected_revision=current.revision,
                     detail=detail,
                 )
             elif current.state == "UNKNOWN" and target_state == "STOPPED":
@@ -171,10 +192,14 @@ class RecoveryManager:
                     sandbox_id, "RECOVERING", expected_revision=current.revision,
                 )
                 current = self.runtime_manager.transition(
-                    sandbox_id, "STOPPING", expected_revision=current.revision,
+                    sandbox_id,
+                    "STOPPING",
+                    expected_revision=current.revision,
                 )
                 current = self.runtime_manager.transition(
-                    sandbox_id, "STOPPED", expected_revision=current.revision,
+                    sandbox_id,
+                    "STOPPED",
+                    expected_revision=current.revision,
                     detail=detail,
                 )
             elif current.state == "UNKNOWN" and target_state == "UNKNOWN":
