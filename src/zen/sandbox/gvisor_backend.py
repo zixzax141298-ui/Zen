@@ -29,6 +29,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
+from .cgroup_manager import CgroupV2Manager
 from .contracts import (
     REQUIRED_CONTROLS,
     CapabilityReport,
@@ -674,6 +675,7 @@ class GVisorBackend:
         command_runner: Callable[..., subprocess.CompletedProcess[bytes]] | None = None,
     ):
         self.host_probe = GVisorHostProbe() if host_probe is None else host_probe
+        self.cgroup_manager = CgroupV2Manager()
         self._configured_runsc_path = runsc_path
         self._executable_lookup = executable_lookup
         self._command_runner = command_runner
@@ -1200,6 +1202,15 @@ class GVisorBackend:
                 evidence.append("OBSERVED stop_reason=timeout")
 
         finally:
+            try:
+                cgroup_snapshot = self.cgroup_manager.inspect(container_id, policy)
+            except (
+                Exception
+            ) as exc:  # Observer failure must never prevent runsc cleanup.
+                evidence.append(f"UNKNOWN cgroup_observation={type(exc).__name__}")
+            else:
+                evidence.extend(cgroup_snapshot.evidence_lines())
+
             cleanup = self._cleanup(
                 runtime,
                 container_id,

@@ -13,6 +13,7 @@ class SandboxPolicy:
     timeout_seconds: float = 10.0
     max_memory_bytes: int = 256 * 1024 * 1024
     max_cpu_seconds: int = 10
+    max_cpu_millicores: int = 1000
     max_output_bytes: int = 1024 * 1024
     max_stdin_bytes: int = 1024 * 1024
     max_argv_count: int = 128
@@ -53,6 +54,7 @@ class SandboxPolicy:
         positive_limits = {
             "max_memory_bytes": self.max_memory_bytes,
             "max_cpu_seconds": self.max_cpu_seconds,
+            "max_cpu_millicores": self.max_cpu_millicores,
             "max_output_bytes": self.max_output_bytes,
             "max_stdin_bytes": self.max_stdin_bytes,
             "max_argv_count": self.max_argv_count,
