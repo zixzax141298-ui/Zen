@@ -107,7 +107,9 @@ class DelegatedCgroupManager:
         try:
             limits = limits_for_policy(policy)
             values = {
-                "cpu.max": f"{limits.cpu_quota_microseconds} {limits.cpu_period_microseconds}",
+                "cpu.max": (
+                    f"{limits.cpu_quota_microseconds} {limits.cpu_period_microseconds}"
+                ),
                 "memory.max": str(limits.memory_bytes),
                 "memory.swap.max": "0",
                 "pids.max": str(limits.pids),
