@@ -64,7 +64,7 @@ class RecoveryManager:
         payload = json.dumps({
             "sandbox_id": item.sandbox_id, "state": item.state,
             "revision": item.revision, "created_at": item.created_at,
-            "updated_at": item.updated_at, "detail": item.detail,
+            "updated_at": item.updated_at,
         }, sort_keys=True, separators=(",", ":")).encode("utf-8")
         if len(payload) > _MAX_RECORD_BYTES:
             raise ValueError("recovery record exceeds size limit")
@@ -77,6 +77,11 @@ class RecoveryManager:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temp, target)
+            directory_fd = os.open(target.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
         except Exception:
             try:
                 temp.unlink()
