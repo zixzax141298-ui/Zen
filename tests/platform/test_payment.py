@@ -33,8 +33,10 @@ class FakeResponse:
 class FakeIntentRepository:
     def __init__(self, intent):
         self.intent = intent
+        self.lookup_calls = 0
 
     def get_by_order_id(self, order_id):
+        self.lookup_calls += 1
         assert order_id == self.intent.order_id
         return self.intent
 
@@ -42,6 +44,7 @@ class FakeIntentRepository:
 class FakeLedger:
     def __init__(self):
         self.calls = []
+        self.results = {}
 
     def credit(
         self,
@@ -60,7 +63,9 @@ class FakeLedger:
             payment_reference,
         )
         self.calls.append(result)
-        return result
+        if idempotency_key not in self.results:
+            self.results[idempotency_key] = result
+        return self.results[idempotency_key]
 
 
 class FakeProvider:
@@ -216,22 +221,17 @@ def test_orchestrator_credits_only_verified_intent_and_is_ledger_idempotent():
     replay = orchestrator.process_webhook(payload)
 
     assert first == replay
-    assert ledger.calls == [
-        (
+    assert len(ledger.calls) == 2
+    assert ledger.calls[0] == ledger.calls[1]
+    assert ledger.results == {
+        "midtrans-credit:zen-order-1": (
             "tenant-a",
             Decimal("25000"),
             "IDR",
             "midtrans-credit:zen-order-1",
             "midtrans:zen-order-1",
-        ),
-        (
-            "tenant-a",
-            Decimal("25000"),
-            "IDR",
-            "midtrans-credit:zen-order-1",
-            "midtrans:zen-order-1",
-        ),
-    ]
+        )
+    }
 
 
 def test_orchestrator_rejects_invalid_signature_before_intent_lookup():
@@ -243,14 +243,16 @@ def test_orchestrator_rejects_invalid_signature_before_intent_lookup():
         amount=Decimal("25000"),
     )
     ledger = FakeLedger()
+    intents = FakeIntentRepository(intent)
     orchestrator = PaymentOrchestrator(
         FakeProvider(signature_valid=False),
-        FakeIntentRepository(intent),
+        intents,
         ledger,
     )
 
     with pytest.raises(PaymentVerificationError):
         orchestrator.process_webhook({"order_id": "zen-order-1"})
+    assert intents.lookup_calls == 0
     assert ledger.calls == []
 
 
