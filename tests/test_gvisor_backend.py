@@ -948,11 +948,22 @@ class GVisorBackendTests(unittest.TestCase):
     def test_cleanup_escalates_after_normal_exit_leaves_container_running(self):
         calls = []
         state_calls = 0
+        deleted = False
 
         def runner(argv, **kwargs):
-            nonlocal state_calls
+            nonlocal state_calls, deleted
             calls.append(argv)
             if argv[1] == "state":
+                if deleted:
+                    return subprocess.CompletedProcess(
+                        args=argv,
+                        returncode=128,
+                        stdout=b"",
+                        stderr=(
+                            b"FetchSpec failed: loading container "
+                            b'"zen-normal-exit-still-running": file does not exist'
+                        ),
+                    )
                 state_calls += 1
                 payload = STATE_RUNNING if state_calls <= 10 else STATE_STOPPED
                 return subprocess.CompletedProcess(
@@ -963,6 +974,7 @@ class GVisorBackendTests(unittest.TestCase):
                     args=argv, returncode=0, stdout=b"", stderr=b""
                 )
             if argv[1] == "delete":
+                deleted = True
                 return subprocess.CompletedProcess(
                     args=argv, returncode=0, stdout=b"", stderr=b""
                 )
@@ -971,18 +983,23 @@ class GVisorBackendTests(unittest.TestCase):
         backend = GVisorBackend(command_runner=runner)
         state_dir = mock.Mock()
         runtime = RunscRuntimeInfo(
-            path="/usr/bin/runsc", version="test", platform="systrap",
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
             raw_version_output="test",
         )
         with mock.patch("zen.sandbox.gvisor_backend.time.sleep"):
             report = backend._cleanup(
-                runtime, "zen-normal-exit-still-running", state_dir,
-                container_was_registered=True, termination_required=False,
+                runtime,
+                "zen-normal-exit-still-running",
+                state_dir,
+                container_was_registered=True,
+                termination_required=False,
             )
 
         self.assertEqual(
             [call[1] for call in calls],
-            ["state"] * 10 + ["kill", "state", "delete"],
+            ["state"] * 10 + ["kill", "state", "delete", "state"],
         )
         self.assertTrue(report.termination_attempted)
         self.assertTrue(report.termination_command_succeeded)
@@ -1076,9 +1093,9 @@ class GVisorBackendTests(unittest.TestCase):
                 returncode=128,
                 stdout=b"",
                 stderr=(
-                    b'FetchSpec failed: loading container '
+                    b"FetchSpec failed: loading container "
                     b'"zen-expected-container": file does not exist'
-                    b'\nadditional diagnostic'
+                    b"\nadditional diagnostic"
                 ),
             )
 
