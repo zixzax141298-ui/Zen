@@ -173,9 +173,7 @@ class SQLitePrepaidBillingLedger:
         return " ".join(sql.upper().split()).rstrip(";")
 
     @classmethod
-    def _validate_append_only_triggers(
-        cls, connection: sqlite3.Connection
-    ) -> None:
+    def _validate_append_only_triggers(cls, connection: sqlite3.Connection) -> None:
         """Require exact full-table UPDATE and DELETE guards on ledger_entries."""
         expected = {
             "ledger_entries_no_update": (
@@ -193,13 +191,9 @@ class SQLitePrepaidBillingLedger:
             "SELECT name, sql FROM sqlite_master "
             "WHERE type = 'trigger' AND tbl_name = 'ledger_entries'"
         ).fetchall()
-        actual = {
-            row["name"]: cls._normalize_trigger_sql(row["sql"])
-            for row in rows
-        }
+        actual = {row["name"]: cls._normalize_trigger_sql(row["sql"]) for row in rows}
         if set(actual) != set(expected) or any(
-            actual[name] != definition
-            for name, definition in expected.items()
+            actual[name] != definition for name, definition in expected.items()
         ):
             raise RuntimeError(
                 "billing database append-only trigger definition is invalid"
@@ -229,8 +223,11 @@ class SQLitePrepaidBillingLedger:
                 ).fetchall()
             }
             required_tables = {
-                "accounts", "reservations", "ledger_entries",
-                "idempotency_records", "payment_references",
+                "accounts",
+                "reservations",
+                "ledger_entries",
+                "idempotency_records",
+                "payment_references",
             }
             if version == 0 and existing_tables:
                 raise RuntimeError(
@@ -241,14 +238,48 @@ class SQLitePrepaidBillingLedger:
                     raise RuntimeError("billing database schema is incomplete")
                 expected_columns = {
                     "accounts": {"tenant_id", "currency"},
-                    "reservations": {"reservation_id", "tenant_id", "execution_id", "amount", "currency", "status", "created_at", "settled_amount"},
-                    "ledger_entries": {"sequence", "entry_id", "tenant_id", "kind", "amount", "currency", "idempotency_key", "execution_id", "reservation_id", "reference_id", "created_at"},
-                    "idempotency_records": {"tenant_id", "idempotency_key", "operation", "fingerprint_json", "result_json"},
-                    "payment_references": {"tenant_id", "payment_reference", "amount", "currency", "entry_id"},
+                    "reservations": {
+                        "reservation_id",
+                        "tenant_id",
+                        "execution_id",
+                        "amount",
+                        "currency",
+                        "status",
+                        "created_at",
+                        "settled_amount",
+                    },
+                    "ledger_entries": {
+                        "sequence",
+                        "entry_id",
+                        "tenant_id",
+                        "kind",
+                        "amount",
+                        "currency",
+                        "idempotency_key",
+                        "execution_id",
+                        "reservation_id",
+                        "reference_id",
+                        "created_at",
+                    },
+                    "idempotency_records": {
+                        "tenant_id",
+                        "idempotency_key",
+                        "operation",
+                        "fingerprint_json",
+                        "result_json",
+                    },
+                    "payment_references": {
+                        "tenant_id",
+                        "payment_reference",
+                        "amount",
+                        "currency",
+                        "entry_id",
+                    },
                 }
                 for table, expected in expected_columns.items():
                     actual = {
-                        row["name"] for row in connection.execute(
+                        row["name"]
+                        for row in connection.execute(
                             f'PRAGMA table_info("{table}")'
                         ).fetchall()
                     }
@@ -262,33 +293,84 @@ class SQLitePrepaidBillingLedger:
                     "payment_references": ["tenant_id", "payment_reference"],
                 }
                 for table, expected in expected_primary_keys.items():
-                    info = connection.execute(f'PRAGMA table_info("{table}")').fetchall()
-                    actual = [row["name"] for row in sorted(info, key=lambda row: row["pk"]) if row["pk"]]
+                    info = connection.execute(
+                        f'PRAGMA table_info("{table}")'
+                    ).fetchall()
+                    actual = [
+                        row["name"]
+                        for row in sorted(info, key=lambda row: row["pk"])
+                        if row["pk"]
+                    ]
                     if actual != expected:
-                        raise RuntimeError(f"billing database primary key mismatch: {table}")
+                        raise RuntimeError(
+                            f"billing database primary key mismatch: {table}"
+                        )
                 required_not_null = {
                     "accounts": {"currency"},
-                    "reservations": {"tenant_id", "execution_id", "amount", "currency", "status", "created_at"},
-                    "ledger_entries": {"entry_id", "tenant_id", "kind", "amount", "currency", "idempotency_key", "created_at"},
-                    "idempotency_records": {"tenant_id", "idempotency_key", "operation", "fingerprint_json", "result_json"},
-                    "payment_references": {"tenant_id", "payment_reference", "amount", "currency", "entry_id"},
+                    "reservations": {
+                        "tenant_id",
+                        "execution_id",
+                        "amount",
+                        "currency",
+                        "status",
+                        "created_at",
+                    },
+                    "ledger_entries": {
+                        "entry_id",
+                        "tenant_id",
+                        "kind",
+                        "amount",
+                        "currency",
+                        "idempotency_key",
+                        "created_at",
+                    },
+                    "idempotency_records": {
+                        "tenant_id",
+                        "idempotency_key",
+                        "operation",
+                        "fingerprint_json",
+                        "result_json",
+                    },
+                    "payment_references": {
+                        "tenant_id",
+                        "payment_reference",
+                        "amount",
+                        "currency",
+                        "entry_id",
+                    },
                 }
                 for table, expected in required_not_null.items():
-                    info = connection.execute(f'PRAGMA table_info("{table}")').fetchall()
+                    info = connection.execute(
+                        f'PRAGMA table_info("{table}")'
+                    ).fetchall()
                     actual = {row["name"] for row in info if row["notnull"]}
                     if not expected.issubset(actual):
-                        raise RuntimeError(f"billing database nullability mismatch: {table}")
-                    create_sql = connection.execute(
-                        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
-                        (table,),
-                    ).fetchone()["sql"].upper()
+                        raise RuntimeError(
+                            f"billing database nullability mismatch: {table}"
+                        )
+                    create_sql = (
+                        connection.execute(
+                            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+                            (table,),
+                        )
+                        .fetchone()["sql"]
+                        .upper()
+                    )
                     required_checks = {
                         "accounts": ("CHECK", "[A-Z][A-Z][A-Z]"),
                         "reservations": ("CHECK", "'HELD'", "'SETTLED'", "'RELEASED'"),
-                        "ledger_entries": ("CHECK", "'CREDIT'", "'RESERVATION'", "'CHARGE'", "'RELEASE'"),
+                        "ledger_entries": (
+                            "CHECK",
+                            "'CREDIT'",
+                            "'RESERVATION'",
+                            "'CHARGE'",
+                            "'RELEASE'",
+                        ),
                     }.get(table, ())
                     if any(token not in create_sql for token in required_checks):
-                        raise RuntimeError(f"billing database check constraints are invalid: {table}")
+                        raise RuntimeError(
+                            f"billing database check constraints are invalid: {table}"
+                        )
                 expected_foreign_keys = {
                     "reservations": {("tenant_id", "accounts", "tenant_id")},
                     "ledger_entries": {
@@ -312,10 +394,14 @@ class SQLitePrepaidBillingLedger:
                 for table, expected in expected_foreign_keys.items():
                     actual = {
                         (row["from"], row["table"], row["to"])
-                        for row in connection.execute(f'PRAGMA foreign_key_list("{table}")').fetchall()
+                        for row in connection.execute(
+                            f'PRAGMA foreign_key_list("{table}")'
+                        ).fetchall()
                     }
                     if not expected.issubset(actual):
-                        raise RuntimeError(f"billing database foreign keys are invalid: {table}")
+                        raise RuntimeError(
+                            f"billing database foreign keys are invalid: {table}"
+                        )
                 if version == _SCHEMA_VERSION:
                     self._validate_append_only_triggers(connection)
                     index_rows = connection.execute(
@@ -326,15 +412,23 @@ class SQLitePrepaidBillingLedger:
                         row["name"] == "ledger_entries_tenant_entry" and row["unique"]
                         for row in index_rows
                     )
-                    if "ledger_entries_tenant_sequence" not in index_names or not unique_tenant_entry:
-                        raise RuntimeError("billing database ledger indexes are invalid")
+                    if (
+                        "ledger_entries_tenant_sequence" not in index_names
+                        or not unique_tenant_entry
+                    ):
+                        raise RuntimeError(
+                            "billing database ledger indexes are invalid"
+                        )
                     index_columns = [
-                        row["name"] for row in connection.execute(
+                        row["name"]
+                        for row in connection.execute(
                             'PRAGMA index_info("ledger_entries_tenant_entry")'
                         ).fetchall()
                     ]
                     if index_columns != ["tenant_id", "entry_id"]:
-                        raise RuntimeError("billing database tenant-entry index is invalid")
+                        raise RuntimeError(
+                            "billing database tenant-entry index is invalid"
+                        )
                     payment_fks = connection.execute(
                         'PRAGMA foreign_key_list("payment_references")'
                     ).fetchall()
@@ -345,10 +439,13 @@ class SQLitePrepaidBillingLedger:
                                 (row["seq"], row["from"], row["to"])
                             )
                     if not any(
-                        pairs == {(0, "tenant_id", "tenant_id"), (1, "entry_id", "entry_id")}
+                        pairs
+                        == {(0, "tenant_id", "tenant_id"), (1, "entry_id", "entry_id")}
                         for pairs in composite_groups.values()
                     ):
-                        raise RuntimeError("billing database composite tenant-entry foreign key is missing")
+                        raise RuntimeError(
+                            "billing database composite tenant-entry foreign key is missing"
+                        )
 
             if version != _SCHEMA_VERSION:
                 legacy_triggers = connection.execute(
@@ -447,7 +544,9 @@ class SQLitePrepaidBillingLedger:
                     "CREATE UNIQUE INDEX IF NOT EXISTS ledger_entries_tenant_entry "
                     "ON ledger_entries(tenant_id, entry_id)"
                 )
-                connection.execute("ALTER TABLE payment_references RENAME TO payment_references_v1")
+                connection.execute(
+                    "ALTER TABLE payment_references RENAME TO payment_references_v1"
+                )
                 connection.execute("""
                     CREATE TABLE payment_references (
                         tenant_id TEXT NOT NULL,
@@ -487,9 +586,7 @@ class SQLitePrepaidBillingLedger:
         finally:
             connection.close()
 
-    def open_account(
-        self, tenant_id: str, currency: str = "USD"
-    ) -> AccountSnapshot:
+    def open_account(self, tenant_id: str, currency: str = "USD") -> AccountSnapshot:
         self._validate_id(tenant_id, "tenant_id")
         self._validate_currency(currency)
         with self._transaction() as connection:
@@ -844,9 +941,7 @@ class SQLitePrepaidBillingLedger:
             """,
             (tenant_id,),
         ).fetchall()
-        reserved = sum(
-            (Decimal(row["amount"]) for row in reserved_rows), Decimal("0")
-        )
+        reserved = sum((Decimal(row["amount"]) for row in reserved_rows), Decimal("0"))
         return AccountSnapshot(
             tenant_id=tenant_id,
             currency=account["currency"],
@@ -937,7 +1032,11 @@ class SQLitePrepaidBillingLedger:
             "settle": {"entry_ids"},
             "release": {"entry_id"},
         }.get(operation)
-        if type(result) is not dict or required_keys is None or set(result) != required_keys:
+        if (
+            type(result) is not dict
+            or required_keys is None
+            or set(result) != required_keys
+        ):
             raise BillingConflict("stored idempotency result has an invalid shape")
         if operation in {"credit", "release"}:
             value = result["entry_id"]
@@ -946,7 +1045,9 @@ class SQLitePrepaidBillingLedger:
         elif operation == "reserve":
             value = result["reservation_id"]
             if type(value) is not str or not re.fullmatch(r"[0-9a-f]{32}", value):
-                raise BillingConflict("stored idempotency reservation reference is invalid")
+                raise BillingConflict(
+                    "stored idempotency reservation reference is invalid"
+                )
         else:
             values = result["entry_ids"]
             if type(values) is not list or any(
@@ -1004,7 +1105,9 @@ class SQLitePrepaidBillingLedger:
             (tenant_id, entry_id),
         ).fetchone()
         if row is None:
-            raise BillingConflict("tenant idempotency record references an unavailable entry")
+            raise BillingConflict(
+                "tenant idempotency record references an unavailable entry"
+            )
         return self._entry_from_row(row)
 
     @staticmethod
