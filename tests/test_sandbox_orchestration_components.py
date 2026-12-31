@@ -196,3 +196,8 @@ def test_execution_engine_rejects_script_outside_workspace_mount(tmp_path):
 
     with pytest.raises(ExecutionEngineError, match="mounted /workspace"):
         engine.execute("/usr/bin/zen", "/etc/passwd", cwd=workspace)
+
+def test_runtime_manager_rejects_invalid_sandbox_identifier():
+    manager = RuntimeManager()
+    with pytest.raises(ValueError, match="invalid sandbox id"):
+        manager.create("../escape")
