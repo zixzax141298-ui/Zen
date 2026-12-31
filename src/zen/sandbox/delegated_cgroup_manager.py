@@ -42,7 +42,7 @@ class DelegatedCgroupManager:
             value = path.read_text(encoding="ascii").strip()
         except OSError as exc:
             raise DelegatedCgroupError(f"cannot read {path.name}") from exc
-        if not value or "\x00" in value:
+        if "\x00" in value:
             raise DelegatedCgroupError(f"invalid {path.name}")
         return value
 
@@ -120,7 +120,10 @@ class DelegatedCgroupManager:
             child = cgroup.path.resolve(strict=True)
             if child.parent != root or child.name != cgroup.sandbox_id:
                 raise DelegatedCgroupError("cgroup path escaped delegated root")
-            events = dict(line.split() for line in self._read(child / "cgroup.events").splitlines())
+            try:
+                events = dict(line.split() for line in self._read(child / "cgroup.events").splitlines())
+            except ValueError as exc:
+                raise DelegatedCgroupError("invalid cgroup.events") from exc
             if events.get("populated") != "0":
                 return False
             if self._read(child / "cgroup.procs") not in ("", "0"):
