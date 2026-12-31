@@ -26,6 +26,8 @@ adapters.
 
 Structural protocol conformance means an implementation exposes the required
 domain methods. It does not make backend guarantees interchangeable.
+The runtime-checkable Protocol verifies structural member presence; it does
+not prove semantic correctness, transaction atomicity, or security.
 
 ## 3. Operation and transaction boundaries
 
@@ -50,17 +52,25 @@ calls form one transaction.
 
 ## 4. Security and financial invariants
 
-- Every read and mutation is explicitly tenant-scoped.
+- Every read and mutation is explicitly tenant-scoped. Implementations must
+  derive tenant scope from authenticated server-side context, not trust an
+  untrusted caller-supplied tenant identifier without authorization.
 - Payment credits are posted only after trusted payment verification by the
-  caller's payment-verification boundary.
+  caller's payment-verification boundary. This repository does not verify
+  provider signatures or payment status.
 - A reservation must be created before execution dispatch.
 - Settlement accepts only trusted billable usage calculated upstream; BYOC
   worker-reported CPU/RAM claims are not independently trusted evidence.
 - Settlement cannot exceed the reserved amount.
-- Idempotency keys and payment references must retain their tenant-scoped
-  uniqueness and replay semantics.
+- Idempotency keys are tenant-scoped and operation/input-bound. Replays with
+  the same operation and input return the original result; reuse with
+  conflicting input or operation must fail with a domain conflict.
+- A provider payment reference must not create a second credit for the same
+  tenant. Reuse with a conflicting amount or currency must fail.
 - Ledger history is append-only; corrections require compensating entries,
   not mutation of historical entries.
+- Failed mutations must leave no partial ledger, reservation, or idempotency
+  state behind.
 - Database-specific concurrency and durability guarantees remain properties
   of each implementation and must be tested independently.
 
