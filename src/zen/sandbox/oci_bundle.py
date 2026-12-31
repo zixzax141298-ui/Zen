@@ -15,7 +15,7 @@ from typing import Any
 
 from .contracts import SandboxRequest
 from .policy import SandboxPolicy
-from .resource_manager import build_oci_linux_resources
+from .resource_manager import build_oci_linux_resources, limits_for_policy
 
 
 class OCIBundleError(ValueError):
@@ -713,7 +713,20 @@ def _validate_oci_config(
     resources = linux.get("resources")
     if type(resources) is not dict:
         raise OCIBundleError("OCI resources section is invalid")
-    require_exact_keys(resources, {"memory", "pids"}, "resources")
+    require_exact_keys(resources, {"cpu", "memory", "pids"}, "resources")
+
+    cpu = resources.get("cpu")
+    if type(cpu) is not dict:
+        raise OCIBundleError("OCI CPU resource section is invalid")
+    require_exact_keys(cpu, {"quota", "period"}, "CPU resource")
+    expected_limits = limits_for_policy(policy)
+    if (
+        type(cpu.get("quota")) is not int
+        or type(cpu.get("period")) is not int
+        or cpu["quota"] != expected_limits.cpu_quota_microseconds
+        or cpu["period"] != expected_limits.cpu_period_microseconds
+    ):
+        raise OCIBundleError("OCI CPU quota does not match SandboxPolicy")
 
     pids = resources.get("pids")
     if type(pids) is not dict:
