@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from zen_platform.payment import PaymentIntent, PaymentVerificationError
+from zen_platform.payment import PaymentCheckout, PaymentIntent, PaymentVerificationError
 from zen_platform.payment_sqlite import (
     PaymentIntentConflict,
     SQLitePaymentIntentRepository,
@@ -31,6 +31,46 @@ def test_create_is_idempotent_but_rejects_changed_trusted_fields(tmp_path):
 
     with pytest.raises(PaymentIntentConflict):
         repository.create(_intent(tenant_id="tenant-b"))
+
+
+
+def test_checkout_session_survives_repository_restart_and_is_reused(tmp_path):
+    from zen_platform.payment import PaymentCheckout
+
+    path = tmp_path / "payments.sqlite3"
+    first = SQLitePaymentIntentRepository(path)
+    first.create(_intent())
+    checkout = PaymentCheckout(
+        "zen-order-1",
+        "snap-token-1",
+        "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-1",
+    )
+    assert first.save_checkout(checkout) == checkout
+
+    second = SQLitePaymentIntentRepository(path)
+    assert second.get_checkout("zen-order-1") == checkout
+    replacement = PaymentCheckout(
+        "zen-order-1",
+        "snap-token-2",
+        "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-2",
+    )
+    assert second.save_checkout(replacement) == checkout
+
+
+def test_checkout_session_cannot_be_reused_after_payment(tmp_path):
+    repository = SQLitePaymentIntentRepository(tmp_path / "payments.sqlite3")
+    repository.create(_intent())
+    repository.save_checkout(
+        PaymentCheckout(
+            "zen-order-1",
+            "snap-token",
+            "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token",
+        )
+    )
+    repository.mark_paid("zen-order-1", "midtrans-txn-1")
+
+    with pytest.raises(PaymentIntentConflict):
+        repository.get_checkout("zen-order-1")
 
 
 def test_mark_paid_is_idempotent_and_excludes_paid_from_pending(tmp_path):
