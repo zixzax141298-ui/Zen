@@ -22,6 +22,8 @@ from typing import Callable, Protocol
 
 _ORDER_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,49}")
 _CURRENCY = "IDR"
+_MIDTRANS_SNAP_HOSTS = frozenset({"app.sandbox.midtrans.com", "app.midtrans.com"})
+_MIDTRANS_API_HOSTS = frozenset({"api.sandbox.midtrans.com", "api.midtrans.com"})
 
 
 class PaymentError(Exception):
@@ -172,21 +174,48 @@ class MidtransSnapProvider:
         if type(timeout) not in (int, float) or timeout <= 0 or timeout > 60:
             raise ValueError("timeout must be greater than 0 and at most 60 seconds")
         self._server_key = server_key
-        self._base_url = self._validate_base_url(base_url)
-        self._status_base_url = self._validate_base_url(status_base_url)
+        self._base_url = self._validate_base_url(
+            base_url, allowed_hosts=_MIDTRANS_SNAP_HOSTS
+        )
+        self._status_base_url = self._validate_base_url(
+            status_base_url, allowed_hosts=_MIDTRANS_API_HOSTS
+        )
+        snap_is_sandbox = urllib.parse.urlsplit(self._base_url).hostname.startswith(
+            "app.sandbox."
+        )
+        api_is_sandbox = urllib.parse.urlsplit(
+            self._status_base_url
+        ).hostname.startswith("api.sandbox.")
+        if snap_is_sandbox != api_is_sandbox:
+            raise ValueError("Midtrans Snap and API origins must use the same environment")
         self._timeout = float(timeout)
         self._opener = opener or urllib.request.urlopen
 
     @staticmethod
-    def _validate_base_url(value: str) -> str:
+    def _validate_base_url(
+        value: str, *, allowed_hosts: frozenset[str]
+    ) -> str:
         if type(value) is not str:
             raise ValueError("provider base URL must be a string")
-        parsed = urllib.parse.urlsplit(value)
-        if parsed.scheme != "https" or not parsed.netloc or parsed.username:
-            raise ValueError("provider base URL must be an HTTPS origin")
+        try:
+            parsed = urllib.parse.urlsplit(value)
+            hostname = parsed.hostname
+            port = parsed.port
+        except ValueError:
+            raise ValueError("provider base URL is invalid") from None
+        if (
+            parsed.scheme != "https"
+            or not hostname
+            or hostname not in allowed_hosts
+            or parsed.netloc != hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or port is not None
+        ):
+            raise ValueError("provider base URL is not an approved Midtrans origin")
         if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
             raise ValueError("provider base URL must not contain a path or query")
-        return value.rstrip("/")
+        return f"https://{hostname}"
 
     def create_checkout(
         self, order_id: str, amount: Decimal, currency: str
