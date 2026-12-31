@@ -173,7 +173,9 @@ class MidtransSnapProvider:
         )
         token = response.get("token")
         redirect_url = response.get("redirect_url")
-        redirect = urllib.parse.urlsplit(redirect_url) if type(redirect_url) is str else None
+        redirect = (
+            urllib.parse.urlsplit(redirect_url) if type(redirect_url) is str else None
+        )
         expected_host = urllib.parse.urlsplit(self._base_url).netloc
         if (
             type(token) is not str
@@ -278,7 +280,9 @@ class MidtransSnapProvider:
     @staticmethod
     def _validate_order_id(order_id: str) -> None:
         if type(order_id) is not str or not _ORDER_ID_PATTERN.fullmatch(order_id):
-            raise ValueError("order_id must be a safe identifier of at most 50 characters")
+            raise ValueError(
+                "order_id must be a safe identifier of at most 50 characters"
+            )
 
     @staticmethod
     def _validate_idr_amount(amount: Decimal) -> Decimal:
