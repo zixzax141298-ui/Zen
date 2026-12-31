@@ -313,6 +313,26 @@ class PaymentOrchestrator:
         self._intents = intents
         self._ledger = ledger
 
+    def create_checkout(self, intent: PaymentIntent) -> PaymentCheckout:
+        """Persist a trusted intent before exposing a hosted checkout URL.
+
+        The repository must provide a durable create(intent) operation. A
+        provider failure leaves the intent pending so a caller can retry with
+        the same order ID and identical trusted values.
+        """
+        if not isinstance(intent, PaymentIntent):
+            raise TypeError("intent must be a PaymentIntent")
+        create_intent = getattr(self._intents, "create", None)
+        if not callable(create_intent):
+            raise PaymentError("payment intent repository is not writable")
+        create_intent(intent)
+        checkout = self._provider.create_checkout(
+            intent.order_id, intent.amount, intent.currency
+        )
+        if not isinstance(checkout, PaymentCheckout) or checkout.order_id != intent.order_id:
+            raise PaymentProviderError("provider checkout does not match the trusted intent")
+        return checkout
+
     def process_webhook(self, payload: dict[str, object]) -> object:
         if type(payload) is not dict:
             raise PaymentVerificationError("Midtrans webhook payload is invalid")
@@ -337,10 +357,16 @@ class PaymentOrchestrator:
             or intent.currency != _CURRENCY
         ):
             raise PaymentVerificationError("Verified payment does not match its intent")
-        return self._ledger.credit(
+        result = self._ledger.credit(
             intent.tenant_id,
             verified.amount,
             currency=verified.currency,
             idempotency_key=f"midtrans-credit:{verified.order_id}",
             payment_reference=f"midtrans:{verified.order_id}",
         )
+        mark_paid = getattr(self._intents, "mark_paid", None)
+        if callable(mark_paid):
+            # This is a separate commit from the billing ledger. If it fails,
+            # a retry posts the same idempotent ledger credit and retries state.
+            mark_paid(verified.order_id, verified.transaction_id)
+        return result
