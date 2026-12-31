@@ -40,8 +40,6 @@ def test_create_is_idempotent_but_rejects_changed_trusted_fields(tmp_path):
         repository.create(_intent(tenant_id="tenant-b"))
 
 
-
-
 def test_orchestrator_reuses_checkout_session_across_retries_and_restart(tmp_path):
     class CountingProvider:
         def __init__(self):
@@ -76,7 +74,6 @@ def test_orchestrator_reuses_checkout_session_across_retries_and_restart(tmp_pat
 
     assert after_restart == first
     assert restarted_provider.calls == 0
-
 
 
 def test_schema_v1_migrates_checkout_session_columns_without_losing_intents(tmp_path):
@@ -149,8 +146,6 @@ def test_checkout_session_survives_repository_restart_and_is_reused(tmp_path):
     assert second.claim_checkout("zen-order-1") is None
 
 
-
-
 def test_expired_checkout_claim_can_be_recovered_without_stale_owner_overwrite(
     tmp_path,
 ):
@@ -184,9 +179,7 @@ def test_checkout_claim_excludes_concurrent_creators_and_can_be_released(tmp_pat
 
     first_claim = repository.claim_checkout("zen-order-1")
     assert first_claim is not None
-    second_repository = SQLitePaymentIntentRepository(
-        tmp_path / "payments.sqlite3"
-    )
+    second_repository = SQLitePaymentIntentRepository(tmp_path / "payments.sqlite3")
     assert second_repository.claim_checkout("zen-order-1") is None
 
     repository.release_checkout_claim("zen-order-1", first_claim)

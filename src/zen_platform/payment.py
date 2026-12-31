@@ -468,14 +468,18 @@ class PaymentOrchestrator:
             raise ValueError("limit must be an integer from 1 to 1000")
         list_pending = getattr(self._intents, "list_pending", None)
         if not callable(list_pending):
-            raise PaymentError("payment intent repository does not support reconciliation")
+            raise PaymentError(
+                "payment intent repository does not support reconciliation"
+            )
         pending = list_pending(limit=limit)
         if type(pending) not in (tuple, list) or len(pending) > limit:
             raise PaymentError("payment intent repository returned an invalid batch")
         outcomes: list[tuple[str, str]] = []
         for intent in pending:
             if not isinstance(intent, PaymentIntent):
-                raise PaymentError("payment intent repository returned an invalid intent")
+                raise PaymentError(
+                    "payment intent repository returned an invalid intent"
+                )
             try:
                 self.process_verified_order(intent.order_id)
             except PaymentNotSettledError:

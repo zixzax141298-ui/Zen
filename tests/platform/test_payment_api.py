@@ -205,7 +205,6 @@ def test_checkout_rejects_missing_auth_and_invalid_idempotency():
     assert status == 400
 
 
-
 def test_checkout_returns_conflict_when_price_changes_for_same_idempotency_key():
     intents = FakeIntents()
     provider = FakeProvider()

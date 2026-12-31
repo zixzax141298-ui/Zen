@@ -141,13 +141,11 @@ class SQLitePaymentIntentRepository:
                 )
             if "checkout_claim_token" not in columns:
                 connection.execute(
-                    "ALTER TABLE payment_intents "
-                    "ADD COLUMN checkout_claim_token TEXT"
+                    "ALTER TABLE payment_intents ADD COLUMN checkout_claim_token TEXT"
                 )
             if "checkout_claimed_at" not in columns:
                 connection.execute(
-                    "ALTER TABLE payment_intents "
-                    "ADD COLUMN checkout_claimed_at REAL"
+                    "ALTER TABLE payment_intents ADD COLUMN checkout_claimed_at REAL"
                 )
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS payment_intents_state_created "

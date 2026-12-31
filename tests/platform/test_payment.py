@@ -190,7 +190,6 @@ def test_midtrans_status_is_fetched_server_to_server_and_validated():
     assert captured["request"].get_method() == "GET"
 
 
-
 def test_midtrans_rejects_settlement_with_unsuccessful_status_code():
     provider = MidtransSnapProvider(
         "sandbox-secret",
