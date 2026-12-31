@@ -1,6 +1,6 @@
 # ZEN Payment HTTP Ingress and Reconciliation
 
-**Status:** implementation proposal in stacked PR #132; sandbox-only foundation  
+**Status:** implemented ASGI ingress and bounded reconciliation foundation; sandbox-only  
 **Depends on:** PR #131 Midtrans provider and durable payment-intent foundation  
 **Storage:** SQLite payment intents; prepaid ledger adapter supplied by composition root  
 **Live payment activation:** not included
