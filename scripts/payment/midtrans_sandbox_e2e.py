@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import hmac
 import json
 import os
 import sys
@@ -19,6 +18,7 @@ from zen_platform.payment import (
     PaymentNotSettledError,
     PaymentOrchestrator,
     PaymentProviderError,
+    PaymentVerificationError,
 )
 from zen_platform.payment_api import PaymentAPI
 from zen_platform.payment_sqlite import SQLitePaymentIntentRepository
@@ -116,6 +116,12 @@ def main() -> int:
                 time.sleep(3)
             except PaymentProviderError:
                 time.sleep(5)
+            except PaymentVerificationError as exc:
+                print(
+                    f"FAIL: provider state is not creditable ({type(exc).__name__})",
+                    file=sys.stderr,
+                )
+                return 1
         else:
             print("FAIL: payment did not reach an eligible settled state", file=sys.stderr)
             return 1
