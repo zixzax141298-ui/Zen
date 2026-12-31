@@ -156,7 +156,10 @@ def test_midtrans_accepts_only_official_matching_environment_origins(
     ("base_url", "status_base_url"),
     [
         ("https://attacker.example", "https://api.sandbox.midtrans.com"),
-        ("https://app.sandbox.midtrans.com.attacker.example", "https://api.sandbox.midtrans.com"),
+        (
+            "https://app.sandbox.midtrans.com.attacker.example",
+            "https://api.sandbox.midtrans.com",
+        ),
         ("https://app.sandbox.midtrans.com.evil", "https://api.sandbox.midtrans.com"),
         ("https://user@app.sandbox.midtrans.com", "https://api.sandbox.midtrans.com"),
         ("https://app.sandbox.midtrans.com:8443", "https://api.sandbox.midtrans.com"),
