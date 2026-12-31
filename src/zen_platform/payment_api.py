@@ -17,6 +17,7 @@ from typing import Any
 
 from zen_platform.payment import (
     PaymentError,
+    PaymentNotSettledError,
     PaymentIntent,
     PaymentIntentConflict,
     PaymentOrchestrator,
@@ -149,6 +150,14 @@ class PaymentAPI:
             return
         try:
             self._orchestrator.process_webhook(body)
+        except PaymentNotSettledError:
+            # Canonical provider state may lag a notification. Return 503 so
+            # Midtrans retries rather than treating a transient state as a
+            # permanently rejected notification.
+            await self._respond(
+                send, 503, {"error": "payment status is not settled yet"}
+            )
+            return
         except PaymentVerificationError:
             await self._respond(send, 400, {"error": "notification rejected"})
             return
