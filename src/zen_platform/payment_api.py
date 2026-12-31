@@ -15,10 +15,9 @@ from collections.abc import Callable, Mapping
 from decimal import Decimal
 from typing import Any
 
-from zen_platform.payment_sqlite import PaymentIntentConflict
-
 from zen_platform.payment import (
     PaymentError,
+    PaymentIntentConflict,
     PaymentIntent,
     PaymentOrchestrator,
     PaymentProviderError,
