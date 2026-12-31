@@ -25,7 +25,9 @@ from zen_platform.payment_api import PaymentAPI
 from zen_platform.payment_sqlite import SQLitePaymentIntentRepository
 
 
-def _request(app, path: str, body: dict[str, object], headers: list[tuple[bytes, bytes]]):
+def _request(
+    app, path: str, body: dict[str, object], headers: list[tuple[bytes, bytes]]
+):
     raw = json.dumps(body, separators=(",", ":")).encode("utf-8")
     sent: list[dict[str, object]] = []
 
@@ -121,9 +123,15 @@ def main() -> int:
             headers,
         )
         if retry_status != 201 or retry_checkout != checkout:
-            print("FAIL: checkout retry did not reuse the persisted Snap session", file=sys.stderr)
+            print(
+                "FAIL: checkout retry did not reuse the persisted Snap session",
+                file=sys.stderr,
+            )
             return 1
-        print(f"PASS: checkout created and retry reused the same Snap session for {order_id}")
+        print(
+            "PASS: checkout created and retry reused the same Snap session "
+            f"for {order_id}"
+        )
         print("Open this Midtrans Sandbox checkout URL and complete the test payment:")
         print(checkout["checkout_url"])
         print(f"Waiting up to {wait_seconds} seconds for canonical settlement...")
@@ -144,7 +152,10 @@ def main() -> int:
                 )
                 return 1
         else:
-            print("FAIL: payment did not reach an eligible settled state", file=sys.stderr)
+            print(
+                "FAIL: payment did not reach an eligible settled state",
+                file=sys.stderr,
+            )
             return 1
 
         gross_amount = f"{amount:.2f}"
@@ -186,7 +197,10 @@ def main() -> int:
             or credits[0].amount != amount
             or intents.list_pending()
         ):
-            print("FAIL: ledger or payment-intent postcondition did not hold", file=sys.stderr)
+            print(
+                "FAIL: ledger or payment-intent postcondition did not hold",
+                file=sys.stderr,
+            )
             return 1
 
         print(
