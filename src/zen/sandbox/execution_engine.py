@@ -61,11 +61,19 @@ class ExecutionEngine:
         ):
             raise ExecutionEngineError("invalid interpreter arguments")
         script_path = Path(script)
+        try:
+            workspace_relative = script_path.relative_to("/workspace")
+        except ValueError as exc:
+            raise ExecutionEngineError(
+                "script path must be inside the mounted /workspace"
+            ) from exc
         if not self.runtime.policy.contains_path(cwd):
             raise ExecutionEngineError("working directory is outside workspace policy")
         try:
             resolved_cwd = Path(cwd).resolve(strict=True)
-            resolved_script = resolved_cwd.joinpath(script_path.relative_to("/")).resolve(strict=True)
+            resolved_script = (
+                self.runtime.policy.workspace_root / workspace_relative
+            ).resolve(strict=True)
             resolved_script.relative_to(self.runtime.policy.workspace_root)
         except (OSError, RuntimeError, ValueError) as exc:
             raise ExecutionEngineError("script is outside the authorized workspace") from exc
