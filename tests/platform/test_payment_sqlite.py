@@ -7,6 +7,7 @@ import pytest
 
 from zen_platform.payment import (
     PaymentCheckout,
+    PaymentCheckoutInProgress,
     PaymentIntent,
     PaymentOrchestrator,
     PaymentVerificationError,
@@ -134,27 +135,60 @@ def test_checkout_session_survives_repository_restart_and_is_reused(tmp_path):
         "snap-token-1",
         "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-1",
     )
-    assert first.save_checkout(checkout) == checkout
+    claim = first.claim_checkout("zen-order-1")
+    assert claim is not None
+    assert first.save_checkout(checkout, claim_token=claim) == checkout
 
     second = SQLitePaymentIntentRepository(path)
     assert second.get_checkout("zen-order-1") == checkout
-    replacement = PaymentCheckout(
+    assert second.claim_checkout("zen-order-1") is None
+
+
+
+def test_checkout_claim_excludes_concurrent_creators_and_can_be_released(tmp_path):
+    repository = SQLitePaymentIntentRepository(tmp_path / "payments.sqlite3")
+    repository.create(_intent())
+
+    first_claim = repository.claim_checkout("zen-order-1")
+    assert first_claim is not None
+    assert repository.claim_checkout("zen-order-1") is None
+
+    repository.release_checkout_claim("zen-order-1", first_claim)
+    second_claim = repository.claim_checkout("zen-order-1")
+
+    assert second_claim is not None
+    assert second_claim != first_claim
+
+
+def test_checkout_save_requires_current_claim_owner(tmp_path):
+    repository = SQLitePaymentIntentRepository(tmp_path / "payments.sqlite3")
+    repository.create(_intent())
+    claim = repository.claim_checkout("zen-order-1")
+    assert claim is not None
+    checkout = PaymentCheckout(
         "zen-order-1",
-        "snap-token-2",
-        "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-2",
+        "snap-token",
+        "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token",
     )
-    assert second.save_checkout(replacement) == checkout
+
+    with pytest.raises(PaymentCheckoutInProgress):
+        repository.save_checkout(checkout, claim_token="stale-claim")
+
+    assert repository.get_checkout("zen-order-1") is None
 
 
 def test_checkout_session_cannot_be_reused_after_payment(tmp_path):
     repository = SQLitePaymentIntentRepository(tmp_path / "payments.sqlite3")
     repository.create(_intent())
+    claim = repository.claim_checkout("zen-order-1")
+    assert claim is not None
     repository.save_checkout(
         PaymentCheckout(
             "zen-order-1",
             "snap-token",
             "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token",
-        )
+        ),
+        claim_token=claim,
     )
     repository.mark_paid("zen-order-1", "midtrans-txn-1")
 
