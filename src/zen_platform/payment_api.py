@@ -11,12 +11,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Mapping
 from decimal import Decimal
 from typing import Any
 
 from zen_platform.payment import (
-    PaymentCheckout,
     PaymentError,
     PaymentIntent,
     PaymentOrchestrator,
@@ -69,7 +68,10 @@ class PaymentAPI:
         await self._respond(send, 404, {"error": "not found"})
 
     async def _checkout(self, headers, receive, send) -> None:
-        tenant_id = self._tenant_resolver(headers.get("authorization"))
+        try:
+            tenant_id = self._tenant_resolver(headers.get("authorization"))
+        except Exception:  # noqa: BLE001 - Authentication failures are deliberately uniform.
+            tenant_id = None
         if type(tenant_id) is not str or not _TENANT_ID.fullmatch(tenant_id):
             await self._respond(send, 401, {"error": "authentication failed"})
             return
@@ -114,6 +116,9 @@ class PaymentAPI:
         except PaymentError:
             await self._respond(send, 502, {"error": "payment provider unavailable"})
             return
+        except Exception:  # noqa: BLE001 - Never expose repository or provider internals.
+            await self._respond(send, 500, {"error": "internal payment error"})
+            return
         await self._respond(
             send,
             201,
@@ -142,6 +147,9 @@ class PaymentAPI:
             await self._respond(send, 503, {"error": "verification temporarily unavailable"})
             return
         except PaymentError:
+            await self._respond(send, 503, {"error": "payment processing unavailable"})
+            return
+        except Exception:  # noqa: BLE001 - Never expose repository or provider internals.
             await self._respond(send, 503, {"error": "payment processing unavailable"})
             return
         await self._respond(send, 200, {"status": "accepted"})
