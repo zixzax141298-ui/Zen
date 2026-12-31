@@ -81,7 +81,11 @@ class FakeProvider:
         self.verified = verified
 
     def create_checkout(self, order_id, amount, currency):
-        return PaymentCheckout(order_id, "snap-token", "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token")
+        return PaymentCheckout(
+            order_id,
+            "snap-token",
+            "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token",
+        )
 
     def verify_webhook_signature(self, payload):
         return self.signature_valid
@@ -336,7 +340,9 @@ def test_orchestrator_persists_intent_before_returning_checkout():
 
     intent = PaymentIntent("zen-order-1", "tenant-a", Decimal("25000"), "IDR")
     intents = FakeIntentRepository(intent)
-    orchestrator = PaymentOrchestrator(FakeProvider(verified=None), intents, FakeLedger())
+    orchestrator = PaymentOrchestrator(
+        FakeProvider(verified=None), intents, FakeLedger()
+    )
 
     checkout = orchestrator.create_checkout(intent)
 
