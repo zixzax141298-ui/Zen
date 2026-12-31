@@ -1,4 +1,5 @@
 """Thread-safe, explicit sandbox lifecycle state transitions."""
+
 from __future__ import annotations
 
 import re
@@ -57,7 +58,11 @@ class RuntimeManager:
             return self._items.get(sandbox_id)
 
     def transition(
-        self, sandbox_id: str, new_state: str, *, expected_revision: int,
+        self,
+        sandbox_id: str,
+        new_state: str,
+        *,
+        expected_revision: int,
         detail: str = "",
     ) -> SandboxLifecycle:
         self._validate_id(sandbox_id)
@@ -74,10 +79,16 @@ class RuntimeManager:
             if current.revision != expected_revision:
                 raise RuntimeError("stale lifecycle revision")
             if new_state not in _TRANSITIONS[current.state]:
-                raise RuntimeError(f"invalid lifecycle transition: {current.state} -> {new_state}")
+                raise RuntimeError(
+                    f"invalid lifecycle transition: {current.state} -> {new_state}"
+                )
             updated = SandboxLifecycle(
-                sandbox_id, new_state, current.revision + 1,
-                current.created_at, datetime.now(timezone.utc).isoformat(), detail,
+                sandbox_id,
+                new_state,
+                current.revision + 1,
+                current.created_at,
+                datetime.now(timezone.utc).isoformat(),
+                detail,
             )
             self._items[sandbox_id] = updated
             return updated
