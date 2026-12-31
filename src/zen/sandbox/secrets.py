@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Protocol
 
 _SECRET_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}\Z")
-_SANDBOX_ID = re.compile(r"zen-[A-Za-z0-9_-]{1,58}\\Z")
+_SANDBOX_ID = re.compile(r"zen-[A-Za-z0-9_-]{1,58}\Z")
 
 
 class SecretAccessError(RuntimeError):
