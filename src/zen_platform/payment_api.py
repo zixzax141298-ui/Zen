@@ -15,6 +15,8 @@ from collections.abc import Callable, Mapping
 from decimal import Decimal
 from typing import Any
 
+from zen_platform.payment_sqlite import PaymentIntentConflict
+
 from zen_platform.payment import (
     PaymentError,
     PaymentIntent,
@@ -110,6 +112,9 @@ class PaymentAPI:
                 currency="IDR",
             )
             checkout = self._orchestrator.create_checkout(intent)
+        except PaymentIntentConflict:
+            await self._respond(send, 409, {"error": "idempotency conflict"})
+            return
         except (KeyError, ValueError):
             await self._respond(send, 400, {"error": "unknown or unavailable plan"})
             return
