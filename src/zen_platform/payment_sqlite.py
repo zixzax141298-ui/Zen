@@ -47,7 +47,12 @@ class SQLitePaymentIntentRepository:
         if type(busy_timeout_ms) is not int or not 1 <= busy_timeout_ms <= 60_000:
             raise ValueError("busy_timeout_ms must be an integer from 1 to 60000")
         raw = os.fspath(database_path)
-        if type(raw) is not str or not raw or raw == ":memory:" or raw.startswith("file:"):
+        if (
+            type(raw) is not str
+            or not raw
+            or raw == ":memory:"
+            or raw.startswith("file:")
+        ):
             raise ValueError("database_path must be a durable filesystem path")
         requested = Path(raw).expanduser()
         parent = requested.parent.resolve(strict=True)
@@ -133,7 +138,9 @@ class SQLitePaymentIntentRepository:
             if row is not None:
                 existing = self._to_intent(row)
                 if existing != intent:
-                    raise PaymentIntentConflict("order ID already belongs to another intent")
+                    raise PaymentIntentConflict(
+                        "order ID already belongs to another intent"
+                    )
                 connection.commit()
                 return existing
             connection.execute(
@@ -177,7 +184,11 @@ class SQLitePaymentIntentRepository:
     def mark_paid(self, order_id: str, transaction_id: str) -> None:
         if type(order_id) is not str or not _ORDER_ID.fullmatch(order_id):
             raise ValueError("order_id is invalid")
-        if type(transaction_id) is not str or not transaction_id or len(transaction_id) > 128:
+        if (
+            type(transaction_id) is not str
+            or not transaction_id
+            or len(transaction_id) > 128
+        ):
             raise ValueError("transaction_id is invalid")
         connection = self._connect()
         try:
@@ -191,7 +202,9 @@ class SQLitePaymentIntentRepository:
                 raise PaymentVerificationError("Trusted payment intent was not found")
             if row["state"] == "paid":
                 if row["provider_transaction_id"] != transaction_id:
-                    raise PaymentIntentConflict("order is already paid by another transaction")
+                    raise PaymentIntentConflict(
+                        "order is already paid by another transaction"
+                    )
                 connection.commit()
                 return
             try:
