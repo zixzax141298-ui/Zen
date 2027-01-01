@@ -69,6 +69,26 @@ def test_network_policy_rejects_private_and_wildcard_destinations() -> None:
         NetworkDestination("*.example.com", 443)
 
 
+@pytest.mark.parametrize(
+    "host",
+    [
+        "127.1",
+        "2130706433",
+        "0x7f000001",
+        "100.64.0.1",
+        "169.254.1.1",
+        "192.168.1.1",
+    ],
+)
+def test_network_policy_rejects_legacy_and_non_global_ip_forms(host: str) -> None:
+    with pytest.raises(ValueError):
+        NetworkDestination(host, 443)
+
+
+def test_network_policy_accepts_public_ip_literal() -> None:
+    assert NetworkDestination("8.8.8.8", 443).host == "8.8.8.8"
+
+
 def test_network_policy_requires_independent_matching_evidence() -> None:
     policy = NetworkPolicy((NetworkDestination("example.com", 443),))
     backend = Mock()
