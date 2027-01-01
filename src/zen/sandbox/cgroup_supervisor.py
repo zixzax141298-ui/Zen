@@ -111,7 +111,9 @@ def _validate_command(command: object) -> tuple[str, ...]:
 def _child_cgroup_names(root: Path) -> set[str]:
     try:
         with os.scandir(root) as entries:
-            return {entry.name for entry in entries if entry.is_dir(follow_symlinks=False)}
+            return {
+                entry.name for entry in entries if entry.is_dir(follow_symlinks=False)
+            }
     except OSError as exc:
         raise CgroupSupervisorError("cannot inspect delegated child cgroups") from exc
 
