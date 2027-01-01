@@ -1,0 +1,2 @@
+import Link from "next/link";
+export default function NotFound(){return <main className="flex min-h-screen items-center justify-center bg-[#09090b] p-6"><section className="text-center"><p className="font-mono text-xs tracking-widest text-violet-400">404 / ROUTE NOT FOUND</p><h1 className="mt-3 text-2xl font-semibold text-white">This control plane route does not exist.</h1><Link href="/overview" className="mt-5 inline-flex text-sm text-violet-300 hover:text-violet-200">Return to Command Deck →</Link></section></main>;}
