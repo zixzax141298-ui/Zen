@@ -51,14 +51,14 @@ int main(int argc, char **argv) {
 
     if (!strcmp(mode, "memory")) {
         if (argc < 3 || wait_for_ready(argv[2]) != 0) return 5;
+        puts("ZEN_GVISOR_GUEST_STARTED");
+        fflush(stdout);
         size_t bytes = 384UL * 1024UL * 1024UL;
         volatile unsigned char *buffer = malloc(bytes);
         if (!buffer) {
             printf("malloc_failed errno=%d\n", errno);
             return 2;
         }
-        puts("ZEN_GVISOR_GUEST_STARTED");
-        fflush(stdout);
         for (size_t offset = 0; offset < bytes; offset += 4096) {
             buffer[offset] = 1;
         }
@@ -410,10 +410,10 @@ class RealRunscResourcePressureTests(unittest.TestCase):
             observed["runtime_exit_code"] = result.exit_code
             observed["runtime_timed_out"] = result.timed_out
             observed["runtime_stop_verified"] = result.stop_verified
-            observed["runtime_stdout"] = result.stdout.decode(
+            observed["runtime_result_stdout"] = result.stdout.decode(
                 "utf-8", errors="replace"
             )[:1024]
-            observed["runtime_stderr"] = result.stderr.decode(
+            observed["runtime_result_stderr"] = result.stderr.decode(
                 "utf-8", errors="replace"
             )[:1024]
 
