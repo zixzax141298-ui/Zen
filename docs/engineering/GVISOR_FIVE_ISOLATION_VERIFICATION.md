@@ -63,6 +63,16 @@ interpret the metadata report as proof that direct-runsc cgroup v2 failed.
 behavior under fork pressure, aggregate CPU bandwidth enforcement, and
 supervisor survival when the sandbox cgroup reaches its limits.
 
+## Follow-up architecture note
+
+The cgroup evidence above is historical and refers to the earlier direct-runsc
+OCI `cgroupsPath` layout. The delegated-cgroup integration branch replaces
+that placement path with a pre-exec host-side cgroup attachment under an
+operator-provisioned parent. Historical observations do not prove the new
+launcher, delegated parent, cgroup-wide kill, or cleanup path. Re-run the
+updated real-runsc and resource-pressure suites against the exact new commit
+before carrying any cgroup enforcement claim forward.
+
 ## Execution and security boundaries
 
 1. Run the real-runsc suite only on a disposable Linux host with no tenant
