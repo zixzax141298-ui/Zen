@@ -23,13 +23,14 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
-from .cgroup_manager import CgroupV2Manager
+from .cgroup_manager import CgroupV2Manager, CgroupV2Snapshot
 from .contracts import (
     REQUIRED_CONTROLS,
     CapabilityReport,
@@ -1122,6 +1123,10 @@ class GVisorBackend:
         stop_verified = False
         exit_code = -1
         evidence: list[str] = []
+        cgroup_observer_stop = threading.Event()
+        cgroup_observer_snapshot: CgroupV2Snapshot | None = None
+        cgroup_observer_error = {"error": None}
+        cgroup_observer_thread: threading.Thread | None = None
 
         try:
             state_path = Path(tempfile.mkdtemp(prefix="zen-gvisor-")).resolve()
@@ -1181,6 +1186,39 @@ class GVisorBackend:
             ]
             container_registered = True
             termination_required = True
+
+            def observe_cgroup() -> None:
+                while not cgroup_observer_stop.is_set():
+                    try:
+                        snapshot = self.cgroup_manager.inspect(
+                            container_id, policy
+                        )
+                    except Exception as exc:  # Observation must not interrupt execution.
+                        cgroup_observer_error["error"] = type(exc).__name__
+                    else:
+                        # Retain positive live-population evidence. A later
+                        # empty observation must not erase it.
+                        if snapshot.populated == 1:
+                            nonlocal cgroup_observer_snapshot
+                            cgroup_observer_snapshot = snapshot
+                            cgroup_observer_error["error"] = None
+
+                    if cgroup_observer_stop.wait(0.02):
+                        break
+
+            cgroup_observer_thread = threading.Thread(
+                target=observe_cgroup,
+                name=f"zen-cgroup-observer-{container_id}",
+                daemon=True,
+            )
+            try:
+                cgroup_observer_thread.start()
+            except RuntimeError as exc:
+                cgroup_observer_thread = None
+                evidence.append(
+                    f"UNKNOWN cgroup_observer_start={type(exc).__name__}"
+                )
+
             wait_timeout = max(1.0, float(policy.timeout_seconds) + 2.0)
 
             def on_stdout(chunk: bytes) -> None:
@@ -1222,14 +1260,35 @@ class GVisorBackend:
                 evidence.append("OBSERVED stop_reason=timeout")
 
         finally:
-            try:
-                cgroup_snapshot = self.cgroup_manager.inspect(container_id, policy)
-            except (
-                Exception
-            ) as exc:  # Observer failure must never prevent runsc cleanup.
-                evidence.append(f"UNKNOWN cgroup_observation={type(exc).__name__}")
-            else:
+            if cgroup_observer_thread is not None:
+                cgroup_observer_stop.set()
+                cgroup_observer_thread.join()
+
+            cgroup_snapshot = cgroup_observer_snapshot
+            if cgroup_snapshot is not None:
+                evidence.append(
+                    "OBSERVED cgroup_observation_source=live_observer"
+                )
                 evidence.extend(cgroup_snapshot.evidence_lines())
+            else:
+                # Fallback read before cleanup. This does not establish
+                # that a live populated cgroup was observed.
+                try:
+                    cgroup_snapshot = self.cgroup_manager.inspect(
+                        container_id, policy
+                    )
+                except Exception as exc:  # Observer failure must not block cleanup.
+                    error_name = (
+                        cgroup_observer_error["error"] or type(exc).__name__
+                    )
+                    evidence.append(
+                        f"UNKNOWN cgroup_observation={error_name}"
+                    )
+                else:
+                    evidence.append(
+                        "OBSERVED cgroup_observation_source=pre_cleanup_fallback"
+                    )
+                    evidence.extend(cgroup_snapshot.evidence_lines())
 
             cleanup = self._cleanup(
                 runtime,

@@ -45,6 +45,7 @@ int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "";
     if (!strcmp(mode, "hello")) { puts("hello-from-guest"); return 0; }
     if (!strcmp(mode, "exit7")) { return 7; }
+    if (!strcmp(mode, "sleep-short")) { sleep(1); return 0; }
     if (!strcmp(mode, "sleep")) { sleep(60); return 0; }
     if (!strcmp(mode, "env")) {
         puts(getenv(argv[2]) ? "PRESENT" : "ABSENT");
@@ -173,6 +174,21 @@ class RealRunscLifecycleTests(unittest.TestCase):
         self.assertEqual(result.exit_code, 0)
         self.assertIn(b"hello-from-guest", result.stdout)
         self.assertIs(result.stop_verified, True)
+
+    def test_successful_workload_retains_live_cgroup_observation(self):
+        result = self._run("sleep-short", timeout_seconds=5)
+        self.assertFalse(result.timed_out)
+        self.assertEqual(result.exit_code, 0)
+        self.assertIs(result.stop_verified, True)
+        self.assertIn(
+            "OBSERVED cgroup_limit_configuration=MATCHED",
+            result.evidence_lines,
+        )
+        self.assertIn("OBSERVED cgroup_populated=1", result.evidence_lines)
+        self.assertIn(
+            "OBSERVED cgroup_observation_source=live_observer",
+            result.evidence_lines,
+        )
 
     def test_workload_cgroup_is_configured_and_removed(self):
         """Read-only look at the live cgroup. No memory pressure is created."""
