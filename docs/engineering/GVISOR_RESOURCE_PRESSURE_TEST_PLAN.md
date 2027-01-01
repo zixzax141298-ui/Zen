@@ -40,8 +40,8 @@ not prove a guest process quota.
 - This suite is separate from the normal 12-probe real-runsc acceptance suite.
 - It is opt-in only through ZEN_REAL_RUNSC_RESOURCE_PRESSURE=1 and requires
   ZEN_DELEGATED_CGROUP_ROOT to point to a dedicated empty delegated parent.
-- The GitHub Actions workflow is manual-only and requires the operator to set
-  confirm_bounded_pressure_tests=true; the default is false.
+- The GitHub Actions workflow runs automatically for relevant pull requests and
+  can also be started manually with confirm_bounded_pressure_tests=true.
 - Run only on an ephemeral GitHub runner or a disposable Linux host with no
   tenant workloads, production secrets, or unrelated services.
 - Do not run this suite on the production host.
