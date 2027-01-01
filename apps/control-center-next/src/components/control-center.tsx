@@ -13,7 +13,7 @@ import {Button} from "@/components/ui/button";
 import {Card,CardContent,CardHeader,CardTitle} from "@/components/ui/card";
 import {Input} from "@/components/ui/input";
 import {Dialog,DialogContent,DialogDescription,DialogHeader,DialogTitle} from "@/components/ui/dialog";
-import {evidenceFixtures,sandboxFixtures,templateFixtures,traceFixtures} from "@/lib/demo-data";
+import {sandboxFixtures,templateFixtures,traceFixtures} from "@/lib/demo-data";
 import {sectionTitles} from "@/lib/navigation";
 import type {RuntimeStatus,Section,SandboxRecord} from "@/types";
 
