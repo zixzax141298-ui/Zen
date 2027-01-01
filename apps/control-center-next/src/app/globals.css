@@ -4,57 +4,64 @@
 
 :root {
   color-scheme: dark;
-  --background: 220 10% 5%;
-  --foreground: 0 0% 94%;
-  --panel: 220 8% 8%;
-  --border: 220 6% 18%;
+  --background: 220 12% 5%;
+  --foreground: 0 0% 95%;
+  --panel: 220 10% 8%;
+  --border: 220 7% 20%;
   --primary: 78 88% 55%;
-  --font-sans: "Arial", "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: Inter, "Segoe UI", Roboto, "Helvetica Neue", Arial, ui-sans-serif, system-ui, sans-serif;
   --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --zen-lime: #b7ef4a;
   --zen-violet: #a78bfa;
 }
 
 * { box-sizing: border-box; }
-html { min-height: 100%; background: #0b0e10; scroll-behavior: smooth; }
+html { min-height: 100%; background: #090c0e; scroll-behavior: smooth; }
 body {
   min-height: 100vh;
   margin: 0;
-  background: #0b0e10;
-  color: #edf0ed;
+  background: #090c0e;
+  color: #edf1ef;
   font-family: var(--font-sans);
   font-size: 16px;
-  line-height: 1.55;
-  font-feature-settings: "ss01" on;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.5;
+  font-synthesis: none;
+  font-optical-sizing: auto;
   text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 ::selection { background: rgba(183, 239, 74, .28); color: white; }
-button, input { font: inherit; }
-button:focus-visible, a:focus-visible, input:focus-visible {
+button, input, textarea, select { font: inherit; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
   outline: 2px solid var(--zen-lime);
   outline-offset: 3px;
 }
 a { text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .font-mono { font-family: var(--font-mono); }
+i, em, [class~="italic"] { font-style: normal !important; }
 
-/* Keep dense operational data readable on phone and desktop. */
+/* Consistent, readable operational typography across routes. */
 [class~="text-[9px]"] { font-size: 11px !important; line-height: 1.45 !important; }
 [class~="text-[10px]"] { font-size: 12px !important; line-height: 1.5 !important; }
 [class~="text-[11px]"] { font-size: 13px !important; line-height: 1.5 !important; }
 [class~="text-[12px]"] { font-size: 14px !important; line-height: 1.5 !important; }
-[class~="text-xs"] { font-size: 14px !important; line-height: 1.55 !important; }
+[class~="text-xs"] { font-size: 14px !important; line-height: 1.5 !important; }
 [class~="text-sm"] { font-size: 15px !important; line-height: 1.5 !important; }
-[class~="text-base"] { font-size: 16px !important; line-height: 1.55 !important; }
+[class~="text-base"] { font-size: 16px !important; line-height: 1.5 !important; }
 
-h1, h2, h3 { text-wrap: balance; }
-h1 { letter-spacing: -.035em; }
+h1, h2, h3 { color: #f4f6f4; text-wrap: balance; font-style: normal; }
+h1 { letter-spacing: -.035em; font-weight: 750; font-size: clamp(26px, 2.2vw, 32px); line-height: 1.12; }
+h2, h3 { letter-spacing: -.02em; }
 .font-mono.tracking-wider, .font-mono.tracking-widest { letter-spacing: .12em; }
 
 .xterm { height: 100%; }
 .xterm-viewport { overflow-y: auto !important; }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-track { background: #0b0e10; }
-::-webkit-scrollbar-thumb { background: #30383b; border-radius: 8px; }
+::-webkit-scrollbar-track { background: #090c0e; }
+::-webkit-scrollbar-thumb { background: #303a3d; border-radius: 8px; }
 ::-webkit-scrollbar-thumb:hover { background: #536064; }
 
 @media (max-width: 640px) {
@@ -62,7 +69,9 @@ h1 { letter-spacing: -.035em; }
   [class~="text-[9px]"] { font-size: 11px !important; }
   [class~="text-[10px]"] { font-size: 12px !important; }
   [class~="text-[11px]"] { font-size: 13px !important; }
-  main { padding-left: 14px !important; padding-right: 14px !important; }
+  main { padding-left: 16px !important; padding-right: 16px !important; }
+  [class~="sm:grid-cols-2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  h1 { font-size: 26px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -71,4 +80,39 @@ h1 { letter-spacing: -.035em; }
     animation-iteration-count: 1 !important;
     transition-duration: .01ms !important;
   }
+}
+
+/* ZEN 2D infrastructure field: blueprint grid + restrained signal geometry. */
+body { position: relative; isolation: isolate; }
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(ellipse at 78% 8%, rgba(167,139,250,.095), transparent 34%),
+    radial-gradient(ellipse at 8% 42%, rgba(183,239,74,.055), transparent 30%),
+    linear-gradient(rgba(125,145,148,.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(125,145,148,.055) 1px, transparent 1px);
+  background-size: auto, auto, 36px 36px, 36px 36px;
+  mask-image: linear-gradient(to bottom, black, rgba(0,0,0,.72) 55%, transparent 100%);
+}
+body::after {
+  content: "";
+  position: fixed;
+  top: 92px;
+  right: -110px;
+  width: min(42vw, 520px);
+  height: min(42vw, 520px);
+  z-index: -1;
+  pointer-events: none;
+  border: 1px solid rgba(183,239,74,.10);
+  border-radius: 50%;
+  box-shadow: 0 0 0 34px rgba(167,139,250,.025), 0 0 0 68px rgba(183,239,74,.018);
+  opacity: .65;
+}
+.zen-blueprint-grid {
+  background-image: linear-gradient(rgba(139,158,160,.07) 1px, transparent 1px), linear-gradient(90deg, rgba(139,158,160,.07) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
