@@ -44,7 +44,9 @@ class NetworkDestination:
             try:
                 address = ipaddress.ip_address(host)
             except ValueError:
-                raise ValueError("non-canonical numeric IP destinations are prohibited") from None
+                raise ValueError(
+                    "non-canonical numeric IP destinations are prohibited"
+                ) from None
             if not address.is_global:
                 raise ValueError("non-public IP destinations are prohibited")
         else:
