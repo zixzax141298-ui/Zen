@@ -33,6 +33,13 @@ test("allows HTTP only for explicit loopback development origins", () => {
   assert.equal(url.origin, "http://127.0.0.1:8080");
 });
 
+test("rejects non-HTTP protocols even on loopback", () => {
+  assert.throws(
+    () => buildZenUpstreamUrl("v1/session", "ftp://localhost/", ""),
+    /HTTPS required/,
+  );
+});
+
 test("rejects credentials embedded in the upstream URL", () => {
   assert.throws(
     () =>
