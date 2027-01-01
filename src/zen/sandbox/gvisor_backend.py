@@ -22,6 +22,7 @@ import secrets
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -29,7 +30,11 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
-from .cgroup_manager import CgroupV2Manager
+from .delegated_cgroup_manager import (
+    DelegatedCgroup,
+    DelegatedCgroupError,
+    DelegatedCgroupManager,
+)
 from .contracts import (
     REQUIRED_CONTROLS,
     CapabilityReport,
@@ -109,6 +114,15 @@ class CleanupReport:
     stop_verified: bool = False
     stop_verification_result: str = "unknown"
     stop_verification_error: str = ""
+    delegated_cgroup_required: bool = False
+    delegated_cgroup_path: str = ""
+    delegated_cgroup_termination_attempted: bool = False
+    delegated_cgroup_termination_verified: bool = False
+    delegated_cgroup_remove_attempted: bool = False
+    delegated_cgroup_removed: bool = False
+    delegated_cgroup_limits_verified: bool = False
+    delegated_cgroup_observation_error: str = ""
+    delegated_cgroup_error: str = ""
 
     def to_evidence_lines(self) -> list[str]:
         lines = [
@@ -150,6 +164,30 @@ class CleanupReport:
                 f"OBSERVED cleanup_delete_verification_error={self.delete_verification_error[:256]}"
             )
         lines.append(f"OBSERVED cleanup_state_dir_removed={self.state_dir_removed}")
+        if self.delegated_cgroup_required:
+            lines.extend(
+                [
+                    f"OBSERVED cleanup_delegated_cgroup_path={self.delegated_cgroup_path}",
+                    "OBSERVED cleanup_delegated_cgroup_termination_attempted="
+                    f"{self.delegated_cgroup_termination_attempted}",
+                    "OBSERVED cleanup_delegated_cgroup_termination_verified="
+                    f"{self.delegated_cgroup_termination_verified}",
+                    "OBSERVED cleanup_delegated_cgroup_remove_attempted="
+                    f"{self.delegated_cgroup_remove_attempted}",
+                    f"OBSERVED cleanup_delegated_cgroup_removed={self.delegated_cgroup_removed}",
+                    "OBSERVED cleanup_delegated_cgroup_limits_verified="
+                    f"{self.delegated_cgroup_limits_verified}",
+                ]
+            )
+        if self.delegated_cgroup_observation_error:
+            lines.append(
+                "OBSERVED cleanup_delegated_cgroup_observation_error="
+                f"{self.delegated_cgroup_observation_error[:256]}"
+            )
+        if self.delegated_cgroup_error:
+            lines.append(
+                f"OBSERVED cleanup_delegated_cgroup_error={self.delegated_cgroup_error[:256]}"
+            )
         if self.state_dir_error:
             lines.append(
                 f"OBSERVED cleanup_state_dir_error={self.state_dir_error[:256]}"
@@ -170,11 +208,17 @@ class CleanupReport:
         container_cleanup_failed = self.delete_attempted and not self.delete_verified
         state_cleanup_failed = bool(self.state_dir_error)
         stop_unverified = self.stop_verification_attempted and not self.stop_verified
+        delegated_cgroup_failed = self.delegated_cgroup_required and not (
+            self.delegated_cgroup_limits_verified
+            and self.delegated_cgroup_termination_verified
+            and self.delegated_cgroup_removed
+        )
         return (
             termination_failed
             or container_cleanup_failed
             or state_cleanup_failed
             or stop_unverified
+            or delegated_cgroup_failed
         )
 
     @property
@@ -186,6 +230,8 @@ class CleanupReport:
             self.delete_error,
             self.delete_verification_error,
             self.state_dir_error,
+            self.delegated_cgroup_observation_error,
+            self.delegated_cgroup_error,
         ]
         return " | ".join(error for error in errors if error)[:1024]
 
@@ -195,6 +241,12 @@ class CleanupReport:
         if self.stop_verification_attempted and not self.stop_verified:
             return "UNKNOWN"
         if self.delete_verification_attempted and not self.delete_verified:
+            return "UNKNOWN"
+        if self.delegated_cgroup_required and not (
+            self.delegated_cgroup_limits_verified
+            and self.delegated_cgroup_termination_verified
+            and self.delegated_cgroup_removed
+        ):
             return "UNKNOWN"
         if self.security_relevant_failure:
             return "FAILED"
@@ -673,9 +725,27 @@ class GVisorBackend:
         runsc_path: str | None = None,
         executable_lookup: Callable[[str], str | None] = shutil.which,
         command_runner: Callable[..., subprocess.CompletedProcess[bytes]] | None = None,
+        delegated_cgroup_root: Path | None = None,
+        delegated_cgroup_manager: DelegatedCgroupManager | None = None,
     ):
         self.host_probe = GVisorHostProbe() if host_probe is None else host_probe
-        self.cgroup_manager = CgroupV2Manager()
+        configured_root = delegated_cgroup_root
+        if configured_root is None:
+            configured_value = os.environ.get("ZEN_DELEGATED_CGROUP_ROOT")
+            configured_root = Path(configured_value) if configured_value else None
+        if delegated_cgroup_manager is not None and configured_root is not None:
+            raise ValueError(
+                "provide delegated_cgroup_manager or delegated_cgroup_root, not both"
+            )
+        self.delegated_cgroup_manager = (
+            delegated_cgroup_manager
+            if delegated_cgroup_manager is not None
+            else (
+                DelegatedCgroupManager(configured_root)
+                if configured_root is not None
+                else None
+            )
+        )
         self._configured_runsc_path = runsc_path
         self._executable_lookup = executable_lookup
         self._command_runner = command_runner
@@ -770,6 +840,10 @@ class GVisorBackend:
             lines.append(f"OBSERVED runsc_discovery=error:{type(exc).__name__}")
             lines.append("NOTICE: runsc discovery failed; execution will be rejected")
 
+        if self.delegated_cgroup_manager is None:
+            lines.append("UNKNOWN delegated_cgroup_root=not_configured")
+        else:
+            lines.append("OBSERVED delegated_cgroup_root=configured_not_verified")
         lines.append("")
         lines.append(
             "NOTICE: CapabilityReport.enforced_controls is empty; "
@@ -790,9 +864,19 @@ class GVisorBackend:
         *,
         container_was_registered: bool,
         termination_required: bool = False,
+        delegated_cgroup: DelegatedCgroup | None = None,
+        delegated_cgroup_limits_verified: bool = False,
+        delegated_cgroup_observation_error: str = "",
     ) -> CleanupReport:
         """Coordinate guest termination, container deletion, and state cleanup."""
         report = CleanupReport(container_id=container_id)
+        if delegated_cgroup is not None:
+            report.delegated_cgroup_required = True
+            report.delegated_cgroup_path = str(delegated_cgroup.path)
+            report.delegated_cgroup_limits_verified = delegated_cgroup_limits_verified
+            report.delegated_cgroup_observation_error = (
+                delegated_cgroup_observation_error[:256]
+            )
 
         if isinstance(state_dir, Path):
             report.state_dir_path = str(state_dir)
@@ -902,17 +986,53 @@ class GVisorBackend:
                 if not absent:
                     report.delete_verification_error = absence_detail[:256]
 
-        # A state directory is removable only when:
-        # - no container was registered; or
-        # - the container is verified stopped and then independently verified absent; or
-        # - runsc explicitly reports that its state no longer exists.
-        state_cleanup_safe = not container_was_registered or (
+        if delegated_cgroup is not None:
+            report.delegated_cgroup_termination_attempted = True
+            try:
+                report.delegated_cgroup_termination_verified = bool(
+                    self.delegated_cgroup_manager
+                    and self.delegated_cgroup_manager.terminate_all(delegated_cgroup)
+                )
+                if not report.delegated_cgroup_termination_verified:
+                    report.delegated_cgroup_error = (
+                        "cgroup populated state did not reach zero"
+                    )
+            except Exception as exc:  # noqa: BLE001 - Preserve cgroup cleanup failure as security evidence.
+                report.delegated_cgroup_error = (
+                    f"termination:{type(exc).__name__}:{exc}"
+                )[:256]
+
+            if report.delegated_cgroup_termination_verified:
+                report.delegated_cgroup_remove_attempted = True
+                try:
+                    report.delegated_cgroup_removed = bool(
+                        self.delegated_cgroup_manager
+                        and self.delegated_cgroup_manager.remove_empty(delegated_cgroup)
+                    )
+                    if not report.delegated_cgroup_removed:
+                        report.delegated_cgroup_error = (
+                            "empty cgroup removal was not verified"
+                        )
+                except Exception as exc:  # noqa: BLE001 - Preserve cgroup removal failure as security evidence.
+                    report.delegated_cgroup_error = (
+                        f"remove:{type(exc).__name__}:{exc}"
+                    )[:256]
+
+        # A state directory is removable only when runsc state and delegated
+        # cgroup cleanup are both independently verified.
+        runsc_cleanup_safe = not container_was_registered or (
             report.stop_verified
             and (
                 stop_detail == "absent"
                 or (report.delete_attempted and report.delete_verified)
             )
         )
+        cgroup_cleanup_safe = delegated_cgroup is None or (
+            report.delegated_cgroup_limits_verified
+            and report.delegated_cgroup_termination_verified
+            and report.delegated_cgroup_removed
+        )
+        state_cleanup_safe = runsc_cleanup_safe and cgroup_cleanup_safe
 
         if state_dir is not None and state_cleanup_safe:
             try:
@@ -1107,6 +1227,11 @@ class GVisorBackend:
                 + ", ".join(sorted(missing))
             )
 
+        if self.delegated_cgroup_manager is None:
+            raise SandboxUnavailableError(
+                "delegated cgroup v2 root is not configured; refusing execution"
+            )
+
         try:
             runtime = self._resolve_runtime()
         except RunscDiscoveryError as exc:
@@ -1115,15 +1240,35 @@ class GVisorBackend:
             ) from exc
 
         container_id = _make_container_id()
+        delegated_cgroup: DelegatedCgroup | None = None
         state_dir: Path | None = None
         container_registered = False
         termination_required = False
         timed_out = False
         stop_verified = False
+        delegated_cgroup_limits_verified = False
+        delegated_cgroup_observation_error = ""
         exit_code = -1
         evidence: list[str] = []
 
         try:
+            try:
+                delegated_cgroup = self.delegated_cgroup_manager.create(
+                    container_id, policy
+                )
+                evidence.append(
+                    "OBSERVED delegated_cgroup_relative_path="
+                    + delegated_cgroup.relative_path
+                )
+                evidence.append(
+                    "OBSERVED delegated_cgroup_limits_configured="
+                    + ",".join(delegated_cgroup.configured)
+                )
+            except (DelegatedCgroupError, OSError) as exc:
+                raise SandboxUnavailableError(
+                    f"delegated cgroup preparation failed: {type(exc).__name__}"
+                ) from exc
+
             state_path = Path(tempfile.mkdtemp(prefix="zen-gvisor-")).resolve()
             state_dir = state_path
             bundle_dir = state_path / "bundle"
@@ -1146,9 +1291,10 @@ class GVisorBackend:
                     policy,
                     bundle_dir=bundle_dir,
                     rootfs_dir=rootfs_dir,
-                    container_id=container_id,
                 )
-                evidence.append(f"OBSERVED oci_cgroups_path=/{container_id}")
+                evidence.append(
+                    "OBSERVED oci_cgroups_path=not_used_host_preexec_attachment"
+                )
                 write_oci_bundle(
                     policy,
                     config,
@@ -1176,6 +1322,17 @@ class GVisorBackend:
                 f"--bundle={bundle_dir}",
                 container_id,
             ]
+            launcher = str(Path(__file__).with_name("cgroup_exec.py").resolve())
+            launch_argv = [
+                sys.executable,
+                "-I",
+                "-S",
+                launcher,
+                "--cgroup-dir",
+                str(delegated_cgroup.path),
+                "--",
+                *run_argv,
+            ]
             container_registered = True
             termination_required = True
             wait_timeout = max(1.0, float(policy.timeout_seconds) + 2.0)
@@ -1188,7 +1345,7 @@ class GVisorBackend:
 
             try:
                 run_result = self._run(
-                    run_argv,
+                    launch_argv,
                     timeout=wait_timeout,
                     max_output_bytes=policy.max_output_bytes,
                     env=env,
@@ -1219,14 +1376,26 @@ class GVisorBackend:
                 evidence.append("OBSERVED stop_reason=timeout")
 
         finally:
-            try:
-                cgroup_snapshot = self.cgroup_manager.inspect(container_id, policy)
-            except (
-                Exception
-            ) as exc:  # Observer failure must never prevent runsc cleanup.
-                evidence.append(f"UNKNOWN cgroup_observation={type(exc).__name__}")
-            else:
-                evidence.extend(cgroup_snapshot.evidence_lines())
+            if delegated_cgroup is not None:
+                try:
+                    cgroup_snapshot = self.delegated_cgroup_manager.inspect(
+                        delegated_cgroup, policy
+                    )
+                except Exception as exc:  # Observer failure must never prevent cleanup.
+                    evidence.append(
+                        f"UNKNOWN delegated_cgroup_observation={type(exc).__name__}"
+                    )
+                    delegated_cgroup_observation_error = type(exc).__name__
+                else:
+                    evidence.extend(cgroup_snapshot.evidence_lines())
+                    delegated_cgroup_limits_verified = (
+                        cgroup_snapshot.configuration_status == "MATCHED"
+                        and cgroup_snapshot.populated in (0, 1)
+                    )
+                    if not delegated_cgroup_limits_verified:
+                        delegated_cgroup_observation_error = (
+                            "resource readback or populated state did not match"
+                        )
 
             cleanup = self._cleanup(
                 runtime,
@@ -1234,6 +1403,9 @@ class GVisorBackend:
                 state_dir,
                 container_was_registered=container_registered,
                 termination_required=termination_required,
+                delegated_cgroup=delegated_cgroup,
+                delegated_cgroup_limits_verified=delegated_cgroup_limits_verified,
+                delegated_cgroup_observation_error=delegated_cgroup_observation_error,
             )
             stop_verified = cleanup.stop_verified
             evidence.extend(cleanup.to_evidence_lines())
@@ -1273,6 +1445,20 @@ class GVisorBackend:
                     failures.append(
                         "workload stop not verified: "
                         + (cleanup.stop_verification_error or "unknown")
+                    )
+
+                if getattr(cleanup, "delegated_cgroup_required", False) and not (
+                    getattr(cleanup, "delegated_cgroup_limits_verified", False)
+                    and getattr(cleanup, "delegated_cgroup_termination_verified", False)
+                    and getattr(cleanup, "delegated_cgroup_removed", False)
+                ):
+                    failures.append(
+                        "delegated cgroup cleanup not verified: "
+                        + (
+                            getattr(cleanup, "delegated_cgroup_error", "")
+                            or getattr(cleanup, "delegated_cgroup_observation_error", "")
+                            or "unknown"
+                        )
                     )
 
                 evidence.append(

@@ -12,7 +12,7 @@ import re
 import sys
 from pathlib import Path
 
-_ID = re.compile(r"zen-[A-Za-z0-9_-]{1,58}\\Z")
+_ID = re.compile(r"zen-[A-Za-z0-9_-]{1,58}\Z")
 
 
 def _join_cgroup(directory: str) -> None:
@@ -35,7 +35,7 @@ def _join_cgroup(directory: str) -> None:
         file_flags |= getattr(os, "O_NOFOLLOW", 0)
         fd = os.open("cgroup.procs", file_flags, dir_fd=dir_fd)
         try:
-            payload = f"{os.getpid()}\\n".encode("ascii")
+            payload = f"{os.getpid()}\n".encode("ascii")
             offset = 0
             while offset < len(payload):
                 written = os.write(fd, payload[offset:])

@@ -19,6 +19,7 @@ from zen.sandbox.runtime import SandboxRuntime
 from zen.sandbox.runtime_manager import RuntimeManager
 from zen.sandbox.policy import SandboxPolicy
 from zen.sandbox.contracts import SandboxResult
+from zen.sandbox.resource_manager import limits_for_policy
 
 
 def test_runtime_manager_enforces_revisioned_lifecycle():
@@ -246,3 +247,171 @@ def test_recovery_manager_rejects_duplicate_record_keys(tmp_path):
 
     with pytest.raises(RuntimeError, match="invalid"):
         recovery.recover("zen-duplicate01")
+
+def test_delegated_cgroup_parent_enables_and_verifies_controllers(tmp_path):
+    mount_root = tmp_path / "cgroup"
+    root = mount_root / "service"
+    root.mkdir(parents=True)
+    (root / "cgroup.controllers").write_text("cpu memory pids", encoding="ascii")
+    (root / "cgroup.subtree_control").write_text("", encoding="ascii")
+    (root / "cgroup.procs").write_text("", encoding="ascii")
+    manager = DelegatedCgroupManager(root, mount_root)
+    writes = []
+
+    def fake_write(path, value):
+        writes.append((path.name, value))
+        path.write_text("cpu memory pids", encoding="ascii")
+
+    manager._write = fake_write
+
+    assert manager.prepare_parent() == root.resolve()
+    assert writes == [
+        ("cgroup.subtree_control", "+cpu +memory +pids"),
+    ]
+
+
+def test_delegated_cgroup_parent_rejects_relative_root(tmp_path):
+    manager = DelegatedCgroupManager(Path("relative-cgroup"), tmp_path)
+    with pytest.raises(DelegatedCgroupError, match="absolute path"):
+        manager.prepare_parent()
+
+
+def test_delegated_cgroup_inspect_reads_back_all_policy_limits(tmp_path):
+    from zen.sandbox.delegated_cgroup_manager import DelegatedCgroup
+
+    mount_root = tmp_path / "cgroup"
+    parent = mount_root / "service"
+    child = parent / "zen-inspect01"
+    child.mkdir(parents=True)
+    policy = SandboxPolicy(tmp_path)
+    limits = limits_for_policy(policy)
+    values = {
+        "cpu.max": f"{limits.cpu_quota_microseconds} {limits.cpu_period_microseconds}",
+        "memory.max": str(limits.memory_bytes),
+        "memory.swap.max": "0",
+        "pids.max": str(limits.pids),
+        "cgroup.events": "populated 1\\nfrozen 0\\n",
+    }
+    for name, value in values.items():
+        (child / name).write_text(value, encoding="ascii")
+    cgroup = DelegatedCgroup(
+        "zen-inspect01",
+        parent,
+        child,
+        "service/zen-inspect01",
+        ("cpu.max", "memory.max", "memory.swap.max", "pids.max"),
+    )
+    manager = DelegatedCgroupManager(parent, mount_root)
+
+    snapshot = manager.inspect(cgroup, policy)
+
+    assert snapshot.configuration_status == "MATCHED"
+    assert snapshot.populated == 1
+    assert set(snapshot.matched_limits) == {
+        "cpu.max",
+        "memory.max",
+        "memory.swap.max",
+        "pids.max",
+    }
+
+
+def test_delegated_cgroup_remove_does_not_accept_missing_parent(tmp_path):
+    from zen.sandbox.delegated_cgroup_manager import DelegatedCgroup
+
+    mount_root = tmp_path / "cgroup"
+    mount_root.mkdir()
+    parent = mount_root / "missing-parent"
+    child = parent / "zen-missing01"
+    cgroup = DelegatedCgroup(
+        "zen-missing01", parent, child, "missing-parent/zen-missing01", ()
+    )
+    manager = DelegatedCgroupManager(parent, mount_root)
+
+    with pytest.raises(DelegatedCgroupError, match="hierarchy is unavailable"):
+        manager.remove_empty(cgroup)
+
+
+def test_delegated_cgroup_termination_fails_if_populated_never_reaches_zero(
+    tmp_path,
+):
+    from zen.sandbox.delegated_cgroup_manager import DelegatedCgroup
+
+    mount_root = tmp_path / "cgroup"
+    parent = mount_root / "service"
+    child = parent / "zen-stuck01"
+    child.mkdir(parents=True)
+    (child / "cgroup.kill").write_text("", encoding="ascii")
+    (child / "cgroup.events").write_text("populated 1\\nfrozen 0\\n", encoding="ascii")
+    cgroup = DelegatedCgroup(
+        "zen-stuck01",
+        parent,
+        child,
+        "service/zen-stuck01",
+        ("cpu.max", "memory.max", "memory.swap.max", "pids.max"),
+    )
+    manager = DelegatedCgroupManager(parent, mount_root)
+
+    assert manager.terminate_all(cgroup, timeout_seconds=0.01) is False
+    assert (child / "cgroup.kill").read_text(encoding="ascii") == "1"
+
+
+def test_cgroup_exec_attaches_before_exec_and_preserves_pid(tmp_path):
+    import subprocess
+
+    cgroup = tmp_path / "zen-launch01"
+    cgroup.mkdir()
+    (cgroup / "cgroup.procs").write_text("", encoding="ascii")
+    launcher = Path(__file__).parents[1] / "src" / "zen" / "sandbox" / "cgroup_exec.py"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-S",
+            str(launcher),
+            "--cgroup-dir",
+            str(cgroup),
+            "--",
+            sys.executable,
+            "-c",
+            "import os; print(os.getpid())",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+
+    assert result.returncode == 0, result.stderr
+    executed_pid = int(result.stdout.strip())
+    attached_pid = int((cgroup / "cgroup.procs").read_text(encoding="ascii").strip())
+    assert executed_pid == attached_pid
+
+
+def test_cgroup_exec_fails_closed_when_attachment_fails(tmp_path):
+    import subprocess
+
+    missing_cgroup = tmp_path / "missing-cgroup"
+    marker = tmp_path / "must-not-run"
+    launcher = Path(__file__).parents[1] / "src" / "zen" / "sandbox" / "cgroup_exec.py"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-S",
+            str(launcher),
+            "--cgroup-dir",
+            str(missing_cgroup),
+            "--",
+            sys.executable,
+            "-c",
+            f"from pathlib import Path; Path({str(marker)!r}).write_text('ran')",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+
+    assert result.returncode == 125
+    assert "ZEN_CGROUP_EXEC_ATTACH_FAILED" in result.stderr
+    assert not marker.exists()
