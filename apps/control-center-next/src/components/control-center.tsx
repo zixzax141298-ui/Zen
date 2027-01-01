@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { navigation, sectionTitles } from "@/lib/navigation";
 import { zenApi } from "@/lib/zen-api";
-import type { OverviewDTO, SandboxDTO, SessionDTO, ExecutionDTO } from "@/lib/zen-api-contracts";
+import type { OverviewDTO, SandboxDTO, SessionDTO, ExecutionDTO, EvidenceDTO, UsageDTO } from "@/lib/zen-api-contracts";
 import type { Section } from "@/types";
 
 type Theme = "light" | "dark";
@@ -87,6 +87,8 @@ export function ControlCenter({ section }: { section: Section }) {
   const [overview, setOverview] = useState<OverviewDTO | null>(null);
   const [sandboxes, setSandboxes] = useState<SandboxDTO[]>([]);
   const [executions, setExecutions] = useState<ExecutionDTO[]>([]);
+  const [evidence, setEvidence] = useState<EvidenceDTO[]>([]);
+  const [usage, setUsage] = useState<UsageDTO | null>(null);
   const [query, setQuery] = useState("");
   const [policyAction, setPolicyAction] = useState("network.egress");
   const [policyNetwork, setPolicyNetwork] = useState("DENY");
@@ -130,6 +132,8 @@ export function ControlCenter({ section }: { section: Section }) {
     if (section === "overview") setOverview(null);
     if (section === "fleet") setSandboxes([]);
     if (section === "executions") setExecutions([]);
+    if (section === "security") setEvidence([]);
+    if (section === "billing") setUsage(null);
 
     try {
       const endpoint = endpointBySection[section];
@@ -156,6 +160,11 @@ export function ControlCenter({ section }: { section: Section }) {
             const items = (response.data as { items?: ExecutionDTO[] })?.items;
             setExecutions(Array.isArray(items) ? items : []);
           }
+          if (section === "security") {
+            const items = (response.data as { items?: EvidenceDTO[] })?.items;
+            setEvidence(Array.isArray(items) ? items : []);
+          }
+          if (section === "billing") setUsage(response.data as UsageDTO);
         } else {
           setConnection(response.status === 503 || response.status === 502 ? "UNAVAILABLE" : "ERROR");
         }
@@ -226,9 +235,9 @@ export function ControlCenter({ section }: { section: Section }) {
         <button className="zen-btn primary" style={{ marginTop: 14 }} onClick={() => setPolicyPreview(true)}>Preview policy impact</button>
         {policyPreview && <div className="zen-callout" style={{ marginTop: 14 }}><b>DECISION: UNKNOWN</b><br />No policy decision service is connected. This preview does not authorize or execute the requested action.<div style={{ marginTop: 8, color: "var(--muted)" }}>Request: {policyAction} · network {policyNetwork} · secrets {policySecret} · CPU {policyCpu || "invalid"}</div></div>}
       </Card>
-      <Card title="Evidence Passport" subtitle="Per-execution provenance and integrity">
-        {["Execution origin", "Runtime version", "Controls independently tested", "Artifact digest", "Evidence timestamp"].map((item) => <div className="zen-kv" key={item}><span>{item}</span><Status value="UNKNOWN" /></div>)}
-        <div className="zen-callout" style={{ marginTop: 14 }}>Cryptographic attestation is not claimed. A digest or signed passport appears only when supplied and verified by the evidence service.</div>
+      <Card title="Evidence Passport" subtitle="Evidence records supplied by the connected service">
+        {evidence.length ? evidence.map((item) => <div className="zen-kv" key={item.id}><span>{item.kind} · {item.executionId}<small style={{ display: "block", color: "var(--muted)" }}>{item.digest ? `Digest: ${item.digest}` : "No digest supplied"} · {item.createdAt}</small></span><Status value={item.state} /></div>) : <Empty label="No evidence records" detail="No execution evidence has been received. Missing evidence remains UNKNOWN." />}
+        <div className="zen-callout" style={{ marginTop: 14 }}>Evidence records are displayed as received. A record or digest alone is not cryptographic attestation or proof of control enforcement.</div>
       </Card>
     </div>
     <div className="zen-grid zen-grid-3" style={{ marginTop: 16 }}>{["Process containment", "Filesystem isolation", "Network denial", "CPU / memory limits", "PID / time limits", "Process cleanup"].map((name) => <div className="zen-card zen-metric" key={name}><div className="zen-metric-label">{name}</div><div style={{ marginTop: 12 }}><Status value="UNKNOWN" /></div></div>)}</div>
@@ -239,7 +248,18 @@ export function ControlCenter({ section }: { section: Section }) {
   const renderByoc = () => <div className="zen-grid zen-grid-2"><Card title="Registered clusters" subtitle="Customer-owned infrastructure"><Empty label={t.noData} detail="No BYOC agent registration or signed heartbeat has been received." /></Card><Card title="Cluster topology" subtitle="Control plane ↔ customer worker ↔ sandbox runtime"><div className="zen-flow" style={{ gridTemplateColumns: "repeat(3,minmax(0,1fr))" }}>{[{ icon: Cloud, label: "Control plane" }, { icon: Network, label: "BYOC agent" }, { icon: Server, label: "Runtime" }].map(({ icon: Icon, label }) => <div className="zen-flow-node" key={label}><Icon size={20} /><b>{label}</b><small>NOT CONNECTED</small></div>)}</div></Card></div>;
   const renderObservability = () => <div className="zen-grid zen-grid-2"><Card title="Resource telemetry" subtitle="CPU · memory · PID · duration"><Empty label="Telemetry unavailable" detail="Charts appear only after a connected metrics source returns timestamped samples." /></Card><Card title="Event timeline" subtitle="Correlated logs and lifecycle events"><Empty label="No events received" detail="No synthetic or fabricated logs are displayed." /></Card></div>;
   const renderAccess = () => <div className="zen-grid zen-grid-2"><Card title="Agent identities" subtitle="Tenant-scoped principals and capabilities"><Empty label={t.noData} detail="Identity registry is not connected." /></Card><Card title="API keys & roles" subtitle="Metadata only · secret values are never returned to browsers"><Empty label="Access service unavailable" detail="Key creation, rotation, revocation and RBAC changes require a connected authenticated control-plane API." /><div className="zen-callout" style={{ marginTop: 12 }}>No API key is generated, revealed, stored or simulated in this dashboard.</div></Card></div>;
-  const renderUsage = () => <div className="zen-grid zen-grid-2"><Card title="Operational consumption" subtitle="Non-financial usage metrics only"><Empty label={t.noData} detail="Execution seconds, CPU core-seconds, memory allocation and storage usage will appear when the metering API is connected." /></Card><Card title="Usage dimensions" subtitle="Customer-visible resource facts"><div className="zen-kv"><span>Execution duration</span><b>—</b></div><div className="zen-kv"><span>CPU core-seconds</span><b>—</b></div><div className="zen-kv"><span>Memory MiB-seconds</span><b>—</b></div><div className="zen-kv"><span>Storage MiB</span><b>—</b></div><div className="zen-kv"><span>Network bytes</span><b>—</b></div></Card></div>;
+  const renderUsage = () => <div className="zen-grid zen-grid-2">
+    <Card title="Operational consumption" subtitle="Non-financial usage metrics only">
+      {usage ? <><div className="zen-kv"><span>Period start</span><b>{usage.periodStart}</b></div><div className="zen-kv"><span>Period end</span><b>{usage.periodEnd}</b></div></> : <Empty label={t.noData} detail="No metering record has been received from the connected Control Plane." />}
+    </Card>
+    <Card title="Usage dimensions" subtitle="Customer-visible resource facts">
+      <div className="zen-kv"><span>Execution duration</span><b>{usage?.executionSeconds ?? "—"} s</b></div>
+      <div className="zen-kv"><span>CPU core-seconds</span><b>{usage?.cpuCoreSeconds ?? "—"}</b></div>
+      <div className="zen-kv"><span>Memory MiB-seconds</span><b>{usage?.memoryMiBSeconds ?? "—"}</b></div>
+      <div className="zen-kv"><span>Storage MiB</span><b>{usage?.storageMiB ?? "—"}</b></div>
+      <div className="zen-kv"><span>Network bytes</span><b>{usage?.networkBytes ?? "—"}</b></div>
+    </Card>
+  </div>;
   const renderSettings = () => <div className="zen-grid zen-grid-2"><Card title="Appearance" subtitle="Local preference"><div className="zen-kv"><span>Theme</span><div className="zen-switch"><button aria-pressed={theme === "light"} onClick={() => chooseTheme("light")}>Light</button><button aria-pressed={theme === "dark"} onClick={() => chooseTheme("dark")}>Dark</button></div></div><div className="zen-kv"><span>Language</span><div className="zen-switch">{(["EN", "ID", "JA"] as const).map((value) => <button key={value} aria-pressed={language === value} onClick={() => chooseLanguage(value)}>{value}</button>)}</div></div></Card><Card title="Organization & session" subtitle="Session-aware identity boundary"><div className="zen-kv"><span>Organization</span><b>{session?.tenant?.name ?? "Unavailable"}</b></div><div className="zen-kv"><span>Identity</span><b>{session?.subject?.displayName ?? t.signIn}</b></div><div className="zen-kv"><span>Session state</span><Status value={session?.authenticated ? "AUTHENTICATED" : "UNKNOWN"} /></div><div className="zen-callout" style={{ marginTop: 14 }}>Login and logout are not simulated. They become available only after session and identity endpoints are implemented and reviewed.</div></Card></div>;
 
   const pageContent: Record<Section, () => React.ReactNode> = {
