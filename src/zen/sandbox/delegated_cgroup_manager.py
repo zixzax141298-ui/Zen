@@ -221,11 +221,7 @@ class DelegatedCgroupManager:
                 for line in self._read(child / "cgroup.events").splitlines()
             )
             populated_value = events.get("populated")
-            populated = (
-                int(populated_value)
-                if populated_value in ("0", "1")
-                else None
-            )
+            populated = int(populated_value) if populated_value in ("0", "1") else None
         except (OSError, RuntimeError, ValueError) as exc:
             if isinstance(exc, DelegatedCgroupError):
                 raise
