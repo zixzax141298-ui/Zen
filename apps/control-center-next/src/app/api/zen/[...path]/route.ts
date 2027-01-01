@@ -9,12 +9,13 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pat
   let upstream: URL;
   try {
     upstream = new URL(resource, configuredBase.endsWith("/") ? configuredBase : configuredBase + "/");
+    upstream.search = request.nextUrl.search;
     if (upstream.protocol !== "https:" && upstream.hostname !== "localhost" && upstream.hostname !== "127.0.0.1") throw new Error("HTTPS required");
   } catch {
     return NextResponse.json({ code: "INVALID_UPSTREAM_CONFIGURATION", message: "The configured ZEN API origin is invalid." }, { status: 500, headers: { "Cache-Control": "no-store" } });
   }
   try {
-    const response = await fetch(upstream, { method: "GET", cache: "no-store", signal: AbortSignal.timeout(8000), headers: { accept: "application/json", ...(request.headers.get("cookie") ? { cookie: request.headers.get("cookie") as string } : {}) } });
+    const response = await fetch(upstream, { method: "GET", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(8000), headers: { accept: "application/json", ...(request.headers.get("cookie") ? { cookie: request.headers.get("cookie") as string } : {}) } });
     if (!(response.headers.get("content-type") ?? "").includes("application/json")) return NextResponse.json({ code: "INVALID_UPSTREAM_CONTENT_TYPE", message: "The ZEN API returned a non-JSON response." }, { status: 502, headers: { "Cache-Control": "no-store" } });
     const payload: unknown = await response.json();
     return NextResponse.json(removeFinancialFields(payload), { status: response.status, headers: { "Cache-Control": "no-store", ...(response.headers.get("x-request-id") ? { "x-request-id": response.headers.get("x-request-id") as string } : {}) } });
