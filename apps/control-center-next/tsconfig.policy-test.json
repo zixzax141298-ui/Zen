@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": ".next/governance-test-dist"
+  },
+  "include": [
+    "src/lib/governance/policy.ts",
+    "tests/governance/policy.test.ts"
+  ]
+}
