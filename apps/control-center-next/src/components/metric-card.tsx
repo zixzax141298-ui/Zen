@@ -1,0 +1,7 @@
+import type {LucideIcon} from "lucide-react";
+import {ArrowDownRight,ArrowUpRight} from "lucide-react";
+import {Card,CardContent} from "@/components/ui/card";
+export function MetricCard({label,value,unit,detail,icon:Icon,tone="violet",trend}:{label:string;value:string;unit?:string;detail:string;icon:LucideIcon;tone?:"violet"|"emerald"|"amber"|"blue";trend?:"up"|"down"}){
+const tones={violet:"bg-violet-500/10 text-violet-300 border-violet-500/15",emerald:"bg-emerald-500/10 text-emerald-300 border-emerald-500/15",amber:"bg-amber-500/10 text-amber-300 border-amber-500/15",blue:"bg-sky-500/10 text-sky-300 border-sky-500/15"};
+return <Card className="transition-colors hover:border-zinc-700"><CardContent className="flex items-start justify-between p-4"><div><p className="text-[11px] text-zinc-500">{label}</p><div className="mt-2 flex items-baseline gap-1.5"><span className="font-mono text-[26px] font-semibold tracking-tight text-zinc-100">{value}</span>{unit&&<span className="font-mono text-[10px] text-zinc-500">{unit}</span>}</div><p className="mt-2 flex items-center gap-1 text-[10px] text-zinc-600">{trend==="up"?<ArrowUpRight size={12} className="text-emerald-400"/>:trend==="down"?<ArrowDownRight size={12} className="text-amber-400"/>:null}{detail}</p></div><span className={"flex h-8 w-8 items-center justify-center rounded-md border "+tones[tone]}><Icon size={15}/></span></CardContent></Card>;
+}

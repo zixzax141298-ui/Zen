@@ -1,0 +1,4 @@
+import type {ReactNode} from "react";
+import {cn} from "@/lib/utils";
+const variants={success:"border-emerald-500/20 bg-emerald-500/10 text-emerald-300",warning:"border-amber-500/20 bg-amber-500/10 text-amber-300",danger:"border-red-500/20 bg-red-500/10 text-red-300",info:"border-sky-500/20 bg-sky-500/10 text-sky-300",neutral:"border-zinc-700 bg-zinc-800/60 text-zinc-400",violet:"border-violet-500/20 bg-violet-500/10 text-violet-300"};
+export function Badge({children,variant="neutral",className}:{children:ReactNode;variant?:keyof typeof variants;className?:string}){return <span className={cn("inline-flex items-center rounded border px-2 py-0.5 font-mono text-[10px] font-medium tracking-wide",variants[variant],className)}>{children}</span>;}

@@ -1,0 +1,12 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+:root{color-scheme:dark;--background:240 10% 3.5%;--foreground:0 0% 93%;--panel:240 6% 7.5%;--border:240 5% 16%;--primary:263 70% 66%;--font-sans:Inter,Geist,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--font-mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+*{box-sizing:border-box}
+html{min-height:100%;background:#09090b}
+body{min-height:100vh;margin:0;background:#09090b;color:#ededf0;font-family:var(--font-sans);font-feature-settings:"ss01" on}
+::selection{background:rgba(139,92,246,.35);color:white}
+button,input{font:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #a78bfa;outline-offset:2px}
+.xterm{height:100%}.xterm-viewport{overflow-y:auto!important}
+::-webkit-scrollbar{width:7px;height:7px}::-webkit-scrollbar-track{background:#09090b}::-webkit-scrollbar-thumb{background:#27272a;border-radius:8px}::-webkit-scrollbar-thumb:hover{background:#3f3f46}
