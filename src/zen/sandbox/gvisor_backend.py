@@ -1173,6 +1173,7 @@ class GVisorBackend:
             run_argv = [
                 runsc,
                 "run",
+                "--network=none",
                 f"--bundle={bundle_dir}",
                 container_id,
             ]
