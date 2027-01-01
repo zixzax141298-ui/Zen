@@ -103,7 +103,9 @@ class GVisorOCIBundleTests(unittest.TestCase):
             bind_mounts[0]["source"],
             str(self.workspace.resolve()),
         )
-        self.assertIn("noexec", bind_mounts[0]["options"])
+        self.assertNotIn("noexec", bind_mounts[0]["options"])
+        self.assertIn("nosuid", bind_mounts[0]["options"])
+        self.assertIn("nodev", bind_mounts[0]["options"])
         self.assertIn("bind", bind_mounts[0]["options"])
         self.assertNotIn("rbind", bind_mounts[0]["options"])
 
