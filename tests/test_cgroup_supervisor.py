@@ -88,9 +88,13 @@ class CgroupSupervisorTests(unittest.TestCase):
 
     def test_rejects_unexpected_direct_processes(self) -> None:
         self._write(self.root / "cgroup.procs", f"{self.pid}\n{self.pid + 1}\n")
-        with self.assertRaisesRegex(supervisor.CgroupSupervisorError, "only the bootstrap PID"):
+        with self.assertRaisesRegex(
+            supervisor.CgroupSupervisorError, "only the bootstrap PID"
+        ):
             supervisor.prepare_delegated_root(
-                self.root, mount_root=self.mount, pid=self.pid,
+                self.root,
+                mount_root=self.mount,
+                pid=self.pid,
                 proc_cgroup=self.proc_cgroup,
             )
 
@@ -98,7 +102,9 @@ class CgroupSupervisorTests(unittest.TestCase):
         self._write(self.root / "cgroup.controllers", "cpu pids\n")
         with self.assertRaisesRegex(supervisor.CgroupSupervisorError, "unavailable"):
             supervisor.prepare_delegated_root(
-                self.root, mount_root=self.mount, pid=self.pid,
+                self.root,
+                mount_root=self.mount,
+                pid=self.pid,
                 proc_cgroup=self.proc_cgroup,
             )
 
@@ -106,7 +112,9 @@ class CgroupSupervisorTests(unittest.TestCase):
         self._write(self.root / "cgroup.type", "threaded\n")
         with self.assertRaisesRegex(supervisor.CgroupSupervisorError, "domain"):
             supervisor.prepare_delegated_root(
-                self.root, mount_root=self.mount, pid=self.pid,
+                self.root,
+                mount_root=self.mount,
+                pid=self.pid,
                 proc_cgroup=self.proc_cgroup,
             )
 
@@ -114,7 +122,9 @@ class CgroupSupervisorTests(unittest.TestCase):
         (self.root / "old-workload").mkdir()
         with self.assertRaisesRegex(supervisor.CgroupSupervisorError, "stale child"):
             supervisor.prepare_delegated_root(
-                self.root, mount_root=self.mount, pid=self.pid,
+                self.root,
+                mount_root=self.mount,
+                pid=self.pid,
                 proc_cgroup=self.proc_cgroup,
             )
 
@@ -123,7 +133,9 @@ class CgroupSupervisorTests(unittest.TestCase):
         alias.symlink_to(self.root, target_is_directory=True)
         with self.assertRaisesRegex(supervisor.CgroupSupervisorError, "canonical"):
             supervisor.prepare_delegated_root(
-                alias, mount_root=self.mount, pid=self.pid,
+                alias,
+                mount_root=self.mount,
+                pid=self.pid,
                 proc_cgroup=self.proc_cgroup,
             )
 
@@ -132,7 +144,9 @@ class CgroupSupervisorTests(unittest.TestCase):
         outside.mkdir()
         with self.assertRaisesRegex(supervisor.CgroupSupervisorError, "outside"):
             supervisor.prepare_delegated_root(
-                outside, mount_root=self.mount, pid=self.pid,
+                outside,
+                mount_root=self.mount,
+                pid=self.pid,
                 proc_cgroup=self.proc_cgroup,
             )
 
