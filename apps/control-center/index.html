@@ -1,140 +1,145 @@
 <!doctype html>
 <html lang="id">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
-  <meta name="theme-color" content="#080d18">
-  <meta name="description" content="ZEN Control Center — Verifiable & Controlled Execution">
-  <title>ZEN Control Center</title>
-  <link rel="stylesheet" href="styles.css">
-  <script src="app.js" defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#08060f">
+<meta name="description" content="ZEN Sandbox Operations Terminal — control plane preview">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none">
+<title>ZEN SANDBOX // Operations Terminal</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
 </head>
 <body>
-<div class="shell">
-  <aside class="sidebar" id="sidebar">
-    <a class="brand" href="#overview" data-page="overview"><span class="brand-mark">Z</span><span><b>ZEN</b><small>CONTROL CENTER</small></span></a>
-    <div class="org-switch"><span class="org-icon">ZR</span><span><small>ORGANIZATION</small><b>Zen Research Lab</b></span><span class="chev">⌄</span></div>
-    <nav aria-label="Main navigation">
-      <p class="nav-caption">WORKSPACE</p>
-      <button class="nav-item active" data-page="overview"><i>◫</i>Overview</button>
-      <button class="nav-item" data-page="workspaces"><i>▦</i>Workspaces <em id="navWorkspaceCount">3</em></button>
-      <button class="nav-item" data-page="activity"><i>◷</i>Execution activity</button>
-      <button class="nav-item" data-page="templates"><i>▤</i>Templates</button>
-      <p class="nav-caption">GOVERNANCE</p>
-      <button class="nav-item" data-page="security"><i>⬡</i>Security center</button>
-      <button class="nav-item" data-page="resources"><i>⌁</i>Resources &amp; cost</button>
-      <button class="nav-item" data-page="audit"><i>≡</i>Audit trail</button>
-    </nav>
-    <div class="sidebar-bottom">
-      <div class="preview-state"><span class="pulse"></span><span><b>LOCAL PREVIEW</b><small>Illustrative data only</small></span></div>
-      <button class="nav-item" data-page="settings"><i>⚙</i>Settings</button>
-      <div class="profile"><span class="avatar">ZA</span><span><b>Zen Admin</b><small>Preview account</small></span><button class="more" aria-label="Profile options">•••</button></div>
-    </div>
-  </aside>
-  <div class="scrim" id="scrim"></div>
-  <main class="main">
-    <header class="topbar">
-      <button class="icon-btn menu-btn" id="menuBtn" aria-label="Open navigation" aria-expanded="false">☰</button>
-      <div class="crumb"><span>ZEN</span><span class="slash">/</span><b id="crumb">Overview</b></div>
-      <div class="top-actions"><span class="demo-chip"><span></span> DEMO ENVIRONMENT</span><button class="icon-btn" id="helpBtn" aria-label="Help">?</button><span class="avatar top-avatar">ZA</span></div>
-    </header>
-    <div class="content">
-      <section class="page active" id="page-overview">
-        <div class="page-head"><div><p class="eyebrow">YOUR INFRASTRUCTURE AT A GLANCE</p><h1>Command center</h1><p class="muted">See what is running, what it consumes, and what can be verified.</p></div><button class="btn primary" data-go="workspaces">＋ Create workspace</button></div>
+<div class="scanlines" aria-hidden="true"></div>
+<div class="app-shell">
+<aside class="sidebar" id="sidebar">
+  <a class="brand" href="#overview" data-page="overview"><span class="brand-mark">Z<span>//</span></span><span class="brand-copy"><b>ZEN<span>.SANDBOX</span></b><small>CONTROL PLANE / 0.7.0</small></span></a>
+  <div class="cluster-chip"><i class="pulse"></i><span><b>LOCAL PREVIEW</b><small>CONTROL PLANE DISCONNECTED</small></span><span class="chip-code">DEV</span></div>
+  <div class="side-label">OPERATIONS / 01</div>
+  <nav aria-label="Main navigation">
+    <button class="nav-item active" data-page="overview"><span class="nav-icon">▦</span><span>Command overview</span><kbd>01</kbd></button>
+    <button class="nav-item" data-page="fleet"><span class="nav-icon">◈</span><span>Sandbox fleet</span><em id="navFleetCount">05</em></button>
+    <button class="nav-item" data-page="terminal"><span class="nav-icon">⌘</span><span>Terminal</span><kbd>03</kbd></button>
+    <button class="nav-item" data-page="executions"><span class="nav-icon">⌁</span><span>Execution traces</span><kbd>04</kbd></button>
+    <button class="nav-item" data-page="templates"><span class="nav-icon">▤</span><span>Runtime templates</span><kbd>05</kbd></button>
+    <button class="nav-item" data-page="snapshots"><span class="nav-icon">▧</span><span>Snapshots</span><kbd>06</kbd></button>
+  </nav>
+  <div class="side-label">TRUST & INFRA / 02</div>
+  <nav aria-label="Infrastructure navigation">
+    <button class="nav-item" data-page="security"><span class="nav-icon">⬡</span><span>Security evidence</span><i class="nav-alert"></i></button>
+    <button class="nav-item" data-page="byoc"><span class="nav-icon">⌖</span><span>BYOC clusters</span><kbd>08</kbd></button>
+    <button class="nav-item" data-page="observability"><span class="nav-icon">◷</span><span>Logs & telemetry</span><kbd>09</kbd></button>
+    <button class="nav-item" data-page="access"><span class="nav-icon">⌑</span><span>API & access</span><kbd>10</kbd></button>
+    <button class="nav-item" data-page="billing"><span class="nav-icon">＄</span><span>Usage & billing</span><kbd>11</kbd></button>
+  </nav>
+  <div class="sidebar-bottom">
+    <div class="side-label">SYSTEM</div>
+    <button class="nav-item" data-page="settings"><span class="nav-icon">⚙</span><span>Settings</span><kbd>12</kbd></button>
+    <div class="side-health"><span class="health-orb"></span><div><b>ENGINE STATUS</b><small>PREVIEW / NO BACKEND</small></div><span class="health-state">IDLE</span></div>
+    <div class="profile"><span class="avatar">ZA</span><span><b>Zen Admin</b><small>LOCAL PREVIEW ACCOUNT</small></span><button class="more" aria-label="Profile menu">···</button></div>
+  </div>
+</aside>
+<div class="scrim" id="scrim"></div>
+<main class="main">
+<header class="topbar">
+  <div class="top-left"><button class="icon-btn menu-btn" id="menuBtn" aria-label="Open navigation">☰</button><span class="crumb">ZEN <i>/</i> <b id="crumb">COMMAND OVERVIEW</b></span></div>
+  <div class="top-right"><span class="environment"><i></i> DEMO ENVIRONMENT</span><span class="top-sep"></span><span class="region">REGION <b>SG-EDGE-01</b></span><button class="icon-btn" id="helpBtn" aria-label="Help">?</button><span class="avatar top-avatar">ZA</span></div>
+</header>
+<div class="content">
+<section class="page active" id="page-overview">
+  <div class="page-heading"><div><p class="eyebrow">ZEN EXECUTION FABRIC <span>//</span> SYSTEM OVERVIEW</p><h1>COMMAND<span class="accent">_</span>DECK</h1><p class="subhead">Observe the fleet. Control the lifecycle. Verify every boundary.</p></div><div class="heading-actions"><span class="timestamp" id="clock">--:--:-- UTC</span><button class="btn btn-primary" data-go="fleet">＋ CREATE SANDBOX</button></div></div>
+  <div class="hero-terminal">
+    <div class="hero-grid"></div><div class="hero-copy"><div class="micro-label"><i></i> EXECUTION CONTROL / PREVIEW 0.7.0</div><h2>ISOLATE.<br>EXECUTE.<br><span>PROVE.</span></h2><p>One control surface for isolated agent workloads, runtime policy and execution evidence.</p><div class="hero-buttons"><button class="btn btn-white" data-go="fleet">OPEN SANDBOX FLEET ↗</button><button class="btn btn-ghost" data-go="security">INSPECT TRUST MODEL</button></div></div>
+    <div class="hero-art" aria-hidden="true"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="orbit orbit-c"></div><div class="core"><span>Z</span><i></i></div><div class="orbit-tag tag-a">01 / ISOLATE</div><div class="orbit-tag tag-b">02 / EXECUTE</div><div class="orbit-tag tag-c">03 / PROVE</div><div class="art-coord">SG / 01<br>EDGE CLUSTER</div></div>
+    <div class="hero-foot"><span><b>PLANE</b> CONTROL / LOCAL</span><span><b>RUNTIME</b> NOT CONNECTED</span><span><b>SECURITY</b> EVIDENCE REQUIRED</span><span class="hero-foot-status">● PREVIEW MODE</span></div>
+  </div>
+  <div class="notice" id="demoNotice"><b>!</b><span><strong>PREVIEW MODE — NO CUSTOMER WORKLOADS.</strong> Fleet, metrics and logs below are local demo state. No MicroVM is created, no command reaches a host, and no security control is asserted as enforced.</span><button id="dismissNotice" aria-label="Dismiss notice">×</button></div>
+  <div class="stat-grid">
+    <article class="stat-card"><div class="stat-top"><span>ACTIVE SANDBOXES</span><i>◈</i></div><strong id="statActive">03</strong><small><b class="good">●</b> Local demo state <span> / 05 total</span></small><div class="sparkline"><svg viewBox="0 0 140 28"><path d="M0 23 L12 18 24 21 36 9 48 15 60 7 72 12 84 4 96 11 108 5 120 9 140 2"/></svg></div></article>
+    <article class="stat-card"><div class="stat-top"><span>CPU ALLOCATION</span><i>⌁</i></div><strong>06.0 <small>vCPU</small></strong><small>Declared demo allocation</small><div class="stat-bar"><i style="width:54%"></i></div></article>
+    <article class="stat-card"><div class="stat-top"><span>MEMORY ALLOCATION</span><i>▥</i></div><strong>08.0 <small>GiB</small></strong><small>Illustrative / 16 GiB capacity</small><div class="stat-bar violet"><i style="width:50%"></i></div></article>
+    <article class="stat-card"><div class="stat-top"><span>RUNTIME CONSUMPTION</span><i>◷</i></div><strong id="statRuntime">02:41:18</strong><small>Simulated session time</small><div class="stat-bar pink"><i style="width:34%"></i></div></article>
+  </div>
+  <div class="section-row"><div><p class="eyebrow">01 / LIVE OPERATIONS</p><h2>FLEET SNAPSHOT</h2></div><button class="text-action" data-go="fleet">VIEW FULL FLEET ↗</button></div>
+  <div class="overview-grid"><article class="panel fleet-panel"><div class="panel-head"><div><h3>RUNNING INSTANCES</h3><small>Local state simulation / not connected to runtime</small></div><span class="panel-index">OPS / 001</span></div><div class="mini-fleet" id="miniFleet"></div></article>
+  <article class="panel"><div class="panel-head"><div><h3>EXECUTION STREAM</h3><small>Illustrative event feed</small></div><button class="text-action" data-go="observability">ALL EVENTS ↗</button></div><div class="event-stream" id="overviewEvents"></div></article></div>
+  <div class="section-row"><div><p class="eyebrow">02 / PLATFORM READINESS</p><h2>TRUST POSTURE</h2></div><button class="text-action" data-go="security">OPEN SECURITY CENTER ↗</button></div>
+  <div class="readiness-grid"><article class="readiness-card"><span>G0</span><div><b>RUNTIME EXECUTION</b><small>Repo backend integration</small></div><strong class="state-unknown">UNKNOWN</strong></article><article class="readiness-card"><span>G1</span><div><b>RESOURCE ENFORCEMENT</b><small>CPU / RAM / PID / timeout</small></div><strong class="state-unknown">UNKNOWN</strong></article><article class="readiness-card"><span>G2</span><div><b>WORKLOAD ISOLATION</b><small>Network / filesystem / tenant</small></div><strong class="state-unknown">UNKNOWN</strong></article><article class="readiness-card"><span>G3</span><div><b>LIFECYCLE & CLEANUP</b><small>Cancel / crash / process tree</small></div><strong class="state-unknown">UNKNOWN</strong></article></div>
+</section>
 
-        <section class="zen-command-hero" aria-label="ZEN platform introduction">
-          <div class="hero-gridlines"></div>
-          <div class="hero-copy">
-            <div class="hero-kicker"><span class="hero-kicker-dot"></span> ZEN EXECUTION FABRIC <span class="hero-kicker-line"></span> PREVIEW 0.6.0</div>
-            <h2>Build with control.<br><span>Execute with proof.</span></h2>
-            <p>A design preview of a command center for workspaces and agent workloads. Demo data only; no runtime is connected.</p>
-            <div class="hero-actions"><button class="btn hero-primary" data-go="workspaces">Explore workspaces <span>↗</span></button><button class="hero-secondary" data-go="security">Explore security model <span>→</span></button></div>
-          </div>
-          <div class="hero-visual" aria-hidden="true">
-            <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
-            <div class="orbit-core"><span class="core-mark">Z</span><span class="core-ring"></span></div>
-            <div class="orbit-node node-a"><i></i><span>ISOLATE</span></div>
-            <div class="orbit-node node-b"><i></i><span>EXECUTE</span></div>
-            <div class="orbit-node node-c"><i></i><span>VERIFY</span></div>
-            <div class="hero-coordinate">ZE / 01<br>CONTROL PLANE</div>
-          </div>
-          <div class="hero-bottom"><span><b>01</b> EXPLICIT SEMANTICS</span><span><b>02</b> DETERMINISTIC EXECUTION</span><span><b>03</b> VERIFIABLE OUTCOMES</span><span class="hero-status"><i></i> PREVIEW ENVIRONMENT</span></div>
-        </section>
+<section class="page" id="page-fleet">
+  <div class="page-heading"><div><p class="eyebrow">CONTROL PLANE / 02</p><h1>SANDBOX<span class="accent">_</span>FLEET</h1><p class="subhead">Inspect instances and simulate lifecycle actions in this local preview.</p></div><div class="heading-actions"><button class="btn btn-secondary" id="refreshFleet">↻ REFRESH</button><button class="btn btn-primary" id="createSandbox">＋ CREATE SANDBOX</button></div></div>
+  <div class="fleet-summary"><div><small>TOTAL INSTANCES</small><b id="fleetTotal">05</b></div><div><small>RUNNING</small><b id="fleetRunning">03</b></div><div><small>PAUSED</small><b id="fleetPaused">01</b></div><div><small>STOPPED</small><b id="fleetStopped">01</b></div><div class="summary-note">LOCAL DEMO STATE / NOT A LIVE HOST VIEW</div></div>
+  <div class="toolbar"><div class="filter-chips" id="fleetFilters"><button class="filter-chip active" data-filter="ALL">ALL <span id="filterAll">05</span></button><button class="filter-chip" data-filter="RUNNING">RUNNING</button><button class="filter-chip" data-filter="PAUSED">PAUSED</button><button class="filter-chip" data-filter="STOPPED">STOPPED</button></div><label class="search-box"><span>⌕</span><input id="fleetSearch" type="search" placeholder="Filter ID / template / region" aria-label="Filter sandbox fleet"></label></div>
+  <article class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>INSTANCE / ID</th><th>TEMPLATE</th><th>REGION</th><th>STATE</th><th>CPU / RAM</th><th>UPTIME</th><th>ACTIONS</th></tr></thead><tbody id="fleetRows"></tbody></table></div><div class="table-foot"><span id="fleetShowing">SHOWING 05 INSTANCES</span><span>DATA SOURCE: <b>LOCAL PREVIEW</b></span></div></article>
+  <div class="two-col"><article class="panel"><div class="panel-head"><div><h3>INSTANCE DETAIL</h3><small>Select a row to inspect its declared configuration</small></div><span class="panel-index">INSPECT / 01</span></div><div id="instanceDetail" class="instance-detail"><p class="empty-copy">Select a sandbox row to inspect.</p></div></article><article class="panel"><div class="panel-head"><div><h3>LIFECYCLE COMMANDS</h3><small>Actions affect browser-local demo state only</small></div><span class="panel-index">SIMULATOR</span></div><div class="lifecycle-list"><div><kbd>01</kbd><span><b>PAUSE / RESUME</b><small>Change displayed state</small></span></div><div><kbd>02</kbd><span><b>SNAPSHOT</b><small>Add a local snapshot record</small></span></div><div><kbd>03</kbd><span><b>STOP</b><small>Mark the demo instance stopped</small></span></div></div></article></div>
+</section>
 
-        <div class="banner"><span class="banner-icon">i</span><span><b>Preview environment.</b> Semua metrik, event, dan status runtime pada halaman ini adalah data ilustratif. Belum ada backend yang terhubung.</span><button class="banner-close" aria-label="Dismiss notice">×</button></div>
-        <div class="metrics">
-          <article class="metric"><div class="metric-label">Active workspaces <span class="metric-symbol purple">▦</span></div><strong id="metricActive">03</strong><small><span class="dot green"></span> 2 running <span class="muted">· 1 paused</span></small></article>
-          <article class="metric"><div class="metric-label">Executions today <span class="metric-symbol blue">⌁</span></div><strong>128</strong><small><span class="trend">↗ 12.8%</span> <span class="muted">vs previous period · demo</span></small></article>
-          <article class="metric"><div class="metric-label">Allocated memory <span class="metric-symbol cyan">▥</span></div><strong>10 <small>GiB</small></strong><small class="muted">of 16 GiB illustrative capacity</small></article>
-          <article class="metric"><div class="metric-label">Estimated usage <span class="metric-symbol amber">$</span></div><strong>$4.82</strong><small class="muted">Illustrative · not billed</small></article>
-        </div>
-        <div class="overview-grid">
-          <article class="panel"><div class="panel-head"><div><h2>Resource allocation</h2><p>Declared capacity · illustrative</p></div><button class="link-btn" data-go="resources">View details ↗</button></div>
-            <div class="allocation"><div><b>10 <small>GiB</small></b><span>Allocated memory</span></div><div><b>16 <small>GiB</small></b><span>Demo capacity</span></div><div><b>62.5%</b><span>Allocation ratio</span></div></div>
-            <div class="progress"><span style="width:62.5%"></span></div><div class="legend"><span><i></i>Allocated 10 GiB</span><span><i class="empty"></i>Available 6 GiB</span></div>
-            <div class="resource-line"><div><span>CPU allocation</span><b>8 vCPU</b></div><div class="mini-progress"><span style="width:50%"></span></div><div><span>Storage allocation</span><b>42 / 100 GiB</b></div><div class="mini-progress"><span style="width:42%"></span></div></div>
-          </article>
-          <article class="panel"><div class="panel-head"><div><h2>Recent activity</h2><p>Latest illustrative events</p></div><button class="link-btn" data-go="activity">View all ↗</button></div><div id="recentActivity" class="activity-list"></div></article>
-        </div>
-        <article class="panel"><div class="panel-head"><div><h2>Workspace overview</h2><p>Current workspace state and allocation</p></div><button class="link-btn" data-go="workspaces">All workspaces ↗</button></div><div class="table-wrap"><table><thead><tr><th>WORKSPACE</th><th>STATUS</th><th>RUNTIME</th><th>MEMORY</th><th>LAST ACTIVE</th><th></th></tr></thead><tbody id="overviewRows"></tbody></table></div></article>
-      </section>
+<section class="page" id="page-terminal">
+  <div class="page-heading"><div><p class="eyebrow">OPERATOR CONSOLE / 03</p><h1>LIVE<span class="accent">_</span>TERMINAL</h1><p class="subhead">Allowlisted preview console. It does not execute shell commands or user code.</p></div><div class="heading-actions"><span class="connection-pill"><i></i> SIMULATOR READY</span></div></div>
+  <div class="terminal-layout"><article class="terminal-card"><div class="terminal-titlebar"><div class="window-dots"><i></i><i></i><i></i></div><span>zen-operator@local-preview <b>~ /sandbox</b></span><span class="terminal-label">NO HOST ACCESS</span></div><div class="terminal-output" id="terminalOutput" aria-live="polite"><p class="term-dim">ZEN OPERATOR CONSOLE v0.7.0</p><p class="term-dim">This is a local UI simulator. Commands are allowlisted and never reach a shell.</p><p><span class="term-purple">operator@zen</span>:<span class="term-pink">~</span>$ <span class="term-white">help</span></p><p>Available: help, fleet, status, templates, snapshots, logs, clear, whoami</p><p class="term-success">[OK] Preview console initialized. Runtime evidence: UNKNOWN.</p></div><form class="terminal-form" id="terminalForm"><label for="terminalInput"><span>operator@zen</span>:<b>~</b>$</label><input id="terminalInput" autocomplete="off" spellcheck="false" placeholder="Type help..." aria-label="Preview console command"><button type="submit">EXECUTE ↵</button></form><div class="terminal-foot"><span>READ-ONLY SIMULATOR</span><span>NO NETWORK / NO SHELL / NO EXECUTION</span></div></article><aside class="panel terminal-aside"><div class="panel-head"><div><h3>SESSION CONTEXT</h3><small>Local preview session</small></div></div><dl class="data-list"><div><dt>SESSION ID</dt><dd>preview-local-001</dd></div><div><dt>RUNTIME</dt><dd>NOT CONNECTED</dd></div><div><dt>SELECTED INSTANCE</dt><dd id="terminalSelected">sbx-a91f20</dd></div><div><dt>NETWORK POLICY</dt><dd>NOT ENFORCED</dd></div><div><dt>IDENTITY</dt><dd>PREVIEW OPERATOR</dd></div></dl><div class="terminal-warning">This console is intentionally not a remote shell. A real terminal requires authenticated API transport, per-tenant authorization, execution limits and verified runtime isolation.</div></aside></div>
+</section>
 
-      <section class="page" id="page-workspaces">
-        <div class="page-head"><div><p class="eyebrow">WORKSPACE MANAGEMENT</p><h1>Workspaces</h1><p class="muted">Kelola environment terisolasi untuk workload AI agent.</p></div><button class="btn primary" id="createWorkspace">＋ New workspace</button></div>
-        <div class="toolbar"><label class="search"><span>⌕</span><input id="searchWorkspace" type="search" placeholder="Search by name, ID, or runtime..." aria-label="Search workspaces"></label><select id="filterStatus" aria-label="Filter status"><option value="all">All statuses</option><option>Running</option><option>Paused</option><option>Stopped</option></select><span class="count" id="workspaceCount">3 workspaces</span></div>
-        <div class="workspace-grid" id="workspaceGrid"></div>
-      </section>
+<section class="page" id="page-executions">
+  <div class="page-heading"><div><p class="eyebrow">OBSERVABILITY / 04</p><h1>EXECUTION<span class="accent">_</span>TRACES</h1><p class="subhead">Trace-shaped sample records. No real workload has been executed here.</p></div><button class="btn btn-secondary" id="exportExecutions">↓ EXPORT CSV</button></div>
+  <div class="trace-summary"><div><small>DEMO EXECUTIONS</small><b>128</b></div><div><small>SUCCESS RATE</small><b>98.4<span>%</span></b></div><div><small>MEDIAN DURATION</small><b>2.14<span>s</span></b></div><div><small>DATA CLASS</small><b class="purple-text">ILLUSTRATIVE</b></div></div>
+  <article class="panel table-panel"><div class="panel-head"><div><h3>TRACE INDEX</h3><small>Example execution metadata / not customer data</small></div><select id="traceFilter" aria-label="Filter execution result"><option value="ALL">ALL RESULTS</option><option value="SUCCESS">SUCCESS</option><option value="FAILED">FAILED</option></select></div><div class="table-wrap"><table><thead><tr><th>TRACE ID</th><th>WORKLOAD</th><th>INSTANCE</th><th>RESULT</th><th>DURATION</th><th>CREATED</th></tr></thead><tbody id="traceRows"></tbody></table></div></article>
+</section>
 
-      <section class="page" id="page-workspace-detail">
-        <div class="page-head"><div><p class="eyebrow">WORKSPACE / ENVIRONMENT</p><h1 id="detailName">Research Workspace</h1><p class="muted" id="detailDesc">Research and document analysis · ws-001</p></div><button class="btn secondary" data-go="workspaces">← All workspaces</button></div>
-        <div class="detail-toolbar"><span id="detailStatus"></span><span class="muted">Local preview · no live runtime</span><span class="grow"></span><button class="btn secondary" id="pauseWorkspace">Pause workspace</button><button class="btn secondary danger-text" id="stopWorkspace">Stop</button></div>
-        <div class="workspace-tabs" role="tablist" aria-label="Workspace tools"><button class="tool-tab active" data-tool="terminal" role="tab" aria-selected="true">⌘ Terminal</button><button class="tool-tab" data-tool="files" role="tab" aria-selected="false">▤ Files</button><button class="tool-tab" data-tool="output" role="tab" aria-selected="false">≡ Execution output</button><button class="tool-tab" data-tool="artifacts" role="tab" aria-selected="false">◇ Artifacts</button><span class="tool-note">SIMULATED ENVIRONMENT</span></div>
-        <div class="tool-panel active" id="tool-terminal"><div class="terminal-window"><div class="terminal-top"><div class="window-dots"><i></i><i></i><i></i></div><span>zen-agent / workspace</span><span class="terminal-badge">DISPLAY ONLY</span></div><div class="terminal-body" id="terminalOutput"><p class="terminal-muted">ZEN preview terminal · commands are simulated</p><p>Type <b>help</b> to see the available commands.</p></div><form id="terminalForm" class="terminal-input"><label for="commandInput">$</label><input id="commandInput" autocomplete="off" spellcheck="false" placeholder="Enter an allowlisted command..." aria-label="Simulated terminal command"><button type="submit">Run <span>↵</span></button></form></div><p class="tool-footnote">No shell, Python process, network request, or user code is executed by this preview.</p></div>
-        <div class="tool-panel" id="tool-files"><div class="file-workspace"><div class="file-sidebar"><div class="file-sidebar-head">EXPLORER <button id="refreshFiles" aria-label="Refresh files">↻</button></div><div id="fileList"></div></div><div class="file-editor"><div class="editor-head"><span id="fileName">README.md</span><span>READ-ONLY PREVIEW</span></div><pre id="fileContent"></pre></div></div></div>
-        <div class="tool-panel" id="tool-output"><div class="output-toolbar"><b>Execution output</b><span class="unknown-label">NO LIVE EXECUTION</span></div><div class="output-content"><div class="output-line"><span>INFO</span> Preview session initialized.</div><div class="output-line"><span>INFO</span> No workload has been executed.</div><div class="output-line"><span>STATE</span> Runtime evidence: UNKNOWN.</div><div class="output-line"><span>NOTE</span> Connect a runtime API to display actual execution logs.</div></div></div>
-        <div class="tool-panel" id="tool-artifacts"><div class="empty-artifacts"><div class="empty-icon">◇</div><h3>No artifacts yet</h3><p>Artifacts generated by real executions will appear here after runtime integration.</p><span class="unknown-label">PREVIEW · NOT CONNECTED</span></div></div>
-        <div class="detail-bottom-grid"><article class="panel"><div class="panel-head"><div><h2>Environment configuration</h2><p>Declared demo configuration</p></div></div><dl id="workspaceInfo" class="info-grid"></dl></article><article class="panel"><div class="panel-head"><div><h2>Resource allocation</h2><p>Illustrative limits, not enforced</p></div></div><div id="detailResources" class="detail-resources"></div></article></div>
-      </section>
+<section class="page" id="page-templates">
+  <div class="page-heading"><div><p class="eyebrow">IMAGE CATALOG / 05</p><h1>RUNTIME<span class="accent">_</span>TEMPLATES</h1><p class="subhead">Illustrative template catalog. Provisioning is not connected.</p></div><button class="btn btn-secondary" id="templateDocs">TEMPLATE SPEC ↗</button></div>
+  <div class="template-banner"><div><span class="eyebrow">BUILD ONCE / REUSE SAFELY</span><h2>YOUR AGENT'S<br><span>EXECUTION BASE.</span></h2><p>Versioned images, declared resources and reproducible startup configuration.</p></div><div class="template-code">template:<b> python-312-base</b><br>image:<b> sha256:…</b><br>network:<b> disabled</b><br>rootfs:<b> read-only</b><br>status:<b class="state-unknown"> NOT VERIFIED</b></div></div>
+  <div class="template-grid" id="templateGrid"></div>
+</section>
 
-      <section class="page" id="page-activity">
-        <div class="page-head"><div><p class="eyebrow">OBSERVABILITY</p><h1>Execution activity</h1><p class="muted">Timeline event workspace dan execution.</p></div><span class="unknown-label">DEMO EVENT STREAM</span></div>
-        <article class="panel"><div class="panel-head"><div><h2>Event timeline</h2><p>Illustrative records · not runtime logs</p></div><button class="btn secondary" id="exportEvents">↓ Export CSV</button></div><div class="timeline" id="activityTimeline"></div></article>
-      </section>
+<section class="page" id="page-snapshots">
+  <div class="page-heading"><div><p class="eyebrow">STATE MANAGEMENT / 06</p><h1>SNAPSHOT<span class="accent">_</span>VAULT</h1><p class="subhead">Snapshot records created in this browser preview only.</p></div><button class="btn btn-secondary" id="refreshSnapshots">↻ REFRESH VAULT</button></div>
+  <div class="snapshot-stats"><div><small>SNAPSHOTS</small><b id="snapshotCount">03</b></div><div><small>STORAGE SIZE</small><b>1.42 <i>GiB</i></b></div><div><small>RESTORE STATUS</small><b class="state-unknown">NOT CONNECTED</b></div></div>
+  <article class="panel table-panel"><div class="panel-head"><div><h3>SNAPSHOT INVENTORY</h3><small>Metadata is illustrative; no filesystem state is persisted.</small></div></div><div class="table-wrap"><table><thead><tr><th>SNAPSHOT ID</th><th>INSTANCE</th><th>TEMPLATE</th><th>SIZE</th><th>CREATED</th><th>ACTION</th></tr></thead><tbody id="snapshotRows"></tbody></table></div></article>
+</section>
 
-      <section class="page" id="page-templates">
-        <div class="page-head"><div><p class="eyebrow">ENVIRONMENT CATALOG</p><h1>Templates</h1><p class="muted">Pilih konfigurasi awal untuk jenis workload yang berbeda.</p></div></div>
-        <div class="template-grid" id="templateGrid"></div>
-        <div class="banner"><span class="banner-icon">i</span><span>Template pada versi ini adalah preset ilustratif. Provisioning belum terhubung ke control plane.</span></div>
-      </section>
+<section class="page" id="page-security">
+  <div class="page-heading"><div><p class="eyebrow">TRUST & ASSURANCE / 07</p><h1>SECURITY<span class="accent">_</span>CENTER</h1><p class="subhead">Controls are not claims. Each assurance needs independent evidence.</p></div><span class="status-tag unknown">● EVIDENCE UNKNOWN</span></div>
+  <div class="security-alert"><b>!</b><div><strong>NO PRODUCTION ASSURANCE CLAIM.</strong><p>This dashboard is not connected to the ZEN runtime evidence source. The controls below are UNKNOWN until a real test report proves enforcement.</p></div></div>
+  <div class="security-matrix" id="securityMatrix"></div>
+  <article class="panel"><div class="panel-head"><div><h3>ASSURANCE ACCEPTANCE GATES</h3><small>Required before customer pilot access</small></div><span class="panel-index">G0 — G5</span></div><div class="gate-list"><div><b>G0</b><span><strong>Runtime execution</strong><small>Actual ZEN backend executes through pinned gVisor</small></span><em>UNKNOWN</em></div><div><b>G1</b><span><strong>Resource enforcement</strong><small>CPU, memory, OOM, PID and timeout tests</small></span><em>UNKNOWN</em></div><div><b>G2</b><span><strong>Isolation</strong><small>Network, filesystem, tenant and concurrent workload tests</small></span><em>UNKNOWN</em></div><div><b>G3</b><span><strong>Lifecycle</strong><small>Cancellation, process-tree termination and cleanup evidence</small></span><em>UNKNOWN</em></div><div><b>G4</b><span><strong>Product control plane</strong><small>Authentication, quotas, billing, audit and metering</small></span><em>BLOCKED</em></div><div><b>G5</b><span><strong>Customer pilot</strong><small>Onboarding, support, incident response and customer acceptance</small></span><em>NOT STARTED</em></div></div></article>
+  <div class="evidence-legend"><span><b class="proven">PROVEN</b> Evidence meets acceptance contract</span><span><b class="failed">FAILED</b> Contract violation observed</span><span><b class="unknown">UNKNOWN</b> Evidence missing or insufficient</span><span><b class="blocked">BLOCKED</b> Prerequisite unavailable</span></div>
+</section>
 
-      <section class="page" id="page-security">
-        <div class="page-head"><div><p class="eyebrow">GOVERNANCE &amp; TRUST</p><h1>Security center</h1><p class="muted">Transparansi kontrol dan bukti keamanan.</p></div><span class="unknown-label">● EVIDENCE UNKNOWN</span></div>
-        <div class="banner warning"><span class="banner-icon">!</span><span><b>Belum ada sumber bukti runtime.</b> Status berikut tidak menyatakan kontrol telah diterapkan atau diverifikasi.</span></div>
-        <div class="security-grid" id="securityGrid"></div>
-        <article class="panel"><div class="panel-head"><div><h2>Evidence interpretation</h2><p>Status verifikasi harus selalu mengikuti bukti yang tersedia.</p></div></div><div class="evidence-grid"><div><b class="evidence proven">PROVEN</b><p>Didukung bukti yang memenuhi kontrak verifikasi.</p></div><div><b class="evidence failed">FAILED</b><p>Verifikasi menemukan pelanggaran terhadap kontrak.</p></div><div><b class="evidence unknown">UNKNOWN</b><p>Bukti belum tersedia atau belum cukup.</p></div><div><b class="evidence blocked">BLOCKED</b><p>Pengujian tidak dapat dilakukan karena prasyarat tidak terpenuhi.</p></div></div></article>
-      </section>
+<section class="page" id="page-byoc">
+  <div class="page-heading"><div><p class="eyebrow">CUSTOMER INFRASTRUCTURE / 08</p><h1>BYOC<span class="accent">_</span>CLUSTERS</h1><p class="subhead">Bring Your Own Cloud: customer-owned compute, ZEN-managed control plane concept.</p></div><button class="btn btn-primary" id="addCluster">＋ REGISTER CLUSTER</button></div>
+  <div class="byoc-hero"><div><span class="eyebrow">CUSTOMER-CONTROLLED COMPUTE</span><h2>YOUR CLOUD.<br><span>YOUR BOUNDARY.</span></h2><p>Connect an agent to a customer-managed cluster through an authenticated, outbound-only connector. This is a product architecture preview, not an active connection.</p></div><div class="byoc-diagram"><div class="diagram-node zen-node"><b>ZEN CONTROL</b><small>API / POLICY / AUDIT</small></div><div class="diagram-link">TLS / MUTUAL AUTH</div><div class="diagram-node customer-node"><b>CUSTOMER VPC</b><small>RUNTIME / MICROVM / DATA</small></div></div></div>
+  <div class="cluster-grid" id="clusterGrid"></div>
+  <article class="panel"><div class="panel-head"><div><h3>BYOC SECURITY CONTRACT</h3><small>Required design constraints before implementation</small></div></div><div class="contract-grid"><div><b>01 / IDENTITY</b><p>Per-cluster identity, short-lived credentials, rotation and revocation.</p></div><div><b>02 / NETWORK</b><p>Outbound-only connector, explicit destinations, no public workload ingress by default.</p></div><div><b>03 / DATA PLANE</b><p>Customer retains workload data and compute control; define telemetry boundaries.</p></div><div><b>04 / GOVERNANCE</b><p>Signed policy, audit events, versioned agent and documented failure behavior.</p></div></div></article>
+</section>
 
-      <section class="page" id="page-resources">
-        <div class="page-head"><div><p class="eyebrow">CAPACITY &amp; ECONOMICS</p><h1>Resources &amp; cost</h1><p class="muted">Pemisahan alokasi, konsumsi, dan estimasi biaya.</p></div><span class="unknown-label">ILLUSTRATIVE ONLY</span></div>
-        <div class="metrics compact"><article class="metric"><div class="metric-label">Memory allocated <span class="metric-symbol purple">▥</span></div><strong>10 <small>GiB</small></strong><small class="muted">Declared allocation</small></article><article class="metric"><div class="metric-label">Memory consumed <span class="metric-symbol cyan">⌁</span></div><strong>6.4 <small>GiB</small></strong><small class="muted">Simulated consumption</small></article><article class="metric"><div class="metric-label">Storage allocated <span class="metric-symbol blue">▤</span></div><strong>42 <small>GiB</small></strong><small class="muted">Declared allocation</small></article><article class="metric"><div class="metric-label">Estimated cost <span class="metric-symbol amber">$</span></div><strong>$4.82</strong><small class="muted">Not billed · demo</small></article></div>
-        <article class="panel"><div class="panel-head"><div><h2>Workspace resource breakdown</h2><p>Illustrative allocation and consumption</p></div></div><div class="table-wrap"><table><thead><tr><th>WORKSPACE</th><th>CPU ALLOCATED</th><th>MEMORY</th><th>CONSUMED</th><th>STORAGE</th><th>STATUS</th></tr></thead><tbody id="resourceRows"></tbody></table></div></article>
-        <div class="banner"><span class="banner-icon">i</span><span>Angka bukan pengukuran host, bukan invoice, dan tidak dapat digunakan sebagai harga produksi atau margin.</span></div>
-      </section>
+<section class="page" id="page-observability">
+  <div class="page-heading"><div><p class="eyebrow">SYSTEM TELEMETRY / 09</p><h1>LOGS<span class="accent">_</span> & METRICS</h1><p class="subhead">Synthetic activity stream for UI testing. Not collected from a host.</p></div><div class="heading-actions"><select id="logLevel" aria-label="Filter log level"><option value="ALL">ALL LEVELS</option><option value="INFO">INFO</option><option value="WARN">WARN</option><option value="ERROR">ERROR</option></select><button class="btn btn-secondary" id="clearLogs">CLEAR VIEW</button></div></div>
+  <div class="telemetry-grid"><article class="panel chart-panel"><div class="panel-head"><div><h3>CPU UTILIZATION</h3><small>Simulated sample / percentage</small></div><b class="chart-value" id="cpuValue">34.2%</b></div><canvas id="cpuChart" height="120" aria-label="Simulated CPU chart"></canvas><div class="chart-axis"><span>−60 SEC</span><span>−30 SEC</span><span>NOW</span></div></article><article class="panel chart-panel"><div class="panel-head"><div><h3>MEMORY PRESSURE</h3><small>Simulated sample / GiB</small></div><b class="chart-value" id="ramValue">2.8 GiB</b></div><canvas id="ramChart" height="120" aria-label="Simulated memory chart"></canvas><div class="chart-axis"><span>−60 SEC</span><span>−30 SEC</span><span>NOW</span></div></article></div>
+  <article class="panel log-panel"><div class="panel-head"><div><h3>EVENT STREAM</h3><small>Local generated events / no host log source</small></div><span class="status-tag unknown">SIMULATED</span></div><div class="log-stream" id="logStream" aria-live="polite"></div></article>
+</section>
 
-      <section class="page" id="page-audit">
-        <div class="page-head"><div><p class="eyebrow">ACCOUNTABILITY</p><h1>Audit trail</h1><p class="muted">Riwayat aktivitas yang dapat ditelusuri.</p></div><span class="unknown-label">DEMO RECORDS</span></div>
-        <article class="panel"><div class="panel-head"><div><h2>Audit events</h2><p>Belum ada tamper-evident storage atau backend audit source.</p></div><button class="btn secondary" id="exportAudit">↓ Export CSV</button></div><div class="table-wrap"><table><thead><tr><th>TIME</th><th>ACTOR</th><th>ACTION</th><th>RESOURCE</th><th>RESULT</th></tr></thead><tbody id="auditRows"></tbody></table></div></article>
-      </section>
+<section class="page" id="page-access">
+  <div class="page-heading"><div><p class="eyebrow">IDENTITY & AUTHORIZATION / 10</p><h1>API<span class="accent">_</span>ACCESS</h1><p class="subhead">Key management UI concept. No credentials are generated or stored.</p></div><span class="status-tag blocked">NOT IMPLEMENTED</span></div>
+  <div class="security-alert"><b>!</b><div><strong>NO REAL API KEY MANAGEMENT.</strong><p>Never paste a production secret into this preview. Key creation, hashing, scoped authorization, rotation and revocation require a backend.</p></div></div>
+  <div class="access-grid"><article class="panel"><div class="panel-head"><div><h3>API KEY INVENTORY</h3><small>Illustrative masked records only</small></div><button class="btn btn-secondary" id="createKey">＋ NEW KEY</button></div><div class="key-list" id="keyList"></div></article><article class="panel"><div class="panel-head"><div><h3>ACCESS POLICY</h3><small>Proposed least-privilege roles</small></div></div><div class="role-list"><div><b>OWNER</b><span>Full organization and billing control</span></div><div><b>OPERATOR</b><span>Create, inspect and terminate sandboxes</span></div><div><b>DEVELOPER</b><span>Run workloads within assigned quotas</span></div><div><b>AUDITOR</b><span>Read-only logs, usage and evidence</span></div></div></article></div>
+  <article class="panel"><div class="panel-head"><div><h3>AUTHENTICATION CHECKLIST</h3><small>Required for production access</small></div></div><div class="check-grid"><span>□ Tenant-scoped key hashing</span><span>□ Fine-grained scopes</span><span>□ Rotation and revocation</span><span>□ Rate limiting</span><span>□ Secret redaction</span><span>□ Audit every key operation</span></div></article>
+</section>
 
-      <section class="page" id="page-settings">
-        <div class="page-head"><div><p class="eyebrow">PREFERENCES</p><h1>Settings</h1><p class="muted">Pengaturan lokal untuk preview Control Center.</p></div></div>
-        <div class="settings-layout"><article class="panel settings-panel"><div class="panel-head"><div><h2>Workspace preferences</h2><p>Preferensi visual pada browser ini.</p></div></div><div class="setting"><div><b>Compact data tables</b><small>Kurangi jarak vertikal pada tabel.</small></div><label class="toggle"><input type="checkbox" id="compactToggle"><span></span></label></div><div class="setting"><div><b>Show demo notice</b><small>Tampilkan peringatan bahwa data bersifat ilustratif.</small></div><label class="toggle"><input type="checkbox" id="noticeToggle" checked><span></span></label></div><div class="setting"><div><b>Runtime connection</b><small>Belum tersedia pada paket frontend ini.</small></div><span class="unknown-label">NOT CONNECTED</span></div><div class="setting"><div><b>Authentication &amp; API keys</b><small>Belum ada login atau API key yang diproses.</small></div><span class="unknown-label">NOT IMPLEMENTED</span></div></article><article class="panel settings-panel"><div class="panel-head"><div><h2>Product information</h2><p>Build metadata</p></div></div><div class="product-info"><span>Product</span><b>ZEN Control Center</b><span>Version</span><b>0.6.0 · Local preview</b><span>Execution model</span><b>Verifiable &amp; Controlled Execution</b><span>Runtime status</span><b class="text-amber">Not connected</b></div></article></div>
-      </section>
+<section class="page" id="page-billing">
+  <div class="page-heading"><div><p class="eyebrow">METERING & ECONOMICS / 11</p><h1>USAGE<span class="accent">_</span>LEDGER</h1><p class="subhead">Illustrative usage only. No payment provider, ledger or invoice is connected.</p></div><span class="status-tag unknown">NOT BILLABLE</span></div>
+  <div class="billing-hero"><div><small>ESTIMATED PREVIEW USAGE</small><strong>US$ 4.82</strong><span>Not an invoice / no charge</span></div><div class="billing-breakdown"><div><span>Compute time</span><b>US$ 3.10</b></div><div><span>Memory allocation</span><b>US$ 1.12</b></div><div><span>Storage</span><b>US$ 0.60</b></div></div></div>
+  <div class="billing-grid"><article class="panel"><div class="panel-head"><div><h3>USAGE LIMITS</h3><small>Example guardrail configuration</small></div></div><div class="limit-row"><span>Monthly spend cap</span><b>US$ 25.00</b></div><div class="limit-row"><span>Concurrent sandboxes</span><b>02</b></div><div class="limit-row"><span>CPU per sandbox</span><b>1 vCPU</b></div><div class="limit-row"><span>Memory per sandbox</span><b>1 GiB</b></div><div class="limit-row"><span>Default network</span><b class="purple-text">DISABLED</b></div></article><article class="panel"><div class="panel-head"><div><h3>METERING CONTRACT</h3><small>Before charging a customer</small></div></div><div class="meter-contract"><p>01 / Define billable states and wall-clock rules.</p><p>02 / Measure resource usage from trusted host counters.</p><p>03 / Persist immutable usage events and ledger entries.</p><p>04 / Reconcile provider cost, credits and invoice totals.</p><p>05 / Enforce hard spending caps before provisioning.</p></div></article></div>
+</section>
 
-      <footer class="footer"><span><b>ZEN</b> Control Center <span class="version">v0.6.0</span></span><span>Show Strength. Fix Weakness. Prove Capability.</span><span>Local preview · No runtime integration</span></footer>
-    </div>
-  </main>
+<section class="page" id="page-settings">
+  <div class="page-heading"><div><p class="eyebrow">PLATFORM CONFIGURATION / 12</p><h1>SYSTEM<span class="accent">_</span>SETTINGS</h1><p class="subhead">Local UI preferences and proposed runtime defaults.</p></div><span class="status-tag unknown">LOCAL ONLY</span></div>
+  <div class="settings-grid"><article class="panel"><div class="panel-head"><div><h3>WORKSPACE PREFERENCES</h3><small>Persisted only in this page session</small></div></div><label class="setting-row"><span><b>Compact data tables</b><small>Reduce row spacing in operational views</small></span><input type="checkbox" id="compactToggle"></label><label class="setting-row"><span><b>Show preview notice</b><small>Keep the demo safety banner visible</small></span><input type="checkbox" id="noticeToggle" checked></label><label class="setting-row"><span><b>Reduced motion</b><small>Respect the operating system preference</small></span><input type="checkbox" id="motionToggle"></label></article><article class="panel"><div class="panel-head"><div><h3>RUNTIME DEFAULTS</h3><small>Design proposal / not enforced</small></div></div><div class="config-row"><span>Runtime backend</span><b>gVisor / Firecracker target</b></div><div class="config-row"><span>Network default</span><b>DENY</b></div><div class="config-row"><span>Filesystem</span><b>EPHEMERAL / READ-ONLY BASE</b></div><div class="config-row"><span>Max concurrency</span><b>02 SANDBOXES</b></div><div class="config-row"><span>Default memory</span><b>1 GiB / INSTANCE</b></div></article><article class="panel"><div class="panel-head"><div><h3>ENVIRONMENT & ENDPOINTS</h3><small>Awaiting domain and service deployment</small></div></div><div class="config-row"><span>Dashboard origin</span><b>NOT CONFIGURED</b></div><div class="config-row"><span>API endpoint</span><b>NOT CONFIGURED</b></div><div class="config-row"><span>BYOC connector</span><b>NOT CONFIGURED</b></div><div class="config-row"><span>Secrets provider</span><b>NOT CONFIGURED</b></div></article></div>
+</section>
+<footer class="footer"><span><b>ZEN<span class="accent">.SANDBOX</span></b> — ISOLATED EXECUTION INFRASTRUCTURE</span><span>CONTROL CENTER 0.7.0 <i>//</i> LOCAL PREVIEW <i>//</i> <span id="footerClock">UTC</span></span></footer>
+</div>
+</main>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>
