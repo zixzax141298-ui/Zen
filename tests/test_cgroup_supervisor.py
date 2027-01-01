@@ -100,7 +100,9 @@ class CgroupSupervisorTests(unittest.TestCase):
 
     def test_rejects_other_direct_processes(self) -> None:
         self._write(self.root / "cgroup.procs", f"{self.pid}\n{self.pid + 1}\n")
-        with self.assertRaisesRegex(supervisor.CgroupSupervisorError, "only the bootstrap PID"):
+        with self.assertRaisesRegex(
+            supervisor.CgroupSupervisorError, "only the bootstrap PID"
+        ):
             supervisor.prepare_delegated_root(
                 self.root,
                 mount_root=self.mount,
@@ -140,7 +142,9 @@ class CgroupSupervisorTests(unittest.TestCase):
 
     def test_rejects_existing_supervisor_subgroup(self) -> None:
         (self.root / "supervisor").mkdir()
-        with self.assertRaisesRegex(supervisor.CgroupSupervisorError, "stale child cgroups"):
+        with self.assertRaisesRegex(
+            supervisor.CgroupSupervisorError, "stale child cgroups"
+        ):
             supervisor.prepare_delegated_root(
                 self.root,
                 mount_root=self.mount,

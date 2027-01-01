@@ -33,7 +33,9 @@ def _read_control(path: Path) -> str:
         try:
             chunks = bytearray()
             while len(chunks) <= _MAX_CONTROL_FILE_BYTES:
-                chunk = os.read(fd, min(4096, _MAX_CONTROL_FILE_BYTES + 1 - len(chunks)))
+                chunk = os.read(
+                    fd, min(4096, _MAX_CONTROL_FILE_BYTES + 1 - len(chunks))
+                )
                 if not chunk:
                     break
                 chunks.extend(chunk)
@@ -109,11 +111,7 @@ def _validate_command(command: object) -> tuple[str, ...]:
 def _child_cgroup_names(root: Path) -> set[str]:
     try:
         with os.scandir(root) as entries:
-            return {
-                entry.name
-                for entry in entries
-                if entry.is_dir(follow_symlinks=False)
-            }
+            return {entry.name for entry in entries if entry.is_dir(follow_symlinks=False)}
     except OSError as exc:
         raise CgroupSupervisorError("cannot inspect delegated child cgroups") from exc
 
@@ -170,7 +168,9 @@ def prepare_delegated_root(
         try:
             proc_cgroup = Path("/proc/self/cgroup").read_text(encoding="ascii")
         except (OSError, UnicodeError) as exc:
-            raise CgroupSupervisorError("cannot inspect process cgroup membership") from exc
+            raise CgroupSupervisorError(
+                "cannot inspect process cgroup membership"
+            ) from exc
     relative_membership = _unified_cgroup_path(proc_cgroup)
     expected_root = canonical_mount / relative_membership.lstrip("/")
     if expected_root != canonical_root:
@@ -193,7 +193,9 @@ def prepare_delegated_root(
 
     direct_pids = _pid_list(_read_control(canonical_root / "cgroup.procs"))
     if direct_pids != {pid}:
-        raise CgroupSupervisorError("service cgroup must contain only the bootstrap PID")
+        raise CgroupSupervisorError(
+            "service cgroup must contain only the bootstrap PID"
+        )
     if _child_cgroup_names(canonical_root):
         raise CgroupSupervisorError("service cgroup contains stale child cgroups")
 
@@ -210,7 +212,9 @@ def prepare_delegated_root(
     if pid not in _pid_list(_read_control(supervisor / "cgroup.procs")):
         raise CgroupSupervisorError("supervisor PID attachment could not be verified")
     if _read_control(canonical_root / "cgroup.procs"):
-        raise CgroupSupervisorError("delegated parent is not empty after supervisor move")
+        raise CgroupSupervisorError(
+            "delegated parent is not empty after supervisor move"
+        )
 
     enabled = set(_read_control(canonical_root / "cgroup.subtree_control").split())
     missing = _REQUIRED_CONTROLLERS - enabled
@@ -248,7 +252,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         command = _validate_command(json.loads(raw_command))
         root = prepare_delegated_root(Path(args.root))
-    except (CgroupSupervisorError, json.JSONDecodeError, OSError, RuntimeError, ValueError) as exc:
+    except (
+        CgroupSupervisorError,
+        json.JSONDecodeError,
+        OSError,
+        RuntimeError,
+        ValueError,
+    ) as exc:
         print(f"ZEN_CGROUP_SUPERVISOR_FAILED:{type(exc).__name__}", file=sys.stderr)
         return 125
 
@@ -257,7 +267,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         os.execvpe(command[0], command, os.environ)
     except OSError as exc:
-        print(f"ZEN_CGROUP_SUPERVISOR_EXEC_FAILED:{type(exc).__name__}", file=sys.stderr)
+        print(
+            f"ZEN_CGROUP_SUPERVISOR_EXEC_FAILED:{type(exc).__name__}", file=sys.stderr
+        )
         return 126
     return 126
 
