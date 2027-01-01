@@ -290,7 +290,7 @@ def test_delegated_cgroup_inspect_reads_back_all_policy_limits(tmp_path):
         "memory.max": str(limits.memory_bytes),
         "memory.swap.max": "0",
         "pids.max": str(limits.pids),
-        "cgroup.events": "populated 1\\nfrozen 0\\n",
+        "cgroup.events": "populated 1\nfrozen 0\n",
     }
     for name, value in values.items():
         (child / name).write_text(value, encoding="ascii")
@@ -361,7 +361,7 @@ def test_delegated_cgroup_termination_fails_if_populated_never_reaches_zero(
     child = parent / "zen-stuck01"
     child.mkdir(parents=True)
     (child / "cgroup.kill").write_text("", encoding="ascii")
-    (child / "cgroup.events").write_text("populated 1\\nfrozen 0\\n", encoding="ascii")
+    (child / "cgroup.events").write_text("populated 1\nfrozen 0\n", encoding="ascii")
     cgroup = DelegatedCgroup(
         "zen-stuck01",
         parent,
