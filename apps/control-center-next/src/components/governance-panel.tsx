@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Activity, ArrowDown, CheckCircle2, CircleAlert, LockKeyhole, Network, ShieldCheck, Workflow, XCircle } from "lucide-react";
+import { evaluatePolicy as evaluatePolicyCore } from "@/lib/governance/policy";
+import { Activity, CheckCircle2, CircleAlert, LockKeyhole, ShieldCheck, Workflow, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -16,12 +17,21 @@ const actionLabels: Record<Action, string> = {
   "secret.read": "Read secret reference",
 };
 
-function evaluatePolicy(principal: Principal, action: Action): { decision: Decision; rule: string; reason: string } {
-  if (action === "workspace.read") return { decision: "ALLOW", rule: "POL-WORKSPACE-READ", reason: "Read-only workspace access is allowed for the assigned agent scope." };
-  if (action === "network.egress") return { decision: "DENY", rule: "POL-NETWORK-DENY-DEFAULT", reason: "Outbound network is denied by default; no explicit destination grant exists." };
-  if (action === "sandbox.create" && principal === "operator") return { decision: "ALLOW", rule: "POL-OPERATOR-PROVISION", reason: "Operator principal has the preview provisioning permission." };
-  if (action === "sandbox.create") return { decision: "DENY", rule: "POL-AGENT-NO-PROVISION", reason: "Agent principal cannot provision new sandboxes." };
-  return { decision: "DENY", rule: "POL-SECRET-EXPLICIT-GRANT", reason: "No scoped secret reference or approved grant is present." };
+function evaluatePreview(principal: Principal, action: Action): { decision: Decision; rule: string; reason: string } {
+  const identity = {
+    principalId: principal === "operator" ? "preview-operator" : "preview-agent",
+    tenantId: "preview-tenant",
+    workspaceId: "preview-workspace",
+    role: principal,
+  } as const;
+  const resource = {
+    tenantId: "preview-tenant",
+    workspaceId: "preview-workspace",
+    ...(action === "network.egress" ? { destination: "preview.invalid" } : {}),
+    ...(action === "secret.read" ? { resourceId: "preview-secret-reference" } : {}),
+  };
+  const result = evaluatePolicyCore({ principal: identity, action, resource, grants: [] });
+  return { decision: result.decision, rule: result.ruleId, reason: result.reason };
 }
 
 function Topology() {
@@ -63,7 +73,7 @@ function Topology() {
 export function GovernancePanel() {
   const [principal, setPrincipal] = useState<Principal>("agent");
   const [action, setAction] = useState<Action>("network.egress");
-  const result = useMemo(() => evaluatePolicy(principal, action), [principal, action]);
+  const result = useMemo(() => evaluatePreview(principal, action), [principal, action]);
 
   return (
     <section className="space-y-4">
