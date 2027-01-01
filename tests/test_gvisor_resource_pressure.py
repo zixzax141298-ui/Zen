@@ -53,17 +53,7 @@ int main(int argc, char **argv) {
         if (argc < 3 || wait_for_ready(argv[2]) != 0) return 5;
         puts("ZEN_GVISOR_GUEST_STARTED");
         fflush(stdout);
-        size_t bytes = 384UL * 1024UL * 1024UL;
-        volatile unsigned char *buffer = malloc(bytes);
-        if (!buffer) {
-            printf("malloc_failed errno=%d\n", errno);
-            return 2;
-        }
-        for (size_t offset = 0; offset < bytes; offset += 4096) {
-            buffer[offset] = 1;
-        }
-        puts("memory_touched");
-        free((void *)buffer);
+        sleep(60);
         return 0;
     }
 
@@ -72,6 +62,34 @@ int main(int argc, char **argv) {
         puts("ZEN_GVISOR_GUEST_STARTED");
         fflush(stdout);
         sleep(60);
+        return 0;
+    }
+
+    if (!strcmp(mode, "host-memory")) {
+        if (argc < 4) return 64;
+        int fd = open(argv[2], O_WRONLY | O_CLOEXEC);
+        if (fd < 0) return 3;
+        char pid_text[32];
+        int length = snprintf(pid_text, sizeof(pid_text), "%ld", (long)getpid());
+        if (write(fd, pid_text, (size_t)length) != length) {
+            close(fd);
+            return 4;
+        }
+        close(fd);
+        if (wait_for_ready(argv[3]) != 0) return 5;
+        size_t bytes = 384UL * 1024UL * 1024UL;
+        volatile unsigned char *buffer = malloc(bytes);
+        if (!buffer) {
+            printf("host_malloc_failed errno=%d\\n", errno);
+            return 2;
+        }
+        for (size_t offset = 0; offset < bytes; offset += 4096) {
+            buffer[offset] = 1;
+        }
+        puts("host_memory_touched");
+        fflush(stdout);
+        sleep(2);
+        free((void *)buffer);
         return 0;
     }
 
@@ -128,12 +146,14 @@ class _PressureBackend(GVisorBackend):
         guest_started_marker: Path,
         *,
         inject_pid_pressure: bool = False,
+        inject_memory_pressure: bool = False,
     ):
         super().__init__()
         self.helper_path = helper_path
         self.ready_marker = ready_marker
         self.guest_started_marker = guest_started_marker
         self.inject_pid_pressure = inject_pid_pressure
+        self.inject_memory_pressure = inject_memory_pressure
         self.observed: dict[str, object] = {}
 
     def probe(self, policy):
@@ -288,11 +308,12 @@ class _PressureBackend(GVisorBackend):
         kwargs["stdout_collector"] = collect_stdout
         kwargs["stderr_collector"] = collect_stderr
         try:
-            if self.inject_pid_pressure:
+            if self.inject_pid_pressure or self.inject_memory_pressure:
+                helper_mode = "host-fork" if self.inject_pid_pressure else "host-memory"
                 helper = subprocess.Popen(
                     [
                         str(self.helper_path),
-                        "host-fork",
+                        helper_mode,
                         str(cgroup / "cgroup.procs"),
                         str(self.guest_started_marker),
                     ],
@@ -381,6 +402,7 @@ class RealRunscResourcePressureTests(unittest.TestCase):
             ready_marker,
             guest_started_marker,
             inject_pid_pressure=(mode == "pid"),
+            inject_memory_pressure=(mode == "memory"),
         )
         policy = SandboxPolicy(
             workspace_root=self.workspace,
