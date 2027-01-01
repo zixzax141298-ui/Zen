@@ -70,11 +70,24 @@ if [[ ! "$main_pid" =~ ^[1-9][0-9]*$ ]]; then
     exit 1
 fi
 
+enabled_controllers="$(sudo cat "$root/cgroup.subtree_control")"
+printf 'OBSERVED service_subtree_control=%s\\n' "$enabled_controllers"
 for controller in cpu memory pids; do
-    if ! sudo grep -qw "$controller" "$root/cgroup.subtree_control"; then
-        echo "FAIL: delegated controller not enabled: $controller"
-        exit 1
-    fi
+    case " $enabled_controllers " in
+        *" $controller "*) ;;
+        *)
+            echo "FAIL: delegated controller not enabled: $controller"
+            echo "OBSERVED service_available_controllers=$(sudo cat "$root/cgroup.controllers")"
+            if [[ -r "$root/supervisor/cgroup.controllers" ]]; then
+                echo "OBSERVED supervisor_available_controllers=$(sudo cat "$root/supervisor/cgroup.controllers")"
+            fi
+            echo "OBSERVED service_direct_pids=$(sudo cat "$root/cgroup.procs")"
+            echo "OBSERVED supervisor_pids=$(sudo cat "$root/supervisor/cgroup.procs")"
+            sudo systemctl status "$service" --no-pager || true
+            sudo journalctl -u "$service" --no-pager -n 40 || true
+            exit 1
+            ;;
+    esac
 done
 if [[ -n "$(sudo cat "$root/cgroup.procs")" ]]; then
     echo "FAIL: service parent still contains a direct process"
