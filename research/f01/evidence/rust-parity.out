@@ -1,0 +1,4 @@
+rollback.a.values=locked:1,promote:4,x:10
+rollback.a.constants=locked
+rollback.alias.values=locked:1,promote:4,x:10
+rollback.alias.constants=locked

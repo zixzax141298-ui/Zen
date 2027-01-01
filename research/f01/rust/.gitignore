@@ -1,0 +1,14 @@
+/target/
+
+# Local historical backups
+*.pre-*
+*.bak
+
+# Patch and experiment archives
+*.patch
+*.tar.gz
+*.out
+
+# Local environment
+.env
+.env.*

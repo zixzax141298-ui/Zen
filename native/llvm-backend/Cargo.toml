@@ -1,0 +1,14 @@
+[package]
+name = "zen-llvm-backend"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+description = "Experimental LLVM backend foundation for ZEN"
+
+[dependencies]
+inkwell = {
+    version = "=0.11.0",
+    default-features = false,
+    features = ["llvm21-1-prefer-dynamic"]
+}
