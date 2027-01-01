@@ -1190,10 +1190,10 @@ class GVisorBackend:
             def observe_cgroup() -> None:
                 while not cgroup_observer_stop.is_set():
                     try:
-                        snapshot = self.cgroup_manager.inspect(
-                            container_id, policy
-                        )
-                    except Exception as exc:  # Observation must not interrupt execution.
+                        snapshot = self.cgroup_manager.inspect(container_id, policy)
+                    except (
+                        Exception
+                    ) as exc:  # Observation must not interrupt execution.
                         cgroup_observer_error["error"] = type(exc).__name__
                     else:
                         # Retain positive live-population evidence. A later
@@ -1215,9 +1215,7 @@ class GVisorBackend:
                 cgroup_observer_thread.start()
             except RuntimeError as exc:
                 cgroup_observer_thread = None
-                evidence.append(
-                    f"UNKNOWN cgroup_observer_start={type(exc).__name__}"
-                )
+                evidence.append(f"UNKNOWN cgroup_observer_start={type(exc).__name__}")
 
             wait_timeout = max(1.0, float(policy.timeout_seconds) + 2.0)
 
@@ -1266,24 +1264,16 @@ class GVisorBackend:
 
             cgroup_snapshot = cgroup_observer_snapshot
             if cgroup_snapshot is not None:
-                evidence.append(
-                    "OBSERVED cgroup_observation_source=live_observer"
-                )
+                evidence.append("OBSERVED cgroup_observation_source=live_observer")
                 evidence.extend(cgroup_snapshot.evidence_lines())
             else:
                 # Fallback read before cleanup. This does not establish
                 # that a live populated cgroup was observed.
                 try:
-                    cgroup_snapshot = self.cgroup_manager.inspect(
-                        container_id, policy
-                    )
+                    cgroup_snapshot = self.cgroup_manager.inspect(container_id, policy)
                 except Exception as exc:  # Observer failure must not block cleanup.
-                    error_name = (
-                        cgroup_observer_error["error"] or type(exc).__name__
-                    )
-                    evidence.append(
-                        f"UNKNOWN cgroup_observation={error_name}"
-                    )
+                    error_name = cgroup_observer_error["error"] or type(exc).__name__
+                    evidence.append(f"UNKNOWN cgroup_observation={error_name}")
                 else:
                     evidence.append(
                         "OBSERVED cgroup_observation_source=pre_cleanup_fallback"
