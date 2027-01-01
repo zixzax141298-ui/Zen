@@ -1,6 +1,12 @@
 name: ZEN gVisor Resource Pressure
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/zen/sandbox/**"
+      - "tests/test_gvisor_resource_pressure.py"
+      - ".github/workflows/gvisor-resource-pressure.yml"
   workflow_dispatch:
     inputs:
       confirm_bounded_pressure_tests:
@@ -19,7 +25,7 @@ concurrency:
 jobs:
   resource-pressure:
     name: Bounded real-runsc resource pressure
-    if: inputs.confirm_bounded_pressure_tests == true
+    if: github.event_name == 'pull_request' || inputs.confirm_bounded_pressure_tests == true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
 
