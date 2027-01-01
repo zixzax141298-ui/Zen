@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { LucideIcon } from "lucide-react";
 import {
   Activity, Boxes, ChevronRight, CircleAlert, Cloud, Cpu, Database, FileCheck,
   Fingerprint, Lock, Menu, Moon, Network, RefreshCw, Search, Server, ShieldCheck,
@@ -43,7 +44,7 @@ function Card({ title, subtitle, children, action }: { title: string; subtitle?:
 function Empty({ label, detail }: { label: string; detail: string }) {
   return <div className="zen-empty"><div><Database size={23} strokeWidth={1.5} style={{ margin: "0 auto", opacity: .55 }} /><strong>{label}</strong><span>{detail}</span></div></div>;
 }
-function Metric({ label, value, detail, icon: Icon, warning = false }: { label: string; value: string; detail: string; icon: React.ComponentType<{ size?: number; strokeWidth?: number }>; warning?: boolean }) {
+function Metric({ label, value, detail, icon: Icon, warning = false }: { label: string; value: string; detail: string; icon: LucideIcon; warning?: boolean }) {
   return <div className="zen-card zen-metric"><div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span className="zen-metric-label">{label}</span><Icon size={17} strokeWidth={1.6} style={{ color: warning ? "var(--terracotta)" : "var(--sage)" }} /></div><div className="zen-metric-value">{value}</div><div className="zen-metric-foot">{detail}</div></div>;
 }
 function Status({ value }: { value: string }) {
