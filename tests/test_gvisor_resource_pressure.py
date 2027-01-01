@@ -378,11 +378,22 @@ class RealRunscResourcePressureTests(unittest.TestCase):
                 ],
                 cwd=self.workspace,
             )
-        except (
-            Exception
-        ) as exc:  # Preserve observer and cleanup evidence on runtime failure.
+        except Exception as exc:  # Preserve observer and cleanup evidence on runtime failure.
             error = exc
+            observed["runtime_error_type"] = type(exc).__name__
+            observed["runtime_error"] = str(exc)[:512]
             print(f"execution error: {type(exc).__name__}: {exc}")
+
+        if result is not None:
+            observed["runtime_exit_code"] = result.exit_code
+            observed["runtime_timed_out"] = result.timed_out
+            observed["runtime_stop_verified"] = result.stop_verified
+            observed["runtime_stdout"] = result.stdout.decode(
+                "utf-8", errors="replace"
+            )[:1024]
+            observed["runtime_stderr"] = result.stderr.decode(
+                "utf-8", errors="replace"
+            )[:1024]
 
         guest_started_marker.unlink(missing_ok=True)
         cleanup = backend.last_cleanup
