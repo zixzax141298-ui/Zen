@@ -28,7 +28,9 @@ class WorkspaceManager:
         if type(max_file_bytes) is not int or max_file_bytes <= 0:
             raise ValueError("max_file_bytes must be a positive integer")
         if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
-            raise WorkspaceError("safe workspace access requires O_NOFOLLOW and O_DIRECTORY")
+            raise WorkspaceError(
+                "safe workspace access requires O_NOFOLLOW and O_DIRECTORY"
+            )
         self.root = Path(root).expanduser().resolve()
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -162,7 +164,9 @@ class WorkspaceManager:
                 os.close(descriptor)
                 descriptor = child
         except OSError:
-            raise WorkspaceError("workspace directory is unavailable or unsafe") from None
+            raise WorkspaceError(
+                "workspace directory is unavailable or unsafe"
+            ) from None
         finally:
             if descriptor is not None:
                 os.close(descriptor)
