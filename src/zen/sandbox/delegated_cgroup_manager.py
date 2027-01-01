@@ -184,7 +184,7 @@ class DelegatedCgroupManager:
                 raise DelegatedCgroupError("sandbox cgroup resource readback mismatch")
             relative_path = str(child.relative_to(mount_root))
             return DelegatedCgroup(sandbox_id, parent, child, relative_path, matched)
-        except Exception as exc:
+        except Exception:
             # Never recursively remove a cgroup or delete unrelated contents.
             try:
                 child.rmdir()
