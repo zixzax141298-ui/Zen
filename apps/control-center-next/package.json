@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test:governance": "tsc -p tsconfig.policy-test.json && node --test .next/governance-test-dist/tests/governance/policy.test.js",
-    "test:security": "tsc -p tsconfig.security-test.json && node --test .next/security-test-dist/tests/security/customer-payload.test.js",
+    "test:security": "tsc -p tsconfig.security-test.json && node --test .next/security-test-dist/tests/security/customer-payload.test.js .next/security-test-dist/tests/security/zen-proxy.test.js",
     "postbuild": "node scripts/prepare-standalone.mjs"
   },
   "dependencies": {
