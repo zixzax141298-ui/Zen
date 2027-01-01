@@ -22,3 +22,19 @@ test("preserves non-financial resource telemetry", () => {
 test("filters financial fields recursively inside arrays", () => {
   assert.deepEqual(removeFinancialFields([{ id: "a", nested: { estimated_cost: 9, count: 2 } }]), [{ id: "a", nested: { count: 2 } }]);
 });
+
+test("filters plural and camelCase financial field variants", () => {
+  const input = {
+    totalCosts: 12,
+    prices: [1, 2],
+    serviceFee: 3,
+    tax: 4,
+    taxes: 5,
+    discount: 6,
+    discounts: 7,
+    nested: { total_costs: 8, service_fee: 9, taxRate: 10, discountAmount: 11, executionSeconds: 42 },
+  };
+  assert.deepEqual(removeFinancialFields(input), {
+    nested: { executionSeconds: 42 },
+  });
+});
