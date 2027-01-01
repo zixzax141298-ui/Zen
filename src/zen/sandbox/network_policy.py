@@ -37,7 +37,7 @@ class NetworkDestination:
         # through as DNS hostnames. The resolver/socket layer may interpret
         # these forms as loopback or another non-public address.
         if re.fullmatch(
-            r"(?:0x[0-9a-f]+|[0-9]+)(?:\\.(?:0x[0-9a-f]+|[0-9]+)){0,3}",
+            r"(?:0x[0-9a-f]+|[0-9]+)(?:\.(?:0x[0-9a-f]+|[0-9]+)){0,3}",
             host,
             flags=re.IGNORECASE,
         ):
