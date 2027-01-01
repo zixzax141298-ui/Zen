@@ -1,0 +1,26 @@
+[Unit]
+Description=ZEN Sandbox Runtime with delegated cgroup-v2 resources
+Documentation=https://github.com/zixzax141298-ui/Zen
+After=local-fs.target
+RequiresMountsFor=/sys/fs/cgroup
+ConditionPathIsMountPoint=/sys/fs/cgroup
+
+[Service]
+Type=exec
+User=root
+Group=root
+UMask=0077
+EnvironmentFile=/etc/zen/zen-sandbox.env
+ExecStart=/usr/bin/python3 -I -S /usr/lib/zen/cgroup_supervisor.py --root=/sys/fs/cgroup/system.slice/zen-sandbox.service --command-json-env=ZEN_SANDBOX_AGENT_ARGV_JSON
+Delegate=cpu memory pids
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectControlGroups=no
+KillMode=control-group
+TasksMax=4096
+TimeoutStopSec=30s
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

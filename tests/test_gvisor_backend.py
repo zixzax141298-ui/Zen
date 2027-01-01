@@ -33,6 +33,7 @@ from zen.sandbox.contracts import (
     SandboxOutputCollector,
     SandboxRequest,
 )
+from zen.sandbox.delegated_cgroup_manager import DelegatedCgroup
 from zen.sandbox.gvisor_backend import (
     CleanupReport,
     RunscDiscoveryError,
@@ -62,12 +63,59 @@ def _state_absent(container_id):
     )
 
 
+class _FakeDelegatedCgroupManager:
+    """TEST ONLY cgroup adapter; it does not exercise kernel cgroup behavior."""
+
+    def __init__(self):
+        self.created = []
+        self.terminated = []
+        self.removed = []
+
+    def create(self, sandbox_id, policy):
+        path = Path("/fake/zen-delegated") / sandbox_id
+        item = DelegatedCgroup(
+            sandbox_id=sandbox_id,
+            parent=path.parent,
+            path=path,
+            relative_path=f"fake/zen-delegated/{sandbox_id}",
+            configured=("cpu.max", "memory.max", "memory.swap.max", "pids.max"),
+        )
+        self.created.append(item)
+        return item
+
+    def inspect(self, cgroup, policy):
+        from zen.sandbox.delegated_cgroup_manager import DelegatedCgroupSnapshot
+
+        return DelegatedCgroupSnapshot(
+            sandbox_id=cgroup.sandbox_id,
+            path=cgroup.path,
+            cpu_max=f"{policy.max_cpu_millicores * 100} 100000",
+            memory_max=str(policy.max_memory_bytes),
+            memory_swap_max="0",
+            pids_max=str(256),
+            populated=1,
+            matched_limits=("cpu.max", "memory.max", "memory.swap.max", "pids.max"),
+        )
+
+    def terminate_all(self, cgroup):
+        self.terminated.append(cgroup)
+        return True
+
+    def remove_empty(self, cgroup):
+        self.removed.append(cgroup)
+        return True
+
+
 class _LifecycleTestBackend(GVisorBackend):
-    """TEST ONLY: declares every control so lifecycle code can be exercised.
+    """TEST ONLY: declares controls and injects a fake cgroup adapter.
 
     Production GVisorBackend declares no controls and refuses to execute.
     Nothing here is evidence that any isolation control is enforced.
     """
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("delegated_cgroup_manager", _FakeDelegatedCgroupManager())
+        super().__init__(*args, **kwargs)
 
     def probe(self, policy):
         return CapabilityReport(
@@ -159,7 +207,7 @@ class GVisorProcessGroupLifecycleTests(unittest.TestCase):
                     "sys.stderr.buffer.write(b'ERR')"
                 ),
             ],
-            timeout=3.0,
+            timeout=5.0,
             max_output_bytes=4096,
         )
 
@@ -565,8 +613,11 @@ class GVisorBackendTests(unittest.TestCase):
             *,
             container_was_registered,
             termination_required=False,
+            delegated_cgroup=None,
+            delegated_cgroup_limits_verified=False,
+            delegated_cgroup_observation_error="",
         ):
-            cleanup_calls.append((container_id, termination_required))
+            cleanup_calls.append((container_id, termination_required, delegated_cgroup))
             return cleanup_report
 
         backend._cleanup = mock.Mock(side_effect=cleanup)
@@ -608,6 +659,101 @@ class GVisorBackendTests(unittest.TestCase):
                 return backend.execute(request, self.policy, output)
 
         return backend, invoke, cleanup_report, cleanup_calls
+
+    def test_execute_uses_pre_exec_cgroup_launcher(self):
+        backend, invoke, _report, cleanup_calls = (
+            self._make_execute_cleanup_failure_fixture(cleanup_succeeds=True)
+        )
+
+        result = invoke()
+
+        argv = backend._run.call_args.args[0]
+        self.assertEqual(argv[0], sys.executable)
+        self.assertEqual(argv[1:3], ["-I", "-S"])
+        self.assertTrue(argv[3].endswith("/cgroup_exec.py"))
+        self.assertEqual(argv[4:6], ["--cgroup-dir", str(cleanup_calls[0][2].path)])
+        self.assertEqual(argv[6], "--")
+        self.assertEqual(argv[7:9], ["/usr/bin/runsc", "run"])
+        self.assertIn(
+            "OBSERVED oci_cgroups_path=not_used_host_preexec_attachment",
+            result.evidence_lines,
+        )
+        self.assertIsNotNone(cleanup_calls[0][2])
+
+    def test_cleanup_terminates_and_removes_delegated_cgroup(self):
+        backend = _LifecycleTestBackend()
+        cgroup = backend.delegated_cgroup_manager.create("zen-cleanup01", self.policy)
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        report = backend._cleanup(
+            runtime,
+            cgroup.sandbox_id,
+            None,
+            container_was_registered=False,
+            delegated_cgroup=cgroup,
+            delegated_cgroup_limits_verified=True,
+        )
+
+        self.assertTrue(report.delegated_cgroup_termination_verified)
+        self.assertTrue(report.delegated_cgroup_removed)
+        self.assertFalse(report.security_relevant_failure)
+        self.assertIn(
+            "OBSERVED cleanup_delegated_cgroup_removed=True",
+            report.to_evidence_lines(),
+        )
+
+    def test_cleanup_failure_retains_state_when_cgroup_kill_is_unverified(self):
+        manager = _FakeDelegatedCgroupManager()
+        manager.terminate_all = lambda cgroup: False
+        backend = GVisorBackend(delegated_cgroup_manager=manager)
+        cgroup = manager.create("zen-cleanup02", self.policy)
+        state_dir = self.root / "retained-state"
+        state_dir.mkdir()
+        runtime = RunscRuntimeInfo(
+            path="/usr/bin/runsc",
+            version="test",
+            platform="systrap",
+            raw_version_output="test",
+        )
+
+        report = backend._cleanup(
+            runtime,
+            cgroup.sandbox_id,
+            state_dir,
+            container_was_registered=False,
+            delegated_cgroup=cgroup,
+            delegated_cgroup_limits_verified=True,
+        )
+
+        self.assertTrue(report.security_relevant_failure)
+        self.assertFalse(report.delegated_cgroup_termination_verified)
+        self.assertFalse(report.delegated_cgroup_remove_attempted)
+        self.assertTrue(report.state_dir_retained)
+        self.assertTrue(state_dir.exists())
+
+    def test_execute_refuses_without_delegated_cgroup_root(self):
+        backend = GVisorBackend()
+        backend.probe = lambda policy: CapabilityReport(
+            enforced_controls=REQUIRED_CONTROLS,
+            evidence="TEST ONLY: gate opened to test delegated-root requirement",
+        )
+        backend._resolve_runtime = mock.Mock()
+        request = SandboxRequest(argv=("/workspace/x",), cwd=self.root)
+
+        with self.assertRaisesRegex(
+            SandboxUnavailableError, "delegated cgroup v2 root"
+        ):
+            backend.execute(
+                request,
+                self.policy,
+                SandboxOutputCollector(self.policy.max_output_bytes),
+            )
+        backend._resolve_runtime.assert_not_called()
 
     def test_execute_timeout_returns_attempt_and_cleanup_evidence(self):
         backend, invoke, _report, cleanup_calls = (

@@ -1,6 +1,8 @@
 """Opt-in real-runsc acceptance probes for ZEN's five isolation dimensions.
 
-Run only on a disposable Linux host as root with runsc and static-capable gcc:
+Run only on a disposable Linux host as root with runsc, static-capable gcc,
+and an explicitly delegated empty cgroup-v2 parent:
+    ZEN_DELEGATED_CGROUP_ROOT=/sys/fs/cgroup/<delegated-parent>
     ZEN_REAL_RUNSC=1 PYTHONPATH=src python3 -m pytest -q tests/test_gvisor_real_runsc.py
 
 The test-only backend opens the production execution gate solely for these
@@ -97,8 +99,12 @@ class _RealLifecycleBackend(GVisorBackend):
         self.allow_workspace_exec = allow_workspace_exec
 
     def _run(self, argv, **kwargs):
-        if self.allow_workspace_exec and argv[1:2] == ["run"]:
-            bundle_arg = Path(argv[2].removeprefix("--bundle="))
+        if len(argv) < 4 or argv[1:3] != ["-I", "-S"]:
+            return super()._run(argv, **kwargs)
+        separator = argv.index("--")
+        run_argv = argv[separator + 1 :]
+        if self.allow_workspace_exec and run_argv[1:2] == ["run"]:
+            bundle_arg = Path(run_argv[2].removeprefix("--bundle="))
             if bundle_arg.is_symlink():
                 raise AssertionError("workspace-exec probe refuses a symlinked bundle")
             bundle = bundle_arg.resolve(strict=True)
@@ -134,7 +140,10 @@ class _RealLifecycleBackend(GVisorBackend):
                 print("runsc/guest stderr:", output.stderr[-2000:])
 
 
-@unittest.skipUnless(_ENABLED, "set ZEN_REAL_RUNSC=1 (root, disposable host)")
+@unittest.skipUnless(
+    _ENABLED and bool(os.environ.get("ZEN_DELEGATED_CGROUP_ROOT")),
+    "set ZEN_REAL_RUNSC=1 and ZEN_DELEGATED_CGROUP_ROOT (root, disposable host)",
+)
 class RealRunscLifecycleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -213,8 +222,8 @@ class RealRunscLifecycleTests(unittest.TestCase):
         self.assertIs(result.stop_verified, True)
 
     def test_workload_cgroup_is_configured_and_removed(self):
-        """Read-only look at the live cgroup. No memory pressure is created."""
-        root = Path("/sys/fs/cgroup")
+        """Observe the pre-exec attached cgroup and its verified removal."""
+        root = Path(os.environ["ZEN_DELEGATED_CGROUP_ROOT"]).resolve(strict=True)
         self.assertTrue((root / "cgroup.controllers").is_file(), "needs cgroup v2")
         seen = {}
         done = threading.Event()
@@ -222,31 +231,25 @@ class RealRunscLifecycleTests(unittest.TestCase):
 
         class Watching(_RealLifecycleBackend):
             def _run(self, argv, **kwargs):
-                if argv[1:2] != ["run"]:
+                if len(argv) < 4 or argv[1:3] != ["-I", "-S"]:
                     return super()._run(argv, **kwargs)
-                container_id = argv[3]
-                bundle_arg = argv[2]
+                separator = argv.index("--")
+                run_argv = argv[separator + 1 :]
+                if run_argv[1:2] != ["run"]:
+                    return super()._run(argv, **kwargs)
+                container_id = run_argv[-1]
+                bundle_arg = run_argv[2]
                 if not bundle_arg.startswith("--bundle="):
                     raise AssertionError("runsc invocation has no explicit bundle")
                 bundle = Path(bundle_arg.split("=", 1)[1]).resolve(strict=True)
                 config = json.loads((bundle / "config.json").read_text())
-                configured_path = config.get("linux", {}).get("cgroupsPath")
-                expected_path = f"/{container_id}"
-                if configured_path != expected_path:
+                if "cgroupsPath" in config.get("linux", {}):
                     raise AssertionError(
-                        f"OCI cgroupsPath mismatch: {configured_path!r} != {expected_path!r}"
+                        "runsc must not manage delegated cgroup placement"
                     )
-                # OCI cgroupsPath is absolute within the cgroup hierarchy.
-                # Validate components before mapping it beneath the mounted root.
-                parts = Path(configured_path).parts[1:]
-                if len(parts) != 1 or parts[0] in ("", ".", ".."):
-                    raise AssertionError("OCI cgroupsPath is not a safe direct child")
-                cgroup_root = root.resolve(strict=True)
-                cgroup = cgroup_root.joinpath(*parts)
-                if cgroup.parent != cgroup_root:
-                    raise AssertionError(
-                        "resolved workload cgroup escaped hierarchy root"
-                    )
+                cgroup = root / container_id
+                if cgroup.parent != root:
+                    raise AssertionError("workload cgroup escaped delegated parent")
 
                 def watch():
                     while not done.wait(0.05):
@@ -265,11 +268,28 @@ class RealRunscLifecycleTests(unittest.TestCase):
                         except OSError:
                             continue
                         if values["cgroup.procs"]:
+                            attached_pids = values["cgroup.procs"].split()
+                            runsc_seen = False
+                            for pid in attached_pids:
+                                try:
+                                    command_line = Path(
+                                        f"/proc/{pid}/cmdline"
+                                    ).read_bytes()
+                                except OSError:
+                                    continue
+                                if b"runsc" in command_line:
+                                    runsc_seen = True
+                                    break
                             peak = max(
                                 int(values["pids.current"]),
                                 seen.get("peak", 0),
                             )
-                            seen.update(values, peak=peak, path=cgroup)
+                            seen.update(
+                                values,
+                                peak=peak,
+                                path=cgroup,
+                                runsc_attached=runsc_seen,
+                            )
 
                 watcher = threading.Thread(target=watch)
                 watcher.start()
@@ -288,20 +308,24 @@ class RealRunscLifecycleTests(unittest.TestCase):
         self.assertTrue(result.timed_out)
         self.assertIn("path", seen, "workload cgroup was never observed")
         print(
-            f"cgroup observation: pids_peak={seen['peak']} "
+            f"delegated cgroup observation: pids_peak={seen['peak']} "
             f"memory.max={seen['memory.max']} swap={seen['memory.swap.max']}"
         )
         self.assertEqual(seen["cpu.max"], f"{policy.max_cpu_millicores * 100} 100000")
         self.assertEqual(seen["memory.max"], str(policy.max_memory_bytes))
         self.assertEqual(seen["memory.swap.max"], "0")
         self.assertEqual(seen["pids.max"], "256")
-        # Headroom check for an idle workload only; load is not exercised.
         self.assertLess(seen["peak"], 128)
         self.assertNotIn(str(os.getpid()), seen["cgroup.procs"].split())
-        self.assertIn(
-            "OBSERVED cgroup_limit_configuration=MATCHED", result.evidence_lines
+        self.assertTrue(
+            seen["runsc_attached"],
+            "runsc host process was not observed in child cgroup",
         )
-        self.assertFalse(seen["path"].exists(), "cgroup was not removed")
+        self.assertIn(
+            "OBSERVED delegated_cgroup_limit_configuration=MATCHED",
+            result.evidence_lines,
+        )
+        self.assertFalse(seen["path"].exists(), "delegated cgroup was not removed")
 
     def test_success_returns_output_with_verified_stop(self):
         result = self._run("hello")

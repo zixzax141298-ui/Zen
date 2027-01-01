@@ -21,22 +21,37 @@ artifacts are not in this repository and were not re-inspected, so these are
 the usable guest memory is lower than the configured limit. How much lower is
 `UNKNOWN`.
 
-## 2. What the code does today
+## 2. Delegated cgroup runtime integration
 
-`OBSERVED` in `oci_bundle.py` and `gvisor_backend.py`:
+The delegated-cgroup integration now provides the following implementation
+path in `gvisor_backend.py` and `delegated_cgroup_manager.py`:
 
-- The OCI config sets `linux.resources.memory.limit` only. It sets no
-  `cgroupsPath`, PID limit, CPU quota or swap limit.
-- ZEN does not create, name or record a workload cgroup.
-- The backend is gated off and declares no enforced controls.
+- A service manager/operator provisions an empty delegated cgroup-v2 parent.
+  ZEN does not create or alter the host service hierarchy.
+- `ZEN_DELEGATED_CGROUP_ROOT` selects that parent. The manager verifies the
+  parent is beneath `/sys/fs/cgroup`, has `cpu`, `memory`, and `pids`
+  controllers, and has no direct processes before enabling child controllers.
+- A per-sandbox child is created and CPU, memory, swap, and host-task limits are
+  written and read back before the workload starts.
+- A small isolated Python launcher moves its own PID into the child cgroup
+  before `execve` replaces it with `runsc`. This avoids the post-`Popen` race;
+  runsc descendants inherit the cgroup unless the runtime explicitly migrates
+  them elsewhere.
+- Cleanup requests `cgroup.kill`, waits for `cgroup.events populated=0`, and
+  removes the child only after the empty state is verified. Failed cleanup
+  retains the cgroup and state directory and cancels a pending successful
+  result.
+- The OCI `linux.cgroupsPath` is intentionally omitted for this path: ZEN
+  performs host-side placement before runsc starts rather than relying on
+  runsc's reported cgroup-v2 support. OCI resource fields remain configuration
+  metadata; kernel cgroup readback is recorded separately.
 
-**Blocker:** ZEN cannot currently claim that the supervisor is outside the
-workload cgroup, or that it survives a workload OOM. That needs an
-Owner-approved change to the OCI configuration and lifecycle. This observer
-does not make that change and is not wired into the backend. PR #118 proposes a
-named workload cgroup with swap disabled and a task limit. Even with it, the
-cgroup is created per run, while this harness expects one prepared in advance;
-connecting the two is not implemented.
+`GVisorBackend.probe()` still declares an empty `enforced_controls` set and
+rejects production execution. Code integration and unit tests do not establish
+host enforcement. The delegated parent must be provisioned and validated on
+the target host, and the real-runsc/resource-pressure suites must pass there
+before any control can be considered proven. This PR does not provision or
+modify a VPS service unit.
 
 ## 3. Observer
 

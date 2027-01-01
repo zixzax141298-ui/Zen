@@ -1,7 +1,7 @@
 """Translate immutable sandbox policy into OCI Linux resource controls.
 
-This module describes controls for runsc to apply. It does not claim that
-those controls were enforced; use CgroupV2Manager to observe the live cgroup.
+This module normalizes the policy limits used by OCI generation and delegated
+cgroup configuration. It does not claim that those controls were enforced.
 """
 
 from dataclasses import dataclass

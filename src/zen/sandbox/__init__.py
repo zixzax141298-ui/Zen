@@ -14,6 +14,7 @@ from .delegated_cgroup_manager import (
     DelegatedCgroup,
     DelegatedCgroupError,
     DelegatedCgroupManager,
+    DelegatedCgroupSnapshot,
 )
 from .execution_engine import ExecutionEngine, ExecutionEngineError
 from .process_manager import ProcessHandle, ProcessManager, ProcessTermination
@@ -53,6 +54,7 @@ __all__ = [
     "DelegatedCgroup",
     "DelegatedCgroupError",
     "DelegatedCgroupManager",
+    "DelegatedCgroupSnapshot",
     "ExecutionEngine",
     "ExecutionEngineError",
     "GVisorBackend",

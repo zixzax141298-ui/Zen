@@ -1,6 +1,7 @@
 """Opt-in, bounded real-runsc cgroup pressure tests.
 
-Run only on a disposable Linux host as root:
+Run only on a disposable Linux host as root with an explicitly delegated
+empty cgroup-v2 parent:
     ZEN_REAL_RUNSC_RESOURCE_PRESSURE=1 PYTHONPATH=src \
         python3 -m pytest -v -s tests/test_gvisor_resource_pressure.py
 
@@ -50,17 +51,9 @@ int main(int argc, char **argv) {
 
     if (!strcmp(mode, "memory")) {
         if (argc < 3 || wait_for_ready(argv[2]) != 0) return 5;
-        size_t bytes = 384UL * 1024UL * 1024UL;
-        volatile unsigned char *buffer = malloc(bytes);
-        if (!buffer) {
-            printf("malloc_failed errno=%d\n", errno);
-            return 2;
-        }
-        for (size_t offset = 0; offset < bytes; offset += 4096) {
-            buffer[offset] = 1;
-        }
-        puts("memory_touched");
-        free((void *)buffer);
+        puts("ZEN_GVISOR_GUEST_STARTED");
+        fflush(stdout);
+        sleep(60);
         return 0;
     }
 
@@ -69,6 +62,34 @@ int main(int argc, char **argv) {
         puts("ZEN_GVISOR_GUEST_STARTED");
         fflush(stdout);
         sleep(60);
+        return 0;
+    }
+
+    if (!strcmp(mode, "host-memory")) {
+        if (argc < 4) return 64;
+        int fd = open(argv[2], O_WRONLY | O_CLOEXEC);
+        if (fd < 0) return 3;
+        char pid_text[32];
+        int length = snprintf(pid_text, sizeof(pid_text), "%ld", (long)getpid());
+        if (write(fd, pid_text, (size_t)length) != length) {
+            close(fd);
+            return 4;
+        }
+        close(fd);
+        if (wait_for_ready(argv[3]) != 0) return 5;
+        size_t bytes = 384UL * 1024UL * 1024UL;
+        volatile unsigned char *buffer = malloc(bytes);
+        if (!buffer) {
+            printf("host_malloc_failed errno=%d\n", errno);
+            return 2;
+        }
+        for (size_t offset = 0; offset < bytes; offset += 4096) {
+            buffer[offset] = 1;
+        }
+        puts("host_memory_touched");
+        fflush(stdout);
+        sleep(2);
+        free((void *)buffer);
         return 0;
     }
 
@@ -125,12 +146,14 @@ class _PressureBackend(GVisorBackend):
         guest_started_marker: Path,
         *,
         inject_pid_pressure: bool = False,
+        inject_memory_pressure: bool = False,
     ):
         super().__init__()
         self.helper_path = helper_path
         self.ready_marker = ready_marker
         self.guest_started_marker = guest_started_marker
         self.inject_pid_pressure = inject_pid_pressure
+        self.inject_memory_pressure = inject_memory_pressure
         self.observed: dict[str, object] = {}
 
     def probe(self, policy):
@@ -149,10 +172,14 @@ class _PressureBackend(GVisorBackend):
         return values
 
     def _run(self, argv, **kwargs):
-        if len(argv) < 4 or argv[1] != "run":
+        if len(argv) < 4 or argv[1:3] != ["-I", "-S"]:
+            return super()._run(argv, **kwargs)
+        separator = argv.index("--")
+        run_argv = argv[separator + 1 :]
+        if len(run_argv) < 4 or run_argv[1] != "run":
             return super()._run(argv, **kwargs)
 
-        bundle_arg = argv[2]
+        bundle_arg = run_argv[2]
         if not bundle_arg.startswith("--bundle="):
             raise AssertionError("runsc invocation lacks an explicit OCI bundle")
 
@@ -178,15 +205,14 @@ class _PressureBackend(GVisorBackend):
         options.remove("noexec")
         config_path.write_text(json.dumps(config), encoding="utf-8")
 
-        container_id = argv[3]
-        configured_path = config.get("linux", {}).get("cgroupsPath")
-        if configured_path != f"/{container_id}":
-            raise AssertionError("OCI cgroupsPath does not match runsc container ID")
+        container_id = run_argv[-1]
+        if "cgroupsPath" in config.get("linux", {}):
+            raise AssertionError("runsc must not own delegated cgroup placement")
 
-        cgroup_root = Path("/sys/fs/cgroup").resolve(strict=True)
+        cgroup_root = Path(os.environ["ZEN_DELEGATED_CGROUP_ROOT"]).resolve(strict=True)
         cgroup = (cgroup_root / container_id).resolve(strict=False)
         if cgroup.parent != cgroup_root or cgroup.name != container_id:
-            raise AssertionError("workload cgroup path escaped the cgroup root")
+            raise AssertionError("workload cgroup path escaped the delegated parent")
 
         self.observed["cgroup_path"] = str(cgroup)
         self.ready_marker.unlink(missing_ok=True)
@@ -243,9 +269,13 @@ class _PressureBackend(GVisorBackend):
         original_stdout_collector = kwargs.get("stdout_collector")
         guest_started_token = b"ZEN_GVISOR_GUEST_STARTED\n"
         stdout_probe = bytearray()
+        stdout_capture = bytearray()
+        stderr_capture = bytearray()
         guest_started_signal = threading.Event()
 
         def collect_stdout(chunk: bytes) -> None:
+            if len(stdout_capture) < 4096:
+                stdout_capture.extend(chunk[: 4096 - len(stdout_capture)])
             if not guest_started_signal.is_set():
                 stdout_probe.extend(chunk)
                 if guest_started_token in stdout_probe:
@@ -267,13 +297,23 @@ class _PressureBackend(GVisorBackend):
             if original_stdout_collector is not None:
                 original_stdout_collector(chunk)
 
+        original_stderr_collector = kwargs.get("stderr_collector")
+
+        def collect_stderr(chunk: bytes) -> None:
+            if len(stderr_capture) < 4096:
+                stderr_capture.extend(chunk[: 4096 - len(stderr_capture)])
+            if original_stderr_collector is not None:
+                original_stderr_collector(chunk)
+
         kwargs["stdout_collector"] = collect_stdout
+        kwargs["stderr_collector"] = collect_stderr
         try:
-            if self.inject_pid_pressure:
+            if self.inject_pid_pressure or self.inject_memory_pressure:
+                helper_mode = "host-fork" if self.inject_pid_pressure else "host-memory"
                 helper = subprocess.Popen(
                     [
                         str(self.helper_path),
-                        "host-fork",
+                        helper_mode,
                         str(cgroup / "cgroup.procs"),
                         str(self.guest_started_marker),
                     ],
@@ -308,12 +348,21 @@ class _PressureBackend(GVisorBackend):
             if watcher.is_alive():
                 raise AssertionError("cgroup observer thread did not stop")
             sample()
+            self.observed["runtime_stdout"] = stdout_capture.decode(
+                "utf-8", errors="replace"
+            )
+            self.observed["runtime_stderr"] = stderr_capture.decode(
+                "utf-8", errors="replace"
+            )
             self.ready_marker.unlink(missing_ok=True)
 
 
 @unittest.skipUnless(
-    _ENABLED,
-    "set ZEN_REAL_RUNSC_RESOURCE_PRESSURE=1 on a disposable root Linux host",
+    _ENABLED and bool(os.environ.get("ZEN_DELEGATED_CGROUP_ROOT")),
+    (
+        "set ZEN_REAL_RUNSC_RESOURCE_PRESSURE=1 and "
+        "ZEN_DELEGATED_CGROUP_ROOT on a disposable root Linux host"
+    ),
 )
 class RealRunscResourcePressureTests(unittest.TestCase):
     @classmethod
@@ -353,6 +402,7 @@ class RealRunscResourcePressureTests(unittest.TestCase):
             ready_marker,
             guest_started_marker,
             inject_pid_pressure=(mode == "pid"),
+            inject_memory_pressure=(mode == "memory"),
         )
         policy = SandboxPolicy(
             workspace_root=self.workspace,
@@ -360,6 +410,7 @@ class RealRunscResourcePressureTests(unittest.TestCase):
             max_memory_bytes=_MEMORY_LIMIT,
             max_cpu_seconds=10,
         )
+        observed = backend.observed
         result = None
         error = None
         try:
@@ -375,7 +426,20 @@ class RealRunscResourcePressureTests(unittest.TestCase):
             Exception
         ) as exc:  # Preserve observer and cleanup evidence on runtime failure.
             error = exc
+            observed["runtime_error_type"] = type(exc).__name__
+            observed["runtime_error"] = str(exc)[:512]
             print(f"execution error: {type(exc).__name__}: {exc}")
+
+        if result is not None:
+            observed["runtime_exit_code"] = result.exit_code
+            observed["runtime_timed_out"] = result.timed_out
+            observed["runtime_stop_verified"] = result.stop_verified
+            observed["runtime_result_stdout"] = result.stdout.decode(
+                "utf-8", errors="replace"
+            )[:1024]
+            observed["runtime_result_stderr"] = result.stderr.decode(
+                "utf-8", errors="replace"
+            )[:1024]
 
         guest_started_marker.unlink(missing_ok=True)
         cleanup = backend.last_cleanup
@@ -404,6 +468,13 @@ class RealRunscResourcePressureTests(unittest.TestCase):
         result, error, cleanup, observed = self._execute("memory")
 
         self.assertEqual(observed.get("memory_max"), _MEMORY_LIMIT)
+        self.assertEqual(
+            observed.get("guest_started_signal"),
+            "stdout_observed",
+            "memory workload did not confirm guest-side startup; "
+            f"stdout={observed.get('runtime_stdout', '')!r} "
+            f"stderr={observed.get('runtime_stderr', '')!r}",
+        )
         before = observed.get("memory_events_before", {})
         after = observed.get("memory_events", {})
         self.assertGreater(
