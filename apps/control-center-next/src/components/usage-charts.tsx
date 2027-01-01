@@ -1,7 +1,96 @@
 "use client";
-import {Area,AreaChart,CartesianGrid,ResponsiveContainer,Tooltip,XAxis,YAxis} from "recharts";
-import {Card,CardContent,CardHeader,CardTitle} from "@/components/ui/card";
-const usage=Array.from({length:24},(_,index)=>({time:String(index).padStart(2,"0")+":00",cpu:Math.round(26+Math.sin(index/2.4)*12+(index%5)*2),memory:Math.round(42+Math.cos(index/3.1)*8+(index%4))}));
-export function UsageCharts(){return <div className="grid gap-4 xl:grid-cols-[1.55fr_1fr]">
-<Card><CardHeader className="flex-row items-center justify-between"><div><CardTitle>Resource utilization</CardTitle><p className="mt-1 text-[10px] text-zinc-600">Synthetic preview series · last 24 hours</p></div><div className="flex gap-3 font-mono text-[10px]"><span className="text-violet-300">● CPU</span><span className="text-sky-300">● MEMORY</span></div></CardHeader><CardContent className="h-[230px] pl-0 pt-2"><ResponsiveContainer width="100%" height="100%"><AreaChart data={usage} margin={{top:8,right:12,left:-18,bottom:0}}><defs><linearGradient id="cpuFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#a78bfa" stopOpacity={0.22}/><stop offset="95%" stopColor="#a78bfa" stopOpacity={0}/></linearGradient><linearGradient id="memFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#38bdf8" stopOpacity={0.12}/><stop offset="95%" stopColor="#38bdf8" stopOpacity={0}/></linearGradient></defs><CartesianGrid stroke="#27272a" strokeDasharray="3 5" vertical={false}/><XAxis dataKey="time" tick={{fill:"#71717a",fontSize:9}} tickLine={false} axisLine={false} interval={5}/><YAxis tick={{fill:"#71717a",fontSize:9}} tickLine={false} axisLine={false} unit="%" domain={[0,100]}/><Tooltip contentStyle={{background:"#111114",border:"1px solid #303036",borderRadius:6,fontSize:11}}/><Area type="monotone" dataKey="cpu" stroke="#a78bfa" strokeWidth={1.7} fill="url(#cpuFill)" name="CPU"/><Area type="monotone" dataKey="memory" stroke="#38bdf8" strokeWidth={1.5} fill="url(#memFill)" name="Memory"/></AreaChart></ResponsiveContainer></CardContent></Card>
-<Card><CardHeader><CardTitle>Execution throughput</CardTitle><p className="mt-1 text-[10px] text-zinc-600">Illustrative distribution</p></CardHeader><CardContent className="space-y-4 pt-2">{[["Successful",78,"bg-emerald-400"],["Failed",12,"bg-red-400"],["Cancelled",10,"bg-zinc-600"]].map(([label,amount,color])=><div key={String(label)}><div className="mb-2 flex justify-between text-xs"><span className="text-zinc-400">{label}</span><span className="font-mono text-zinc-300">{amount}%</span></div><div className="h-1.5 overflow-hidden rounded-full bg-zinc-800"><div className={"h-full rounded-full "+color} style={{width:String(amount)+"%"}}/></div></div>)}</CardContent></Card></div>}
+
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+
+const usage = Array.from({ length: 24 }, (_, index) => ({
+  time: `${String(index).padStart(2, "0")}:00`,
+  cpu: Math.round(26 + Math.sin(index / 2.4) * 12 + (index % 5) * 2),
+  memory: Math.round(42 + Math.cos(index / 3.1) * 8 + (index % 4)),
+}));
+
+export function UsageCharts() {
+  return (
+    <Card className="min-w-0 overflow-hidden rounded-none border-[#262626] bg-[#0a0a0a] shadow-none">
+      <CardHeader className="flex-row items-center justify-between gap-3 border-b border-[#262626] px-3 py-3 sm:px-4">
+        <div className="min-w-0">
+          <CardTitle className="text-[13px] font-semibold text-[#ededed]">Resource utilization</CardTitle>
+          <p className="mt-1 font-mono text-[10px] text-[#777]">SYNTHETIC SERIES / LAST 24 HOURS</p>
+        </div>
+        <div className="shrink-0 text-right font-mono text-[10px] leading-5">
+          <span className="text-[#a78bfa]">CPU</span>
+          <span className="px-2 text-[#555]">/</span>
+          <span className="text-[#999]">RAM</span>
+        </div>
+      </CardHeader>
+      <CardContent className="h-[190px] min-w-0 p-2 pt-3 sm:h-[220px] sm:px-3">
+        <div className="h-full min-w-0 w-full">
+          <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+            <AreaChart data={usage} margin={{ top: 6, right: 8, left: -24, bottom: 0 }}>
+              <defs>
+                <linearGradient id="zenCpuFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#8b5cf6" stopOpacity={0.16} />
+                  <stop offset="100%" stopColor="#8b5cf6" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid stroke="#242424" strokeDasharray="2 5" vertical={false} />
+              <XAxis
+                dataKey="time"
+                tick={{ fill: "#777", fontSize: 9, fontFamily: "var(--font-jetbrains-mono)" }}
+                tickLine={false}
+                axisLine={false}
+                interval={5}
+              />
+              <YAxis
+                domain={[0, 100]}
+                unit="%"
+                tick={{ fill: "#777", fontSize: 9, fontFamily: "var(--font-jetbrains-mono)" }}
+                tickLine={false}
+                axisLine={false}
+                width={34}
+              />
+              <Tooltip
+                contentStyle={{
+                  background: "#0a0a0a",
+                  border: "1px solid #262626",
+                  borderRadius: 0,
+                  color: "#ededed",
+                  fontFamily: "var(--font-jetbrains-mono)",
+                  fontSize: 10,
+                }}
+              />
+              <Area
+                type="monotone"
+                dataKey="cpu"
+                name="CPU"
+                stroke="#8b5cf6"
+                strokeWidth={1.35}
+                fill="url(#zenCpuFill)"
+                dot={false}
+                activeDot={{ r: 3, fill: "#8b5cf6", stroke: "#000", strokeWidth: 1 }}
+              />
+              <Area
+                type="monotone"
+                dataKey="memory"
+                name="RAM"
+                stroke="#777"
+                strokeWidth={1}
+                fill="transparent"
+                dot={false}
+                activeDot={{ r: 2, fill: "#aaa", stroke: "#000", strokeWidth: 1 }}
+              />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
