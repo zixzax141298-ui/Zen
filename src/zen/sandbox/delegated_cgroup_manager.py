@@ -313,19 +313,21 @@ class DelegatedCgroupManager:
                 "delegated cgroup hierarchy is unavailable"
             ) from exc
 
+        if type(cgroup.sandbox_id) is not str or not _ID.fullmatch(cgroup.sandbox_id):
+            raise DelegatedCgroupError("invalid sandbox id in cgroup handle")
+        expected_child = parent / cgroup.sandbox_id
+        if cgroup.parent != parent or cgroup.path != expected_child:
+            raise DelegatedCgroupError("cgroup handle does not match delegated child")
+
         try:
-            child = cgroup.path.resolve(strict=True)
+            child = expected_child.resolve(strict=True)
         except FileNotFoundError:
             return True
         except (OSError, RuntimeError, ValueError) as exc:
             raise DelegatedCgroupError("cannot resolve sandbox cgroup") from exc
 
-        if (
-            child.parent != parent
-            or cgroup.parent.resolve(strict=True) != parent
-            or child.name != cgroup.sandbox_id
-        ):
-            raise DelegatedCgroupError("cgroup path escaped delegated root")
+        if child != expected_child:
+            raise DelegatedCgroupError("cgroup path contains a symlink or traversal")
 
         try:
             events = dict(

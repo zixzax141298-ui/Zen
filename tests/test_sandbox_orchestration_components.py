@@ -331,6 +331,26 @@ def test_delegated_cgroup_remove_does_not_accept_missing_parent(tmp_path):
         manager.remove_empty(cgroup)
 
 
+def test_delegated_cgroup_remove_rejects_forged_missing_path(tmp_path):
+    from zen.sandbox.delegated_cgroup_manager import DelegatedCgroup
+
+    mount_root = tmp_path / "cgroup"
+    parent = mount_root / "service"
+    parent.mkdir(parents=True)
+    outside = mount_root / "outside" / "zen-forged01"
+    cgroup = DelegatedCgroup(
+        "zen-forged01",
+        parent,
+        outside,
+        "outside/zen-forged01",
+        (),
+    )
+    manager = DelegatedCgroupManager(parent, mount_root)
+
+    with pytest.raises(DelegatedCgroupError, match="does not match delegated child"):
+        manager.remove_empty(cgroup)
+
+
 def test_delegated_cgroup_termination_fails_if_populated_never_reaches_zero(
     tmp_path,
 ):
