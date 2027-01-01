@@ -126,18 +126,18 @@ export function evaluatePolicy(request: PolicyRequest): PolicyDecision {
     return deny("POL-ACTION-UNSUPPORTED", "Requested action is not supported by this policy version.");
   }
 
-  if (
-    resource.workspaceId !== null &&
-    principal.workspaceId !== resource.workspaceId
-  ) {
-    return deny("POL-WORKSPACE-MISMATCH", "Principal is not scoped to the requested workspace.");
-  }
-
   if (action === "workspace.read") {
     if (!resource.workspaceId || !principal.workspaceId) {
       return deny("POL-WORKSPACE-SCOPE-REQUIRED", "Workspace reads require an explicit matching workspace scope.");
     }
+    if (principal.workspaceId !== resource.workspaceId) {
+      return deny("POL-WORKSPACE-MISMATCH", "Principal is not scoped to the requested workspace.");
+    }
     return allow("POL-WORKSPACE-SAME-TENANT-SCOPE", "Principal and workspace share the same tenant and workspace scope.");
+  }
+
+  if (principal.workspaceId !== resource.workspaceId) {
+    return deny("POL-WORKSPACE-MISMATCH", "Principal and resource workspace scopes must match exactly.");
   }
 
   if (action === "sandbox.create") {
