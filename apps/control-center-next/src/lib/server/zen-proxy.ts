@@ -10,12 +10,10 @@ export function buildZenUpstreamUrl(
     configuredBase.endsWith("/") ? configuredBase : configuredBase + "/",
   );
   upstream.search = search;
-  if (
-    upstream.protocol !== "https:" &&
-    upstream.hostname !== "localhost" &&
-    upstream.hostname !== "127.0.0.1"
-  ) {
-    throw new Error("HTTPS required");
+  const isLoopback =
+    upstream.hostname === "localhost" || upstream.hostname === "127.0.0.1";
+  if (upstream.protocol !== "https:" && !(upstream.protocol === "http:" && isLoopback)) {
+    throw new Error("HTTPS required except for HTTP loopback development origins");
   }
   if (upstream.username || upstream.password) {
     throw new Error("Upstream credentials in URL are prohibited");
