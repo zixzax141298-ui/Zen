@@ -1456,7 +1456,9 @@ class GVisorBackend:
                         "delegated cgroup cleanup not verified: "
                         + (
                             getattr(cleanup, "delegated_cgroup_error", "")
-                            or getattr(cleanup, "delegated_cgroup_observation_error", "")
+                            or getattr(
+                                cleanup, "delegated_cgroup_observation_error", ""
+                            )
                             or "unknown"
                         )
                     )
