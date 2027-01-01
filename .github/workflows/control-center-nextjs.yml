@@ -1,0 +1,41 @@
+name: ZEN Control Center Next.js
+on:
+  pull_request:
+    branches: [main]
+    paths: ["apps/control-center-next/**", ".github/workflows/control-center-nextjs.yml"]
+  push:
+    branches: [feat/control-center-nextjs-migration]
+    paths: ["apps/control-center-next/**", ".github/workflows/control-center-nextjs.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: zen-control-center-next-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    name: Typecheck, lint, dependency audit and production build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/control-center-next
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Dependency vulnerability audit
+        run: npm audit --audit-level=high
+      - name: TypeScript validation
+        run: npm run typecheck
+      - name: ESLint
+        run: npm run lint
+      - name: Production build
+        run: npm run build
