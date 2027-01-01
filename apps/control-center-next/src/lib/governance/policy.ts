@@ -68,6 +68,8 @@ const hasExactGrant = (
 ): boolean =>
   grants.some(
     (grant) =>
+      grant !== null &&
+      typeof grant === "object" &&
       grant.principalId === principal.principalId &&
       grant.tenantId === principal.tenantId &&
       grant.tenantId === resource.tenantId &&
@@ -109,6 +111,10 @@ export function evaluatePolicy(request: PolicyRequest): PolicyDecision {
 
   if (principal.tenantId !== resource.tenantId) {
     return deny("POL-TENANT-MISMATCH", "Principal and resource belong to different tenants.");
+  }
+
+  if (!Array.isArray(grants)) {
+    return deny("POL-GRANT-CONTEXT-INVALID", "Grant context must be a valid list.");
   }
 
   if (
