@@ -118,6 +118,11 @@ class GVisorOCIBundleTests(unittest.TestCase):
             {"pid", "ipc", "uts", "mount", "network"},
         )
 
+        # runsc configures this isolated namespace from the OCI spec. No
+        # CNI interfaces or routes are supplied by this bundle.
+        self.assertNotIn("interfaces", config["linux"])
+        self.assertNotIn("routes", config["linux"])
+
     def test_maps_memory_and_per_process_cpu_limits(self):
         config = self.build()
 
