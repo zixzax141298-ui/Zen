@@ -189,9 +189,13 @@ class RealRunscLifecycleTests(unittest.TestCase):
                 container_id = argv[-1]
                 bundle_args = [arg for arg in argv[2:] if arg.startswith("--bundle=")]
                 if len(bundle_args) != 1:
-                    raise AssertionError("runsc invocation has no unique explicit bundle")
+                    raise AssertionError(
+                        "runsc invocation has no unique explicit bundle"
+                    )
                 if "--network=none" not in argv:
-                    raise AssertionError("runsc invocation does not explicitly disable networking")
+                    raise AssertionError(
+                        "runsc invocation does not explicitly disable networking"
+                    )
                 bundle_arg = bundle_args[0]
                 bundle = Path(bundle_arg.split("=", 1)[1]).resolve(strict=True)
                 config = json.loads((bundle / "config.json").read_text())
