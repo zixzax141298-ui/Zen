@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -94,12 +95,16 @@ export function ControlCenter({ section }: { section: Section }) {
   const [policyPreview, setPolicyPreview] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const t = copy[language];
+  const router = useRouter();
 
   useEffect(() => {
-    const storedTheme = window.localStorage.getItem("zenbox-theme");
-    if (storedTheme === "dark" || storedTheme === "light") setTheme(storedTheme);
-    const storedLanguage = window.localStorage.getItem("zenbox-language");
-    if (storedLanguage === "EN" || storedLanguage === "ID" || storedLanguage === "JA") setLanguage(storedLanguage);
+    const restore = window.setTimeout(() => {
+      const storedTheme = window.localStorage.getItem("zenbox-theme");
+      if (storedTheme === "dark" || storedTheme === "light") setTheme(storedTheme);
+      const storedLanguage = window.localStorage.getItem("zenbox-language");
+      if (storedLanguage === "EN" || storedLanguage === "ID" || storedLanguage === "JA") setLanguage(storedLanguage);
+    }, 0);
+    return () => window.clearTimeout(restore);
   }, []);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -127,7 +132,10 @@ export function ControlCenter({ section }: { section: Section }) {
     setRefreshing(false);
   }, [section]);
 
-  useEffect(() => { void loadData(); }, [loadData]);
+  useEffect(() => {
+    const initialLoad = window.setTimeout(() => { void loadData(); }, 0);
+    return () => window.clearTimeout(initialLoad);
+  }, [loadData]);
   const filteredSandboxes = useMemo(() => sandboxes.filter((item) => [item.id, item.name, item.template, item.region, item.state].join(" ").toLowerCase().includes(query.toLowerCase())), [sandboxes, query]);
   const filteredExecutions = useMemo(() => executions.filter((item) => [item.id, item.sandboxId, item.agentId, item.status].join(" ").toLowerCase().includes(query.toLowerCase())), [executions, query]);
 
@@ -220,7 +228,7 @@ export function ControlCenter({ section }: { section: Section }) {
     <main className="zen-main">
       <header className="zen-topbar">
         <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}><button className="zen-btn" onClick={() => setMobileNav(true)} aria-label="Open navigation" style={{ padding: "0 8px" }}><Menu size={15} /></button><span className="zen-muted" style={{ font: "10px var(--font-mono)", letterSpacing: ".1em" }}>ZENBOX /</span><span style={{ fontSize: 12, fontWeight: 650, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sectionTitles[section]}</span></div>
-        <div style={{ display: "flex", alignItems: "center", gap: 9 }}><Badge tone={connectionTone}>{connection === "CONNECTED" ? "CONNECTED" : connection === "CHECKING" ? "CHECKING" : t.disconnected}</Badge><button className="zen-btn" title={t.refresh} aria-label={t.refresh} disabled={refreshing} onClick={() => void loadData()}><RefreshCw size={14} /></button><div className="zen-switch"><button aria-pressed={theme === "light"} onClick={() => setTheme("light")} aria-label="Light theme"><Sun size={13} /></button><button aria-pressed={theme === "dark"} onClick={() => setTheme("dark")} aria-label="Dark theme"><Moon size={13} /></button></div><select className="zen-select" style={{ width: 65, minHeight: 30, padding: "0 6px" }} value={language} onChange={(event) => setLanguage(event.target.value as Language)} aria-label="Language"><option>EN</option><option>ID</option><option>JA</option></select><button className="zen-btn" title="Account" aria-label="Account session status" onClick={() => { window.location.href = "/settings"; }}><UserCircle size={15} /></button></div>
+        <div style={{ display: "flex", alignItems: "center", gap: 9 }}><Badge tone={connectionTone}>{connection === "CONNECTED" ? "CONNECTED" : connection === "CHECKING" ? "CHECKING" : t.disconnected}</Badge><button className="zen-btn" title={t.refresh} aria-label={t.refresh} disabled={refreshing} onClick={() => void loadData()}><RefreshCw size={14} /></button><div className="zen-switch"><button aria-pressed={theme === "light"} onClick={() => setTheme("light")} aria-label="Light theme"><Sun size={13} /></button><button aria-pressed={theme === "dark"} onClick={() => setTheme("dark")} aria-label="Dark theme"><Moon size={13} /></button></div><select className="zen-select" style={{ width: 65, minHeight: 30, padding: "0 6px" }} value={language} onChange={(event) => setLanguage(event.target.value as Language)} aria-label="Language"><option>EN</option><option>ID</option><option>JA</option></select><button className="zen-btn" title="Account" aria-label="Account session status" onClick={() => router.push("/settings")}><UserCircle size={15} /></button></div>
       </header>
       <div className="zen-content">
         <SectionHeading section={section} />
