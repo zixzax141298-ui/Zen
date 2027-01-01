@@ -10,13 +10,13 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: zen-control-center-next-\${{ github.event.pull_request.number || github.ref }}
+  group: zen-control-center-next-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   validate:
-    name: Typecheck, lint and production build
+    name: Typecheck, lint, dependency audit and production build
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: apps/control-center-next
@@ -31,6 +31,8 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Dependency vulnerability audit
+        run: npm audit --audit-level=high
       - name: TypeScript validation
         run: npm run typecheck
       - name: ESLint
