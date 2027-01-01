@@ -666,6 +666,16 @@ class GVisorBackendTests(unittest.TestCase):
         self.assertEqual(len(cleanup_calls), 1)
         self.assertFalse(cleanup_calls[0][1])
 
+    def test_execute_requests_explicit_runsc_network_none(self):
+        backend, invoke, _report, _cleanup_calls = (
+            self._make_execute_cleanup_failure_fixture(cleanup_succeeds=True)
+        )
+
+        invoke()
+
+        run_argv = backend._run.call_args.args[0]
+        self.assertIn("--network=none", run_argv)
+
     def test_execute_nonzero_exit_does_not_require_redundant_termination(self):
         _backend, invoke, _report, cleanup_calls = (
             self._make_execute_cleanup_failure_fixture(
