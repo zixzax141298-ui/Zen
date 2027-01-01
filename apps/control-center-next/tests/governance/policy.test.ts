@@ -8,7 +8,7 @@ const agent: IdentityContext = {
   workspaceId: "workspace-a",
   role: "agent",
 };
-const operator: IdentityContext = { ...agent, principalId: "operator-01", role: "operator" };
+const operator: IdentityContext = { ...agent, principalId: "operator-01", workspaceId: null, role: "operator" };
 const workspace = { tenantId: "tenant-a", workspaceId: "workspace-a" };
 const base = (overrides: Partial<PolicyRequest> = {}): PolicyRequest => ({
   principal: agent,
@@ -100,4 +100,14 @@ test("returns a stable policy version", () => {
 });
 test("decision is deterministic for the same request", () => {
   assert.deepEqual(evaluatePolicy(base()), evaluatePolicy(base()));
+});
+
+test("denies workspace-scoped principal from using tenant-wide resource scope", () => {
+  assert.equal(evaluatePolicy(base({ action: "network.egress", resource: { tenantId: "tenant-a", workspaceId: null, destination: "api.example.test" } })).ruleId, "POL-WORKSPACE-MISMATCH");
+});
+test("denies malformed grant context instead of throwing", () => {
+  assert.equal(evaluatePolicy(base({ action: "network.egress", resource: { ...workspace, destination: "api.example.test" }, grants: null as unknown as PolicyGrant[] })).ruleId, "POL-GRANT-CONTEXT-INVALID");
+});
+test("ignores malformed individual grant entries safely", () => {
+  assert.equal(evaluatePolicy(base({ action: "secret.read", resource: { ...workspace, resourceId: "secret-db" }, grants: [null as unknown as PolicyGrant] })).decision, "DENY");
 });
