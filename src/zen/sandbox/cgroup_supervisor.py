@@ -111,7 +111,9 @@ def _validate_command(command: object) -> tuple[str, ...]:
 def _child_cgroup_names(root: Path) -> set[str]:
     try:
         with os.scandir(root) as entries:
-            return {entry.name for entry in entries if entry.is_dir(follow_symlinks=False)}
+            return {
+                entry.name for entry in entries if entry.is_dir(follow_symlinks=False)
+            }
     except OSError as exc:
         raise CgroupSupervisorError("cannot inspect delegated child cgroups") from exc
 
@@ -228,9 +230,7 @@ def prepare_delegated_root(
     if not _REQUIRED_CONTROLLERS.issubset(observed):
         raise CgroupSupervisorError("required child controllers could not be enabled")
     if _read_control(canonical_root / "cgroup.procs"):
-        raise CgroupSupervisorError(
-            "delegated parent became populated unexpectedly"
-        )
+        raise CgroupSupervisorError("delegated parent became populated unexpectedly")
     return canonical_root
 
 
@@ -254,7 +254,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         command = _validate_command(json.loads(raw_command))
         root = prepare_delegated_root(Path(args.root))
-    except(
+    except (
         CgroupSupervisorError,
         json.JSONDecodeError,
         OSError,
