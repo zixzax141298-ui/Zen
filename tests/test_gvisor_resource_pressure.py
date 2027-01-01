@@ -1,6 +1,7 @@
 """Opt-in, bounded real-runsc cgroup pressure tests.
 
-Run only on a disposable Linux host as root:
+Run only on a disposable Linux host as root with an explicitly delegated
+empty cgroup-v2 parent:
     ZEN_REAL_RUNSC_RESOURCE_PRESSURE=1 PYTHONPATH=src \
         python3 -m pytest -v -s tests/test_gvisor_resource_pressure.py
 
@@ -149,10 +150,14 @@ class _PressureBackend(GVisorBackend):
         return values
 
     def _run(self, argv, **kwargs):
-        if len(argv) < 4 or argv[1] != "run":
+        if len(argv) < 4 or argv[1:3] != ["-I", "-S"]:
+            return super()._run(argv, **kwargs)
+        separator = argv.index("--")
+        run_argv = argv[separator + 1 :]
+        if len(run_argv) < 4 or run_argv[1] != "run":
             return super()._run(argv, **kwargs)
 
-        bundle_arg = argv[2]
+        bundle_arg = run_argv[2]
         if not bundle_arg.startswith("--bundle="):
             raise AssertionError("runsc invocation lacks an explicit OCI bundle")
 
@@ -178,15 +183,14 @@ class _PressureBackend(GVisorBackend):
         options.remove("noexec")
         config_path.write_text(json.dumps(config), encoding="utf-8")
 
-        container_id = argv[3]
-        configured_path = config.get("linux", {}).get("cgroupsPath")
-        if configured_path != f"/{container_id}":
-            raise AssertionError("OCI cgroupsPath does not match runsc container ID")
+        container_id = run_argv[-1]
+        if "cgroupsPath" in config.get("linux", {}):
+            raise AssertionError("runsc must not own delegated cgroup placement")
 
-        cgroup_root = Path("/sys/fs/cgroup").resolve(strict=True)
+        cgroup_root = Path(os.environ["ZEN_DELEGATED_CGROUP_ROOT"]).resolve(strict=True)
         cgroup = (cgroup_root / container_id).resolve(strict=False)
         if cgroup.parent != cgroup_root or cgroup.name != container_id:
-            raise AssertionError("workload cgroup path escaped the cgroup root")
+            raise AssertionError("workload cgroup path escaped the delegated parent")
 
         self.observed["cgroup_path"] = str(cgroup)
         self.ready_marker.unlink(missing_ok=True)
@@ -312,8 +316,11 @@ class _PressureBackend(GVisorBackend):
 
 
 @unittest.skipUnless(
-    _ENABLED,
-    "set ZEN_REAL_RUNSC_RESOURCE_PRESSURE=1 on a disposable root Linux host",
+    _ENABLED and bool(os.environ.get("ZEN_DELEGATED_CGROUP_ROOT")),
+    (
+        "set ZEN_REAL_RUNSC_RESOURCE_PRESSURE=1 and "
+        "ZEN_DELEGATED_CGROUP_ROOT on a disposable root Linux host"
+    ),
 )
 class RealRunscResourcePressureTests(unittest.TestCase):
     @classmethod

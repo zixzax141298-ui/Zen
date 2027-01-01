@@ -143,7 +143,7 @@ def test_delegated_cgroup_parent_requires_empty_process_list(tmp_path):
     (root / "cgroup.controllers").write_text("cpu memory pids", encoding="ascii")
     (root / "cgroup.subtree_control").write_text("", encoding="ascii")
     (root / "cgroup.procs").write_text("123", encoding="ascii")
-    manager = DelegatedCgroupManager(root)
+    manager = DelegatedCgroupManager(root, tmp_path)
     with pytest.raises(DelegatedCgroupError, match="must not contain processes"):
         manager.prepare_parent()
 
@@ -154,7 +154,7 @@ def test_delegated_cgroup_parent_requires_all_controllers(tmp_path):
     (root / "cgroup.controllers").write_text("cpu memory", encoding="ascii")
     (root / "cgroup.subtree_control").write_text("", encoding="ascii")
     (root / "cgroup.procs").write_text("", encoding="ascii")
-    manager = DelegatedCgroupManager(root)
+    manager = DelegatedCgroupManager(root, tmp_path)
     with pytest.raises(DelegatedCgroupError, match="controllers are unavailable"):
         manager.prepare_parent()
 
