@@ -82,11 +82,31 @@ jobs:
           python -m py_compile tests/test_gvisor_resource_pressure.py
           python -m pytest --collect-only -q tests/test_gvisor_resource_pressure.py
 
+      - name: Prepare isolated delegated cgroup parent
+        run: |
+          set -euo pipefail
+          parent="/sys/fs/cgroup/zen-ci-pressure-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          sudo mkdir "$parent"
+          available="$(sudo cat "$parent/cgroup.controllers")"
+          for controller in cpu memory pids; do
+            if ! grep -qw "$controller" <<< "$available"; then
+              echo "FAIL: delegated cgroup controller unavailable: $controller"
+              exit 1
+            fi
+          done
+          if [[ -n "$(sudo cat "$parent/cgroup.procs")" ]]; then
+            echo "FAIL: delegated cgroup parent is not empty"
+            exit 1
+          fi
+          echo "ZEN_DELEGATED_CGROUP_ROOT=$parent" >> "$GITHUB_ENV"
+
       - name: Run bounded resource-pressure probes
         run: |
           set -euo pipefail
+          trap 'sudo rmdir "$ZEN_DELEGATED_CGROUP_ROOT" || echo "NOTICE: delegated parent retained for investigation"' EXIT
           timeout 180s sudo env \
             ZEN_REAL_RUNSC_RESOURCE_PRESSURE=1 \
+            ZEN_DELEGATED_CGROUP_ROOT="$ZEN_DELEGATED_CGROUP_ROOT" \
             PYTHONPATH=src \
             "$(command -v python)" -m pytest -v -s \
             tests/test_gvisor_resource_pressure.py \

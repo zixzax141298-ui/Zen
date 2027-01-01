@@ -95,10 +95,33 @@ jobs:
           python -m pytest -q -ra \
             2>&1 | tee artifacts/pytest.txt
 
+      - name: Prepare isolated delegated cgroup parent
+        run: |
+          set -euo pipefail
+          parent="/sys/fs/cgroup/zen-ci-delegated-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          sudo mkdir "$parent"
+          available="$(sudo cat "$parent/cgroup.controllers")"
+          for controller in cpu memory pids; do
+            if ! grep -qw "$controller" <<< "$available"; then
+              echo "FAIL: delegated cgroup controller unavailable: $controller"
+              exit 1
+            fi
+          done
+          if [[ -n "$(sudo cat "$parent/cgroup.procs")" ]]; then
+            echo "FAIL: delegated cgroup parent is not empty"
+            exit 1
+          fi
+          echo "ZEN_DELEGATED_CGROUP_ROOT=$parent" >> "$GITHUB_ENV"
+          echo "Delegated cgroup parent: $parent" | tee -a artifacts/host.txt
+
       - name: Run ZEN backend against real runsc
         run: |
           set -euo pipefail
-          sudo env ZEN_REAL_RUNSC=1 PYTHONPATH=src PATH="$PATH" \
+          trap 'sudo rmdir "$ZEN_DELEGATED_CGROUP_ROOT" || echo "NOTICE: delegated parent retained for investigation"' EXIT
+          sudo env \
+            ZEN_REAL_RUNSC=1 \
+            ZEN_DELEGATED_CGROUP_ROOT="$ZEN_DELEGATED_CGROUP_ROOT" \
+            PYTHONPATH=src PATH="$PATH" \
             "$(command -v python)" -m pytest -v -rs \
             tests/test_gvisor_real_runsc.py \
             2>&1 | tee artifacts/pytest-real-runsc.txt
