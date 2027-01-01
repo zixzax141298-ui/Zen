@@ -53,7 +53,7 @@ i, em, [class~="italic"] { font-style: normal !important; }
 [class~="text-base"] { font-size: 16px !important; line-height: 1.5 !important; }
 
 h1, h2, h3 { color: #f4f6f4; text-wrap: balance; font-style: normal; }
-h1 { letter-spacing: -.035em; font-weight: 750; }
+h1 { letter-spacing: -.035em; font-weight: 750; font-size: clamp(26px, 2.2vw, 32px); line-height: 1.12; }
 h2, h3 { letter-spacing: -.02em; }
 .font-mono.tracking-wider, .font-mono.tracking-widest { letter-spacing: .12em; }
 
@@ -70,6 +70,8 @@ h2, h3 { letter-spacing: -.02em; }
   [class~="text-[10px]"] { font-size: 12px !important; }
   [class~="text-[11px]"] { font-size: 13px !important; }
   main { padding-left: 16px !important; padding-right: 16px !important; }
+  [class~="sm:grid-cols-2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  h1 { font-size: 26px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
