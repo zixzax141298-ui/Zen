@@ -47,7 +47,10 @@ try {
 
   const html = await overviewResponse.text();
   const assetPaths = new Set();
-  const assetPattern = /(?:src|href)="([^"]*\\/_next\\/static\\/[^"]+\\.(?:css|js)(?:\\?[^"]*)?)"/g;
+  const assetPattern = new RegExp(
+    '(?:src|href)="([^"]*/_next/static/[^"]+\\\\.(?:css|js)(?:\\\\?[^"]*)?)"',
+    "g",
+  );
   for (const match of html.matchAll(assetPattern)) assetPaths.add(match[1]);
   const assets = [...assetPaths];
   if (!assets.some((asset) => asset.includes(".css"))) {
