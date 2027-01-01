@@ -400,7 +400,9 @@ class RealRunscResourcePressureTests(unittest.TestCase):
                 ],
                 cwd=self.workspace,
             )
-        except Exception as exc:  # Preserve observer and cleanup evidence on runtime failure.
+        except (
+            Exception
+        ) as exc:  # Preserve observer and cleanup evidence on runtime failure.
             error = exc
             observed["runtime_error_type"] = type(exc).__name__
             observed["runtime_error"] = str(exc)[:512]
