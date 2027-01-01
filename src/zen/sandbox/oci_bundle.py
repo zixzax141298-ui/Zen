@@ -786,7 +786,7 @@ def _validate_oci_config(
     workspace_mount = by_destination["/workspace"]
     if workspace_mount.get("type") != "bind" or not exact_options(
         workspace_mount,
-        {"bind", "rw", "nosuid", "nodev", "noexec"},
+        {"bind", "rw", "nosuid", "nodev"},
     ):
         raise OCIBundleError("OCI workspace bind options violate the contract")
 
