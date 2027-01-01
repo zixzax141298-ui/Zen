@@ -57,6 +57,8 @@ int main(int argc, char **argv) {
             printf("malloc_failed errno=%d\n", errno);
             return 2;
         }
+        puts("ZEN_GVISOR_GUEST_STARTED");
+        fflush(stdout);
         for (size_t offset = 0; offset < bytes; offset += 4096) {
             buffer[offset] = 1;
         }
@@ -247,9 +249,13 @@ class _PressureBackend(GVisorBackend):
         original_stdout_collector = kwargs.get("stdout_collector")
         guest_started_token = b"ZEN_GVISOR_GUEST_STARTED\n"
         stdout_probe = bytearray()
+        stdout_capture = bytearray()
+        stderr_capture = bytearray()
         guest_started_signal = threading.Event()
 
         def collect_stdout(chunk: bytes) -> None:
+            if len(stdout_capture) < 4096:
+                stdout_capture.extend(chunk[: 4096 - len(stdout_capture)])
             if not guest_started_signal.is_set():
                 stdout_probe.extend(chunk)
                 if guest_started_token in stdout_probe:
@@ -271,7 +277,16 @@ class _PressureBackend(GVisorBackend):
             if original_stdout_collector is not None:
                 original_stdout_collector(chunk)
 
+        original_stderr_collector = kwargs.get("stderr_collector")
+
+        def collect_stderr(chunk: bytes) -> None:
+            if len(stderr_capture) < 4096:
+                stderr_capture.extend(chunk[: 4096 - len(stderr_capture)])
+            if original_stderr_collector is not None:
+                original_stderr_collector(chunk)
+
         kwargs["stdout_collector"] = collect_stdout
+        kwargs["stderr_collector"] = collect_stderr
         try:
             if self.inject_pid_pressure:
                 helper = subprocess.Popen(
@@ -312,6 +327,12 @@ class _PressureBackend(GVisorBackend):
             if watcher.is_alive():
                 raise AssertionError("cgroup observer thread did not stop")
             sample()
+            self.observed["runtime_stdout"] = stdout_capture.decode(
+                "utf-8", errors="replace"
+            )
+            self.observed["runtime_stderr"] = stderr_capture.decode(
+                "utf-8", errors="replace"
+            )
             self.ready_marker.unlink(missing_ok=True)
 
 
@@ -367,6 +388,7 @@ class RealRunscResourcePressureTests(unittest.TestCase):
             max_memory_bytes=_MEMORY_LIMIT,
             max_cpu_seconds=10,
         )
+        observed = backend.observed
         result = None
         error = None
         try:
@@ -422,6 +444,13 @@ class RealRunscResourcePressureTests(unittest.TestCase):
         result, error, cleanup, observed = self._execute("memory")
 
         self.assertEqual(observed.get("memory_max"), _MEMORY_LIMIT)
+        self.assertEqual(
+            observed.get("guest_started_signal"),
+            "stdout_observed",
+            "memory workload did not confirm guest-side startup; "
+            f"stdout={observed.get('runtime_stdout', '')!r} "
+            f"stderr={observed.get('runtime_stderr', '')!r}",
+        )
         before = observed.get("memory_events_before", {})
         after = observed.get("memory_events", {})
         self.assertGreater(
