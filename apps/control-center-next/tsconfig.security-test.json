@@ -6,12 +6,16 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "rootDir": ".",
     "outDir": ".next/security-test-dist"
   },
   "include": [
     "src/lib/server/customer-payload.ts",
-    "tests/security/customer-payload.test.ts"
+    "tests/security/customer-payload.test.ts",
+    "src/lib/server/zen-proxy.ts",
+    "tests/security/zen-proxy.test.ts"
   ]
 }
