@@ -80,7 +80,7 @@ int main(int argc, char **argv) {
         size_t bytes = 384UL * 1024UL * 1024UL;
         volatile unsigned char *buffer = malloc(bytes);
         if (!buffer) {
-            printf("host_malloc_failed errno=%d\\n", errno);
+            printf("host_malloc_failed errno=%d\n", errno);
             return 2;
         }
         for (size_t offset = 0; offset < bytes; offset += 4096) {
