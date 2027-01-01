@@ -48,7 +48,7 @@ try {
   const html = await overviewResponse.text();
   const assetPaths = new Set();
   const assetPattern = new RegExp(
-    '(?:src|href)="([^"]*/_next/static/[^"]+\\\\.(?:css|js)(?:\\\\?[^"]*)?)"',
+    '(?:src|href)="([^"]*/_next/static/[^"]+\\.(?:css|js)(?:\\?[^"]*)?)"',
     "g",
   );
   for (const match of html.matchAll(assetPattern)) assetPaths.add(match[1]);
