@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   Activity, Boxes, ChevronRight, CircleAlert, Cloud, Cpu, Database, FileCheck,
@@ -94,6 +94,7 @@ export function ControlCenter({ section }: { section: Section }) {
   const [policyCpu, setPolicyCpu] = useState("1");
   const [policyPreview, setPolicyPreview] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const loadGeneration = useRef(0);
   const t = copy[language];
   const router = useRouter();
 
@@ -120,28 +121,58 @@ export function ControlCenter({ section }: { section: Section }) {
   };
 
   const loadData = useCallback(async () => {
+    const generation = ++loadGeneration.current;
     setRefreshing(true);
     setConnection("CHECKING");
-    const sessionResult = await zenApi.session();
-    setSession(sessionResult.ok ? sessionResult.data : null);
-    const endpoint = endpointBySection[section];
-    if (endpoint) {
-      const result = await endpoint() as { ok: boolean; status?: number; data?: unknown };
-      if (result.ok) {
-        setConnection("CONNECTED");
-        if (section === "overview") setOverview(result.data as OverviewDTO);
-        if (section === "fleet") setSandboxes((result.data as { items: SandboxDTO[] }).items ?? []);
-        if (section === "executions") setExecutions((result.data as { items: ExecutionDTO[] }).items ?? []);
-      } else setConnection(result.status === 503 || result.status === 502 ? "UNAVAILABLE" : "ERROR");
-    } else {
-      setConnection(sessionResult.ok ? "CONNECTED" : "UNAVAILABLE");
+
+    // Clear the active view before fetching so failed refreshes never leave
+    // previously fetched records looking like current Control Plane data.
+    if (section === "overview") setOverview(null);
+    if (section === "fleet") setSandboxes([]);
+    if (section === "executions") setExecutions([]);
+
+    try {
+      const endpoint = endpointBySection[section];
+      const [sessionResult, result] = await Promise.all([
+        zenApi.session(),
+        endpoint ? endpoint() : Promise.resolve(null),
+      ]);
+
+      // A slower request from a previous section/refresh must not overwrite
+      // the state produced by the most recent request.
+      if (generation !== loadGeneration.current) return;
+
+      setSession(sessionResult.ok ? sessionResult.data : null);
+      if (endpoint && result) {
+        const response = result as { ok: boolean; status?: number; data?: unknown };
+        if (response.ok) {
+          setConnection("CONNECTED");
+          if (section === "overview") setOverview(response.data as OverviewDTO);
+          if (section === "fleet") {
+            const items = (response.data as { items?: SandboxDTO[] })?.items;
+            setSandboxes(Array.isArray(items) ? items : []);
+          }
+          if (section === "executions") {
+            const items = (response.data as { items?: ExecutionDTO[] })?.items;
+            setExecutions(Array.isArray(items) ? items : []);
+          }
+        } else {
+          setConnection(response.status === 503 || response.status === 502 ? "UNAVAILABLE" : "ERROR");
+        }
+      } else {
+        setConnection(sessionResult.ok ? "CONNECTED" : "UNAVAILABLE");
+      }
+    } finally {
+      if (generation === loadGeneration.current) setRefreshing(false);
     }
-    setRefreshing(false);
   }, [section]);
 
   useEffect(() => {
     const initialLoad = window.setTimeout(() => { void loadData(); }, 0);
-    return () => window.clearTimeout(initialLoad);
+    return () => {
+      window.clearTimeout(initialLoad);
+      loadGeneration.current += 1;
+    };
   }, [loadData]);
   const filteredSandboxes = useMemo(() => sandboxes.filter((item) => [item.id, item.name, item.template, item.region, item.state].join(" ").toLowerCase().includes(query.toLowerCase())), [sandboxes, query]);
   const filteredExecutions = useMemo(() => executions.filter((item) => [item.id, item.sandboxId, item.agentId, item.status].join(" ").toLowerCase().includes(query.toLowerCase())), [executions, query]);
