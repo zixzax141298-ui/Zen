@@ -1,87 +1,232 @@
 "use client";
 
-import {GovernancePanel} from "@/components/governance-panel";
-import {useMemo,useState} from "react";
 import Link from "next/link";
-import {Activity,ArrowRight,Bell,Check,Clock3,Cpu,CircleDollarSign,Database,HardDrive,Menu,Plus,RefreshCw,Search,ShieldAlert} from "lucide-react";
-import {Sidebar} from "@/components/sidebar";
-import {MetricCard} from "@/components/metric-card";
-import {UsageCharts} from "@/components/usage-charts";
-import {TerminalPanel} from "@/components/terminal-panel";
-import {Badge} from "@/components/ui/badge";
-import {Button} from "@/components/ui/button";
-import {Card,CardContent,CardHeader,CardTitle} from "@/components/ui/card";
-import {Input} from "@/components/ui/input";
-import {Dialog,DialogContent,DialogDescription,DialogHeader,DialogTitle} from "@/components/ui/dialog";
-import {sandboxFixtures,templateFixtures,traceFixtures} from "@/lib/demo-data";
-import {sectionTitles} from "@/lib/navigation";
-import type {RuntimeStatus,Section,SandboxRecord} from "@/types";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Activity, Boxes, ChevronRight, CircleAlert, Cloud, Cpu, Database, FileCheck,
+  Fingerprint, Lock, Menu, Moon, Network, RefreshCw, Search, Server, ShieldCheck,
+  Sun, UserCircle, X,
+} from "lucide-react";
+import { navigation, sectionTitles } from "@/lib/navigation";
+import { zenApi } from "@/lib/zen-api";
+import type { OverviewDTO, SandboxDTO, SessionDTO, ExecutionDTO } from "@/lib/zen-api-contracts";
+import type { Section } from "@/types";
 
-function Status({value}:{value:string}){
-const variant=value==="RUNNING"||value==="SUCCESS"||value==="HEALTHY"?"success":value==="FAILED"||value==="ERROR"?"danger":value==="UNKNOWN"||value==="PAUSED"?"warning":"neutral";
-return <Badge variant={variant}>{value}</Badge>;
-}
-function SectionHeader({eyebrow,title,description,action}:{eyebrow:string;title:string;description:string;action?:React.ReactNode}){
-return <div className="mb-6 flex flex-col justify-between gap-4 md:flex-row md:items-end"><div><p className="mb-2 font-mono text-[9px] tracking-[0.2em] text-violet-400">{eyebrow}</p><h1 className="text-2xl font-semibold tracking-tight text-white">{title}</h1><p className="mt-1.5 max-w-2xl text-xs leading-5 text-zinc-500">{description}</p></div>{action}</div>;
-}
-function DataTable({headers,rows,onSelect}:{headers:string[];rows:(string|React.ReactNode)[][];onSelect?:(index:number)=>void}){
-return <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-xs"><thead><tr className="border-y border-border bg-white/[0.015]">{headers.map(head=><th key={head} className="px-4 py-3 font-mono text-[9px] font-medium tracking-wider text-zinc-600">{head}</th>)}</tr></thead><tbody>{rows.map((row,index)=><tr key={index} onClick={()=>onSelect?.(index)} className={"border-b border-border/70 transition-colors "+(onSelect?"cursor-pointer hover:bg-white/[0.025]":"")}>{row.map((cell,cellIndex)=><td key={cellIndex} className="px-4 py-3.5 text-zinc-400">{cell}</td>)}</tr>)}</tbody></table></div>;
-}
-export function ControlCenter({section}:{section:Section}){
-const [mobileNav,setMobileNav]=useState(false);
-const [query,setQuery]=useState("");
-const [filter,setFilter]=useState("ALL");
-const [selected,setSelected]=useState<SandboxRecord|null>(null);
-const [fleet,setFleet]=useState<SandboxRecord[]>(sandboxFixtures);
-const [notice,setNotice]=useState("");
-const [showCreate,setShowCreate]=useState(false);
-const [apiVisible,setApiVisible]=useState(false);
-const filteredFleet=useMemo(()=>fleet.filter(item=>(filter==="ALL"||item.status===filter)&&[item.id,item.template,item.region].join(" ").toLowerCase().includes(query.toLowerCase())),[fleet,filter,query]);
-const flash=(message:string)=>{setNotice(message);window.setTimeout(()=>setNotice(""),2800);};
-const updateSandbox=(id:string,status:RuntimeStatus)=>{
-setFleet(current=>current.map(item=>item.id===id?{...item,status}:item));
-setSelected(current=>current?.id===id?{...current,status}:current);
-flash("DEMO state updated: "+id+" → "+status);
+type Theme = "light" | "dark";
+type Language = "EN" | "ID" | "JA";
+type Connection = "CHECKING" | "CONNECTED" | "UNAVAILABLE" | "ERROR";
+const copy: Record<Language, { disconnected: string; refresh: string; noData: string; noDataDetail: string; signIn: string }> = {
+  EN: { disconnected: "NOT CONNECTED", refresh: "Refresh", noData: "No connected data", noDataDetail: "Connect the ZEN Control Plane to populate this workspace with tenant-scoped records.", signIn: "Authentication unavailable" },
+  ID: { disconnected: "BELUM TERHUBUNG", refresh: "Muat ulang", noData: "Belum ada data terhubung", noDataDetail: "Hubungkan ZEN Control Plane untuk mengisi ruang kerja dengan data tenant.", signIn: "Autentikasi belum tersedia" },
+  JA: { disconnected: "未接続", refresh: "更新", noData: "接続データがありません", noDataDetail: "ZEN Control Plane を接続するとテナントデータが表示されます。", signIn: "認証は利用できません" },
 };
-const header=<header className="sticky top-0 z-20 flex h-[60px] items-center justify-between border-b border-border bg-[#09090b]/90 px-4 backdrop-blur-xl md:px-7">
-<div className="flex min-w-0 items-center gap-3"><Button variant="ghost" size="icon" className="lg:hidden" onClick={()=>setMobileNav(true)} aria-label="Open navigation"><Menu size={17}/></Button><span className="hidden font-mono text-[9px] tracking-[0.16em] text-zinc-600 sm:block">ZEN / CONTROL PLANE</span><span className="hidden text-zinc-800 sm:block">/</span><span className="truncate text-xs text-zinc-300">{sectionTitles[section]}</span></div>
-<div className="flex items-center gap-2"><span className="hidden items-center gap-2 border border-amber-500/30 bg-amber-500/[0.06] px-2.5 py-1.5 font-mono text-[9px] font-bold tracking-[0.12em] text-amber-300 sm:flex"><span className="h-1.5 w-1.5 rounded-full bg-amber-300"/> DEMO / OFFLINE</span><div className="hidden items-center gap-2 rounded-md border border-border bg-white/[0.02] px-2.5 py-1.5 md:flex"><Search size={12} className="text-zinc-600"/><span className="text-[10px] text-zinc-600">Search anything</span><kbd className="ml-4 rounded border border-zinc-800 px-1 font-mono text-[9px] text-zinc-600">⌘ K</kbd></div><Button variant="ghost" size="icon" aria-label="Notifications" onClick={()=>flash("No new notifications in local preview")}><Bell size={15}/></Button><div className="ml-1 h-6 w-px bg-border"/><span className="hidden font-mono text-[9px] text-zinc-500 sm:block">ORG / ZEN-LAB</span><span className="flex h-7 w-7 items-center justify-center rounded-full border border-violet-500/20 bg-violet-500/10 text-[9px] font-semibold text-violet-300">ZA</span></div>
-</header>;
-const content=()=>{
-if(section==="overview")return <>
-<SectionHeader eyebrow="01 / SYSTEM OVERVIEW" title="Execution command deck" description="A single operational view across sandbox capacity, workload execution and trust posture." action={<div className="flex items-center gap-2"><Badge variant="violet">DEMO DATA</Badge><Button variant="secondary" size="sm" onClick={()=>flash("Preview fixtures refreshed")}><RefreshCw size={13}/> Refresh</Button></div>}/>
-<div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-<MetricCard label="Active sandboxes" value="03" detail="of 05 local fixture records" icon={Database} tone="violet" trend="up"/>
-<MetricCard label="Execution success" value="98.4" unit="%" detail="illustrative 24h sample" icon={Activity} tone="emerald" trend="up"/>
-<MetricCard label="CPU utilization" value="34" unit="%" detail="synthetic telemetry" icon={Cpu} tone="blue"/>
-<MetricCard label="Estimated usage" value="$12.84" detail="not connected to billing" icon={CircleDollarSign} tone="amber"/>
-</div>
-<div className="mb-5 grid gap-4 xl:grid-cols-[1.55fr_1fr]">
-<Card><CardHeader className="flex-row items-center justify-between"><div><CardTitle>Sandbox fleet</CardTitle><p className="mt-1 text-[10px] text-zinc-600">Local fixture state · no runtime connection</p></div><Link href="/fleet" className="flex items-center gap-1 text-[10px] text-violet-300">View fleet <ArrowRight size={12}/></Link></CardHeader><CardContent className="p-0"><DataTable headers={["SANDBOX ID","TEMPLATE","REGION","STATUS","CPU / RAM"]} rows={fleet.slice(0,4).map(item=>[<span key={item.id} className="font-mono text-zinc-300">{item.id}</span>,item.template,item.region,<Status key={"status-"+item.id} value={item.status}/>,item.cpu+" vCPU / "+item.memory+" GiB"])} onSelect={index=>setSelected(fleet[index]??null)}/></CardContent></Card>
-<Card><CardHeader><CardTitle>Trust readiness</CardTitle><p className="mt-1 text-[10px] text-zinc-600">G0–G5 pilot acceptance gates</p></CardHeader><CardContent className="space-y-3">{[["G0","Runtime path","UNKNOWN"],["G1","Resource enforcement","UNKNOWN"],["G2","Isolation","UNKNOWN"],["G3","Lifecycle cleanup","UNKNOWN"],["G4","Product & billing","INCOMPLETE"],["G5","Customer pilot","NOT STARTED"]].map(([id,label,state])=><div key={id} className="flex items-center gap-3"><span className="font-mono text-[10px] text-zinc-600">{id}</span><span className="flex-1 text-xs text-zinc-400">{label}</span><Badge variant={state==="UNKNOWN"?"warning":"neutral"}>{state}</Badge></div>)}</CardContent></Card>
-</div>
-<UsageCharts/>
-<div className="mt-5 grid gap-4 xl:grid-cols-2"><Card><CardHeader><CardTitle>Recent activity</CardTitle></CardHeader><CardContent className="space-y-4">{[["Execution completed","tr-8f31a2 · npm test","21:03:18","ok"],["Sandbox paused","sbx-c43e08 · local state","20:59:44","warn"],["Evidence unavailable","runtime source not connected","20:49:02","warn"]].map(([title,detail,time,tone])=><div key={title} className="flex items-start gap-3"><span className={"mt-1 h-1.5 w-1.5 rounded-full "+(tone==="ok"?"bg-emerald-400":"bg-amber-400")}/><div className="min-w-0 flex-1"><p className="text-xs text-zinc-300">{title}</p><p className="mt-1 truncate font-mono text-[10px] text-zinc-600">{detail}</p></div><time className="font-mono text-[9px] text-zinc-600">{time}</time></div>)}</CardContent></Card><Card><CardHeader><CardTitle>Platform posture</CardTitle></CardHeader><CardContent className="grid grid-cols-2 gap-3">{[["Runtime backend","DISCONNECTED"],["Telemetry source","SYNTHETIC"],["Audit evidence","UNAVAILABLE"],["Environment","LOCAL DEMO"]].map(([label,value])=><div key={label} className="rounded-md border border-border bg-black/20 p-3"><p className="text-[10px] text-zinc-600">{label}</p><p className="mt-2 font-mono text-[10px] text-amber-300">{value}</p></div>)}</CardContent></Card></div>
-</>;
-if(section==="fleet")return <>
-<SectionHeader eyebrow="02 / EXECUTION FABRIC" title="Sandbox fleet" description="Inspect isolated execution environments and their local preview lifecycle state." action={<Button onClick={()=>setShowCreate(true)}><Plus size={14}/> Create sandbox</Button>}/>
-<Card><div className="flex flex-col gap-3 border-b border-border p-4 md:flex-row md:items-center"><div className="relative flex-1"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-600"/><Input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search ID, template or region..." className="pl-9"/></div><div className="flex flex-wrap gap-1">{["ALL","RUNNING","PAUSED","STOPPED","FAILED"].map(item=><Button key={item} size="sm" variant={filter===item?"secondary":"ghost"} onClick={()=>setFilter(item)}>{item}</Button>)}</div></div><CardContent className="p-0"><DataTable headers={["SANDBOX ID","IMAGE / TEMPLATE","REGION","STATE","CPU","MEMORY","UPTIME"]} rows={filteredFleet.map(item=>[<span key={item.id} className="font-mono text-zinc-300">{item.id}</span>,item.template,item.region,<Status key={"status-"+item.id} value={item.status}/>,item.cpu+" vCPU",item.memory+" GiB",<span key={"uptime-"+item.id} className="font-mono">{item.uptime}</span>])} onSelect={index=>setSelected(filteredFleet[index]??null)}/>{filteredFleet.length===0&&<p className="p-8 text-center text-xs text-zinc-600">No matching sandbox records.</p>}</CardContent></Card>
-<p className="mt-3 text-[10px] text-zinc-600">Lifecycle actions update browser-local demo state only. No VM or container is created or controlled.</p>
-</>;
-if(section==="terminal")return <><SectionHeader eyebrow="03 / OPERATOR TOOLING" title="Operator terminal" description="Read-only local command simulator. Arbitrary shell execution is intentionally unavailable."/><TerminalPanel/></>;
-if(section==="observability")return <><SectionHeader eyebrow="09 / OBSERVABILITY" title="Logs & metrics" description="Synthetic telemetry to preview the operational information architecture."/><UsageCharts/><Card className="mt-4"><CardHeader><CardTitle>Recent system logs</CardTitle></CardHeader><CardContent className="space-y-3">{[["21:03:18.441","INFO","[preview] UI simulator initialized"],["21:03:17.120","INFO","[fleet] 5 local fixture records loaded"],["21:03:16.810","WARN","[runtime] no backend endpoint configured"],["21:03:15.003","ERROR","[evidence] runtime attestation unavailable"],["21:03:14.500","INFO","[security] assurance remains UNKNOWN"]].map(([time,level,message])=><div key={time} className="grid grid-cols-[100px_55px_1fr] gap-3 border-b border-border/60 pb-2 font-mono text-[10px]"><span className="text-zinc-600">{time}</span><span className={level==="ERROR"?"text-red-400":level==="WARN"?"text-amber-400":"text-sky-400"}>{level}</span><span className="text-zinc-400">{message}</span></div>)}</CardContent></Card></>;
-if(section==="security")return <><SectionHeader eyebrow="07 / TRUST & ASSURANCE" title="Security & governance" description="Identity, policy decisions, enforcement boundaries and verifiable audit evidence."/><GovernancePanel/><Card className="mt-4 border-amber-500/25 bg-amber-500/[0.035]"><CardHeader><CardTitle className="flex items-center gap-2 text-sm font-extrabold text-amber-200"><ShieldAlert size={16}/> EVIDENCE BOUNDARY</CardTitle></CardHeader><CardContent className="text-sm leading-6 text-amber-100/80">This dashboard currently demonstrates policy decision logic locally. It is not connected to ZEN authentication, a policy service, runtime enforcement or durable audit storage. Enforcement and audit remain UNKNOWN until independently verified.</CardContent></Card></>;
-if(section==="executions")return <><SectionHeader eyebrow="04 / WORKLOAD OBSERVABILITY" title="Execution traces" description="Correlated execution records, status, duration and sandbox identity."/><Card><div className="border-b border-border p-4"><Input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Filter execution ID, command or sandbox..."/></div><CardContent className="p-0"><DataTable headers={["EXECUTION ID","COMMAND","SANDBOX","RESULT","DURATION","STARTED"]} rows={traceFixtures.filter(item=>[item.id,item.command,item.sandbox].join(" ").toLowerCase().includes(query.toLowerCase())).map(item=>[<span key={item.id} className="font-mono text-zinc-300">{item.id}</span>,item.command,item.sandbox,<Status key={"trace-"+item.id} value={item.status}/>,<span key={"duration-"+item.id} className="font-mono">{item.duration}</span>,<span key={"time-"+item.id} className="font-mono">{item.time}</span>])}/></CardContent></Card></>;
-if(section==="templates")return <><SectionHeader eyebrow="05 / ENVIRONMENT CATALOG" title="Runtime templates" description="Versioned workload profiles. These entries are illustrative catalog fixtures."/><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{templateFixtures.map(item=><Card key={item.name} className="transition-colors hover:border-zinc-700"><CardContent className="p-4"><div className="mb-4 flex items-center justify-between"><span className="flex h-8 w-8 items-center justify-center rounded border border-violet-500/20 bg-violet-500/10 text-violet-300"><Database size={15}/></span><Badge>DEMO IMAGE</Badge></div><h3 className="font-mono text-sm text-zinc-200">{item.name}</h3><p className="mt-1 min-h-8 text-[11px] text-zinc-500">{item.description}</p><div className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-3 text-[10px]"><div><p className="text-zinc-600">RUNTIME</p><p className="mt-1 text-zinc-300">{item.runtime}</p></div><div><p className="text-zinc-600">RESOURCES</p><p className="mt-1 text-zinc-300">{item.cpu} / {item.memory}</p></div></div></CardContent></Card>)}</div></>;
-if(section==="snapshots")return <><SectionHeader eyebrow="06 / DURABLE WORKSPACE" title="Snapshots & recovery" description="Snapshot inventory and restore metadata. Operations are not connected to a runtime."/><Card><CardContent className="p-0"><DataTable headers={["SNAPSHOT ID","SANDBOX","TEMPLATE","SIZE","CREATED","STATE"]} rows={[["snap-31c8","sbx-a91f20","python-312-base","486 MiB","2027-01-01 20:42",<Status key="snap-31c8-state" value="UNKNOWN"/>],["snap-2b10","sbx-b72d11","node-20-agent","312 MiB","2027-01-01 19:18",<Status key="snap-2b10-state" value="UNKNOWN"/>],["snap-18fa","sbx-d81a52","python-311-data","624 MiB","2026-12-31 22:05",<Status key="snap-18fa-state" value="UNKNOWN"/>]]}/></CardContent></Card></>;
-if(section==="byoc")return <><SectionHeader eyebrow="08 / DEPLOYMENT TOPOLOGY" title="BYOC clusters" description="Bring Your Own Cloud control plane concept. No cluster agent is connected."/><div className="grid gap-4 lg:grid-cols-2"><Card><CardContent className="p-4"><div className="flex items-center justify-between"><div><p className="font-mono text-sm text-zinc-200">zen-lab-01</p><p className="mt-1 text-[11px] text-zinc-500">Contapod / Ubuntu 24.04</p></div><Badge variant="warning">MANUAL LAB</Badge></div><div className="mt-5 grid grid-cols-2 gap-3"><div className="rounded border border-border p-3"><p className="text-[10px] text-zinc-600">CAPACITY</p><p className="mt-1 font-mono text-sm text-zinc-200">4 vCPU</p></div><div className="rounded border border-border p-3"><p className="text-[10px] text-zinc-600">MEMORY</p><p className="mt-1 font-mono text-sm text-zinc-200">8 GiB</p></div></div><p className="mt-4 text-[10px] text-zinc-600">Lab inventory is not a connected BYOC worker registration.</p></CardContent></Card><Card><CardContent className="p-4"><div className="flex items-center justify-between"><div><p className="font-mono text-sm text-zinc-200">customer-vpc-demo</p><p className="mt-1 text-[11px] text-zinc-500">Customer VPC (example)</p></div><Badge>NOT CONNECTED</Badge></div><p className="mt-5 text-xs text-zinc-600">No provider credentials, agent registration or heartbeat available.</p></CardContent></Card></div></>;
-if(section==="access")return <><SectionHeader eyebrow="10 / DEVELOPER PLATFORM" title="API & access" description="API key management UI contract. No credential creation or authentication endpoint is connected."/><Card><CardHeader><CardTitle>API keys</CardTitle><p className="mt-1 text-[10px] text-zinc-600">Secrets must be generated and stored server-side; never in browser storage.</p></CardHeader><CardContent><div className="flex flex-col gap-3 rounded-md border border-border bg-black/20 p-4 sm:flex-row sm:items-center"><div className="min-w-0 flex-1"><p className="text-xs text-zinc-300">Local preview key placeholder</p><p className="mt-1 break-all font-mono text-[11px] text-zinc-600">{apiVisible?"No key has been generated":"••••••••••••••••••••••••••••••••"}</p></div><Button variant="secondary" size="sm" onClick={()=>setApiVisible(!apiVisible)}>{apiVisible?"Hide":"Reveal placeholder"}</Button><Badge>NOT CONNECTED</Badge></div></CardContent></Card></>;
-if(section==="billing")return <><SectionHeader eyebrow="11 / COMMERCIAL CONTROL" title="Usage & billing" description="Illustrative usage summary. No prepaid ledger, payment provider or metering service is connected."/><div className="mb-4 grid gap-3 sm:grid-cols-3"><MetricCard label="Estimated usage" value="$12.84" detail="illustrative only" icon={CircleDollarSign} tone="amber"/><MetricCard label="Execution time" value="18,420" unit="sec" detail="synthetic fixture" icon={Clock3}/><MetricCard label="Storage" value="4.8" unit="GiB" detail="not metered" icon={HardDrive}/></div><Card><CardHeader><CardTitle>Usage breakdown</CardTitle></CardHeader><CardContent className="space-y-4">{[["Compute time",64],["Memory allocation",23],["Storage",9],["Network",4]].map(([label,value])=><div key={String(label)}><div className="mb-2 flex justify-between text-xs"><span className="text-zinc-400">{label}</span><span className="font-mono text-zinc-300">{value}%</span></div><div className="h-1.5 rounded-full bg-zinc-800"><div className="h-full rounded-full bg-violet-400" style={{width:String(value)+"%"}}/></div></div>)}</CardContent></Card></>;
-return <><SectionHeader eyebrow="12 / CONFIGURATION" title="System settings" description="Workspace preferences and policy configuration placeholders. Changes are not persisted."/><div className="grid gap-4 lg:grid-cols-2">{[["Organization","ZEN LAB","Workspace identity and membership"],["Runtime defaults","1 vCPU · 1 GiB","Default resource profile"],["Network policy","DENY BY DEFAULT","Default egress policy"],["Audit retention","NOT CONFIGURED","Evidence and event retention"],["Notifications","LOCAL ONLY","Delivery channels"],["Access control","RBAC NOT CONNECTED","Roles and permission bindings"]].map(([label,value,description])=><Card key={label}><CardContent className="flex items-center justify-between gap-4 p-4"><div><p className="text-xs text-zinc-300">{label}</p><p className="mt-1 text-[10px] text-zinc-600">{description}</p></div><span className="font-mono text-[10px] text-zinc-400">{value}</span></CardContent></Card>)}</div></>;
+const pageMeta: Record<Section, { eyebrow: string; description: string }> = {
+  overview: { eyebrow: "COMMAND DECK / 01", description: "Operational state, execution activity and assurance evidence across your organization." },
+  fleet: { eyebrow: "EXECUTION FABRIC / 02", description: "Inspect sandbox lifecycle, resource profiles and tenant-scoped execution environments." },
+  terminal: { eyebrow: "OPERATOR WORKSPACE / 03", description: "An authenticated terminal surface. Browser-side shell execution is deliberately unavailable." },
+  executions: { eyebrow: "FLIGHT RECORDER / 04", description: "Correlate agent identity, policy decisions, runtime outcomes, artifacts and evidence." },
+  templates: { eyebrow: "RUNTIME CATALOG / 05", description: "Versioned runtime profiles and bounded resource presets supplied by the Control Plane." },
+  snapshots: { eyebrow: "DURABLE WORKSPACE / 06", description: "Checkpoint inventory, integrity metadata and recovery lifecycle." },
+  security: { eyebrow: "EXECUTION ASSURANCE / 07", description: "Policy preview, assurance gates and evidence passport. UI state is never enforcement proof." },
+  byoc: { eyebrow: "CUSTOMER INFRASTRUCTURE / 08", description: "Bring Your Own Cloud registration, worker health and infrastructure topology." },
+  observability: { eyebrow: "TELEMETRY / 09", description: "Runtime metrics, event timelines and correlated logs from connected sources." },
+  access: { eyebrow: "IDENTITY & ACCESS / 10", description: "Agent identity, API key metadata, role assignments and access audit." },
+  billing: { eyebrow: "RESOURCE USAGE / 11", description: "Non-financial operational consumption. Monetary amounts are intentionally excluded." },
+  settings: { eyebrow: "ORGANIZATION / 12", description: "Workspace preferences, language, appearance and organization configuration." },
 };
-return <div className="min-h-screen bg-background text-foreground"><Sidebar open={mobileNav} onClose={()=>setMobileNav(false)}/><div className="lg:pl-[272px]">{header}<main className="mx-auto max-w-[1600px] px-4 py-6 md:px-7 md:py-8">{content()}<footer className="mt-10 flex flex-col justify-between gap-2 border-t border-border pt-4 text-[9px] text-zinc-700 sm:flex-row"><span className="font-mono tracking-wider">ZEN CONTROL CENTER / 0.8.0 / LOCAL DEMO</span><span>Isolate → Execute → Prove · UNKNOWN ≠ PROVEN</span></footer></main></div>
-{selected&&<Dialog open={Boolean(selected)} onOpenChange={open=>{if(!open)setSelected(null);}}><DialogContent className="left-auto right-0 top-0 h-full w-full max-w-md translate-x-0 translate-y-0 rounded-none border-y-0 border-r-0 border-l border-border bg-[#101014] p-0"><div className="border-b border-border p-5"><DialogHeader><p className="font-mono text-[9px] tracking-widest text-violet-400">SANDBOX DETAIL / DEMO</p><DialogTitle className="mt-1 font-mono text-lg text-white">{selected.id}</DialogTitle><DialogDescription className="text-[11px] text-zinc-500">Local fixture detail. No runtime control channel is connected.</DialogDescription></DialogHeader></div><div className="space-y-5 p-5"><div className="flex items-center justify-between"><span className="text-xs text-zinc-500">Lifecycle state</span><Status value={selected.status}/></div><div className="grid grid-cols-2 gap-3">{[["TEMPLATE",selected.template],["REGION",selected.region],["CPU",selected.cpu+" vCPU"],["MEMORY",selected.memory+" GiB"],["UPTIME",selected.uptime],["RUNTIME PROOF","UNKNOWN"]].map(([label,value])=><div key={label} className="rounded-md border border-border bg-black/20 p-3"><p className="text-[9px] text-zinc-600">{label}</p><p className="mt-2 break-words font-mono text-xs text-zinc-300">{value}</p></div>)}</div><div className="rounded-md border border-amber-500/20 bg-amber-500/[0.04] p-3 text-[11px] leading-5 text-amber-200/80">These controls modify local preview state only. They do not send commands to the runtime.</div><div className="grid grid-cols-2 gap-2"><Button variant="secondary" disabled={selected.status==="RUNNING"} onClick={()=>updateSandbox(selected.id,"RUNNING")}>Resume demo</Button><Button variant="secondary" disabled={selected.status!=="RUNNING"} onClick={()=>updateSandbox(selected.id,"PAUSED")}>Pause demo</Button><Button variant="danger" className="col-span-2" disabled={selected.status==="STOPPED"} onClick={()=>updateSandbox(selected.id,"STOPPED")}>Stop demo state</Button></div></div></DialogContent></Dialog>}
-{showCreate&&<Dialog open={showCreate} onOpenChange={setShowCreate}><DialogContent><DialogHeader><DialogTitle>Create sandbox preview</DialogTitle><DialogDescription>Add a local fixture record. No container or VM will be provisioned.</DialogDescription></DialogHeader><div className="flex justify-end gap-2 pt-4"><Button variant="secondary" onClick={()=>setShowCreate(false)}>Cancel</Button><Button onClick={()=>{const item:SandboxRecord={id:"sbx-demo-"+String(fleet.length+1).padStart(2,"0"),template:"base-minimal",region:"local-preview",status:"STOPPED",cpu:1,memory:1,uptime:"00:00:00"};setFleet(current=>[...current,item]);setShowCreate(false);flash("Local demo record created");}}>Add demo record</Button></div></DialogContent></Dialog>}
-{notice&&<div role="status" className="fixed bottom-5 right-5 z-[60] flex items-center gap-2 rounded-md border border-violet-500/20 bg-[#18151f] px-4 py-3 text-xs text-zinc-200 shadow-2xl"><Check size={14} className="text-violet-300"/>{notice}</div>}
-</div>;
+function Badge({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "sage" | "warn" }) {
+  return <span className={`zen-badge ${tone}`}>{children}</span>;
+}
+function Card({ title, subtitle, children, action }: { title: string; subtitle?: string; children: React.ReactNode; action?: React.ReactNode }) {
+  return <section className="zen-card"><div className="zen-card-head"><div><div className="zen-card-title">{title}</div>{subtitle && <div className="zen-card-subtitle">{subtitle}</div>}</div>{action}</div><div className="zen-card-body">{children}</div></section>;
+}
+function Empty({ label, detail }: { label: string; detail: string }) {
+  return <div className="zen-empty"><div><Database size={23} strokeWidth={1.5} style={{ margin: "0 auto", opacity: .55 }} /><strong>{label}</strong><span>{detail}</span></div></div>;
+}
+function Metric({ label, value, detail, icon: Icon, warning = false }: { label: string; value: string; detail: string; icon: React.ComponentType<{ size?: number; strokeWidth?: number }>; warning?: boolean }) {
+  return <div className="zen-card zen-metric"><div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span className="zen-metric-label">{label}</span><Icon size={17} strokeWidth={1.6} style={{ color: warning ? "var(--terracotta)" : "var(--sage)" }} /></div><div className="zen-metric-value">{value}</div><div className="zen-metric-foot">{detail}</div></div>;
+}
+function Status({ value }: { value: string }) {
+  const tone = value === "PROVEN" || value === "RUNNING" || value === "SUCCEEDED" ? "sage" : value === "FAILED" || value === "DENY" ? "warn" : "neutral";
+  return <Badge tone={tone}>{value}</Badge>;
+}
+function SectionHeading({ section }: { section: Section }) {
+  const meta = pageMeta[section];
+  return <div style={{ marginBottom: 23 }}><div className="zen-eyebrow">{meta.eyebrow}</div><h1 className="zen-page-title">{sectionTitles[section]}</h1><p className="zen-page-description">{meta.description}</p></div>;
+}
+function TrustGraph() {
+  const nodes = [
+    { icon: Fingerprint, title: "Agent", sub: "Identity" },
+    { icon: Lock, title: "Policy", sub: "Decision" },
+    { icon: Boxes, title: "Sandbox", sub: "Boundary" },
+    { icon: Cpu, title: "Runtime", sub: "Execution" },
+    { icon: FileCheck, title: "Evidence", sub: "Attestation" },
+  ];
+  return <div className="zen-flow">{nodes.map(({ icon: Icon, title, sub }) => <div className="zen-flow-node" key={title}><Icon size={19} style={{ color: "var(--sage)" }} /><b>{title}</b><small>{sub}</small></div>)}</div>;
+}
+function DataTable<T extends Record<string, unknown>>({ rows, columns }: { rows: T[]; columns: Array<{ key: keyof T; label: string }> }) {
+  if (!rows.length) return <Empty label="No records returned" detail="The connected service has not supplied records for this view." />;
+  return <div className="zen-table-wrap"><table className="zen-table"><thead><tr>{columns.map((column) => <th key={String(column.key)}>{column.label}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={String(row.id ?? index)}>{columns.map((column) => <td key={String(column.key)}>{String(row[column.key] ?? "—")}</td>)}</tr>)}</tbody></table></div>;
+}
+const endpointBySection: Partial<Record<Section, () => Promise<unknown>>> = {
+  overview: () => zenApi.overview(),
+  fleet: () => zenApi.sandboxes(),
+  executions: () => zenApi.executions(),
+  security: () => zenApi.evidence(),
+  billing: () => zenApi.usage(),
+};
+
+export function ControlCenter({ section }: { section: Section }) {
+  const [mobileNav, setMobileNav] = useState(false);
+  const [theme, setTheme] = useState<Theme>("light");
+  const [language, setLanguage] = useState<Language>("EN");
+  const [connection, setConnection] = useState<Connection>("CHECKING");
+  const [session, setSession] = useState<SessionDTO | null>(null);
+  const [overview, setOverview] = useState<OverviewDTO | null>(null);
+  const [sandboxes, setSandboxes] = useState<SandboxDTO[]>([]);
+  const [executions, setExecutions] = useState<ExecutionDTO[]>([]);
+  const [query, setQuery] = useState("");
+  const [policyAction, setPolicyAction] = useState("network.egress");
+  const [policyNetwork, setPolicyNetwork] = useState("DENY");
+  const [policySecret, setPolicySecret] = useState("NONE");
+  const [policyCpu, setPolicyCpu] = useState("1");
+  const [policyPreview, setPolicyPreview] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const t = copy[language];
+
+  useEffect(() => {
+    const storedTheme = window.localStorage.getItem("zenbox-theme");
+    if (storedTheme === "dark" || storedTheme === "light") setTheme(storedTheme);
+    const storedLanguage = window.localStorage.getItem("zenbox-language");
+    if (storedLanguage === "EN" || storedLanguage === "ID" || storedLanguage === "JA") setLanguage(storedLanguage);
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    window.localStorage.setItem("zenbox-theme", theme);
+  }, [theme]);
+  useEffect(() => { window.localStorage.setItem("zenbox-language", language); }, [language]);
+
+  const loadData = useCallback(async () => {
+    setRefreshing(true);
+    setConnection("CHECKING");
+    const sessionResult = await zenApi.session();
+    setSession(sessionResult.ok ? sessionResult.data : null);
+    const endpoint = endpointBySection[section];
+    if (endpoint) {
+      const result = await endpoint() as { ok: boolean; status?: number; data?: unknown };
+      if (result.ok) {
+        setConnection("CONNECTED");
+        if (section === "overview") setOverview(result.data as OverviewDTO);
+        if (section === "fleet") setSandboxes((result.data as { items: SandboxDTO[] }).items ?? []);
+        if (section === "executions") setExecutions((result.data as { items: ExecutionDTO[] }).items ?? []);
+      } else setConnection(result.status === 503 || result.status === 502 ? "UNAVAILABLE" : "ERROR");
+    } else {
+      setConnection(sessionResult.ok ? "CONNECTED" : "UNAVAILABLE");
+    }
+    setRefreshing(false);
+  }, [section]);
+
+  useEffect(() => { void loadData(); }, [loadData]);
+  const filteredSandboxes = useMemo(() => sandboxes.filter((item) => [item.id, item.name, item.template, item.region, item.state].join(" ").toLowerCase().includes(query.toLowerCase())), [sandboxes, query]);
+  const filteredExecutions = useMemo(() => executions.filter((item) => [item.id, item.sandboxId, item.agentId, item.status].join(" ").toLowerCase().includes(query.toLowerCase())), [executions, query]);
+
+  const renderOverview = () => {
+    const gates = overview?.assurance.gates ?? [];
+    return <>
+      <div className="zen-grid zen-grid-4" style={{ marginBottom: 16 }}>
+        <Metric label="Sandboxes running" value={overview ? String(overview.sandboxes.running).padStart(2, "0") : "—"} detail={overview ? `${overview.sandboxes.total} total in tenant` : "Awaiting Control Plane"} icon={Boxes} />
+        <Metric label="Executions · 24h" value={overview ? String(overview.executions.total24h) : "—"} detail={overview ? `${overview.executions.failed24h} failed` : "No execution telemetry"} icon={Activity} />
+        <Metric label="CPU utilization" value={overview?.resources.cpuPercent == null ? "—" : `${overview.resources.cpuPercent}%`} detail="Reported by connected runtime" icon={Cpu} />
+        <Metric label="Trust evidence" value={gates.length ? `${gates.filter((gate) => gate.state === "PROVEN").length}/${gates.length}` : "—"} detail="Only independently verified gates" icon={ShieldCheck} warning={!gates.length} />
+      </div>
+      <div className="zen-grid zen-grid-2" style={{ marginBottom: 16 }}>
+        <Card title="Execution Trust Graph" subtitle="Identity → policy → isolation → runtime → evidence"><TrustGraph /></Card>
+        <Card title="Assurance gates" subtitle="G0–G5 · UNKNOWN is not PASS">
+          {gates.length ? gates.map((gate) => <div className="zen-kv" key={gate.id}><span>{gate.id} · {gate.name}</span><Status value={gate.state} /></div>) : <Empty label={t.noData} detail="No assurance evidence has been received from a connected verifier." />}
+        </Card>
+      </div>
+      <div className="zen-grid zen-grid-2">
+        <Card title="Resource Guard" subtitle="Latest enforced resource telemetry">
+          {overview ? <><div className="zen-kv"><span>CPU</span><b>{overview.resources.cpuPercent ?? "—"}%</b></div><div className="zen-kv"><span>Memory</span><b>{overview.resources.memoryPercent ?? "—"}%</b></div><div className="zen-kv"><span>Active PIDs</span><b>{overview.resources.activePids ?? "—"}</b></div></> : <Empty label={t.noData} detail={t.noDataDetail} />}
+        </Card>
+        <Card title="Recent activity" subtitle="Execution events correlated by trace ID"><Empty label={t.noData} detail="No events received. The dashboard does not generate synthetic production activity." /></Card>
+      </div>
+    </>;
+  };
+  const renderFleet = () => <>
+    <div className="zen-card" style={{ marginBottom: 16 }}><div className="zen-card-body" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+      <div style={{ flex: "1 1 240px", position: "relative" }}><Search size={14} style={{ position: "absolute", top: 12, left: 11, color: "var(--muted)" }} /><input className="zen-input" style={{ paddingLeft: 34 }} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search sandbox, template or region" /></div>
+      <Badge tone="warn">LIFECYCLE COMMANDS DISABLED · API NOT CONNECTED</Badge>
+    </div></div>
+    <Card title="Sandbox fleet" subtitle="Tenant-scoped runtime inventory"><DataTable rows={filteredSandboxes as unknown as Array<Record<string, unknown>>} columns={[{ key: "id", label: "SANDBOX ID" }, { key: "name", label: "NAME" }, { key: "template", label: "TEMPLATE" }, { key: "region", label: "REGION" }, { key: "state", label: "STATE" }]} /></Card>
+  </>;
+  const renderExecutions = () => <>
+    <div className="zen-card" style={{ marginBottom: 16 }}><div className="zen-card-body" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}><input className="zen-input" style={{ maxWidth: 420 }} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter execution, sandbox or agent ID" /><Badge tone="warn">REPLAY DISABLED · ARTIFACT API NOT CONNECTED</Badge></div></div>
+    <Card title="Execution Flight Recorder" subtitle="Trace, identity, policy, runtime outcome and evidence"><DataTable rows={filteredExecutions as unknown as Array<Record<string, unknown>>} columns={[{ key: "id", label: "TRACE ID" }, { key: "agentId", label: "AGENT" }, { key: "sandboxId", label: "SANDBOX" }, { key: "status", label: "OUTCOME" }, { key: "policyDecision", label: "POLICY" }, { key: "evidenceState", label: "EVIDENCE" }]} /></Card>
+    <div className="zen-grid zen-grid-2" style={{ marginTop: 16 }}><Card title="Replay & compare" subtitle="Input, configuration, output and artifact comparison"><Empty label="Replay service unavailable" detail="Replay requires immutable execution inputs, retained artifacts and an authorized runtime replay endpoint." /></Card><Card title="Trace correlation" subtitle="Correlated event stream"><Empty label="No trace selected" detail="Select a trace after the execution API is connected." /></Card></div>
+  </>;
+  const renderSecurity = () => <>
+    <Card title="Execution Trust Graph" subtitle="Trust boundaries are distinct from UI state"><TrustGraph /></Card>
+    <div className="zen-grid zen-grid-2" style={{ marginTop: 16 }}>
+      <Card title="Policy Preview & Impact Simulator" subtitle="Preview request shape only · does not execute workloads">
+        <label className="zen-muted" style={{ display: "block", fontSize: 11, marginBottom: 5 }}>Requested action</label>
+        <select className="zen-select" value={policyAction} onChange={(event) => { setPolicyAction(event.target.value); setPolicyPreview(false); }}><option value="workspace.read">workspace.read</option><option value="network.egress">network.egress</option><option value="sandbox.create">sandbox.create</option><option value="secret.read">secret.read</option></select>
+        <div className="zen-grid zen-grid-2" style={{ marginTop: 12 }}>
+          <div><label className="zen-muted" style={{ display: "block", fontSize: 11, marginBottom: 5 }}>Network scope</label><select className="zen-select" value={policyNetwork} onChange={(event) => { setPolicyNetwork(event.target.value); setPolicyPreview(false); }}><option value="DENY">Disabled</option><option value="ALLOWLIST">Allowlist</option></select></div>
+          <div><label className="zen-muted" style={{ display: "block", fontSize: 11, marginBottom: 5 }}>Secret scope</label><select className="zen-select" value={policySecret} onChange={(event) => { setPolicySecret(event.target.value); setPolicyPreview(false); }}><option value="NONE">None</option><option value="REFERENCES">References only</option></select></div>
+        </div>
+        <label className="zen-muted" style={{ display: "block", fontSize: 11, margin: "12px 0 5px" }}>Requested CPU cores</label><input className="zen-input" type="number" min="0.1" max="16" step="0.1" value={policyCpu} onChange={(event) => { setPolicyCpu(event.target.value); setPolicyPreview(false); }} />
+        <button className="zen-btn primary" style={{ marginTop: 14 }} onClick={() => setPolicyPreview(true)}>Preview policy impact</button>
+        {policyPreview && <div className="zen-callout" style={{ marginTop: 14 }}><b>DECISION: UNKNOWN</b><br />No policy decision service is connected. This preview does not authorize or execute the requested action.<div style={{ marginTop: 8, color: "var(--muted)" }}>Request: {policyAction} · network {policyNetwork} · secrets {policySecret} · CPU {policyCpu || "invalid"}</div></div>}
+      </Card>
+      <Card title="Evidence Passport" subtitle="Per-execution provenance and integrity">
+        {["Execution origin", "Runtime version", "Controls independently tested", "Artifact digest", "Evidence timestamp"].map((item) => <div className="zen-kv" key={item}><span>{item}</span><Status value="UNKNOWN" /></div>)}
+        <div className="zen-callout" style={{ marginTop: 14 }}>Cryptographic attestation is not claimed. A digest or signed passport appears only when supplied and verified by the evidence service.</div>
+      </Card>
+    </div>
+    <div className="zen-grid zen-grid-3" style={{ marginTop: 16 }}>{["Process containment", "Filesystem isolation", "Network denial", "CPU / memory limits", "PID / time limits", "Process cleanup"].map((name) => <div className="zen-card zen-metric" key={name}><div className="zen-metric-label">{name}</div><div style={{ marginTop: 12 }}><Status value="UNKNOWN" /></div></div>)}</div>
+  </>;
+  const renderTemplates = () => <Card title="Runtime templates" subtitle="Versioned runtime profiles from the service catalog"><Empty label={t.noData} detail="No runtime template catalog is connected. Profiles are not fabricated in the customer workspace." /></Card>;
+  const renderSnapshots = () => <Card title="Snapshots & recovery" subtitle="Checkpoint inventory and restore evidence"><Empty label={t.noData} detail="No checkpoint or recovery service is connected. Restore actions remain unavailable." /></Card>;
+  const renderTerminal = () => <Card title="Operator terminal" subtitle="Authenticated server-side execution surface"><Empty label="Terminal unavailable" detail="A terminal requires an authenticated session, scoped execution token and connected sandbox. No browser shell simulator is provided." /><div className="zen-callout">Direct browser access to Docker, KVM, host sockets or privileged runtime APIs is prohibited by the product boundary.</div></Card>;
+  const renderByoc = () => <div className="zen-grid zen-grid-2"><Card title="Registered clusters" subtitle="Customer-owned infrastructure"><Empty label={t.noData} detail="No BYOC agent registration or signed heartbeat has been received." /></Card><Card title="Cluster topology" subtitle="Control plane ↔ customer worker ↔ sandbox runtime"><div className="zen-flow" style={{ gridTemplateColumns: "repeat(3,minmax(0,1fr))" }}>{[{ icon: Cloud, label: "Control plane" }, { icon: Network, label: "BYOC agent" }, { icon: Server, label: "Runtime" }].map(({ icon: Icon, label }) => <div className="zen-flow-node" key={label}><Icon size={20} /><b>{label}</b><small>NOT CONNECTED</small></div>)}</div></Card></div>;
+  const renderObservability = () => <div className="zen-grid zen-grid-2"><Card title="Resource telemetry" subtitle="CPU · memory · PID · duration"><Empty label="Telemetry unavailable" detail="Charts appear only after a connected metrics source returns timestamped samples." /></Card><Card title="Event timeline" subtitle="Correlated logs and lifecycle events"><Empty label="No events received" detail="No synthetic or fabricated logs are displayed." /></Card></div>;
+  const renderAccess = () => <div className="zen-grid zen-grid-2"><Card title="Agent identities" subtitle="Tenant-scoped principals and capabilities"><Empty label={t.noData} detail="Identity registry is not connected." /></Card><Card title="API keys & roles" subtitle="Metadata only · secret values are never returned to browsers"><Empty label="Access service unavailable" detail="Key creation, rotation, revocation and RBAC changes require a connected authenticated control-plane API." /><div className="zen-callout" style={{ marginTop: 12 }}>No API key is generated, revealed, stored or simulated in this dashboard.</div></Card></div>;
+  const renderUsage = () => <div className="zen-grid zen-grid-2"><Card title="Operational consumption" subtitle="Non-financial usage metrics only"><Empty label={t.noData} detail="Execution seconds, CPU core-seconds, memory allocation and storage usage will appear when the metering API is connected." /></Card><Card title="Usage dimensions" subtitle="Customer-visible resource facts"><div className="zen-kv"><span>Execution duration</span><b>—</b></div><div className="zen-kv"><span>CPU core-seconds</span><b>—</b></div><div className="zen-kv"><span>Memory MiB-seconds</span><b>—</b></div><div className="zen-kv"><span>Storage MiB</span><b>—</b></div><div className="zen-kv"><span>Network bytes</span><b>—</b></div></Card></div>;
+  const renderSettings = () => <div className="zen-grid zen-grid-2"><Card title="Appearance" subtitle="Local preference"><div className="zen-kv"><span>Theme</span><div className="zen-switch"><button aria-pressed={theme === "light"} onClick={() => setTheme("light")}>Light</button><button aria-pressed={theme === "dark"} onClick={() => setTheme("dark")}>Dark</button></div></div><div className="zen-kv"><span>Language</span><div className="zen-switch">{(["EN", "ID", "JA"] as const).map((value) => <button key={value} aria-pressed={language === value} onClick={() => setLanguage(value)}>{value}</button>)}</div></div></Card><Card title="Organization & session" subtitle="Session-aware identity boundary"><div className="zen-kv"><span>Organization</span><b>{session?.tenant?.name ?? "Unavailable"}</b></div><div className="zen-kv"><span>Identity</span><b>{session?.subject?.displayName ?? t.signIn}</b></div><div className="zen-kv"><span>Session state</span><Status value={session?.authenticated ? "AUTHENTICATED" : "UNKNOWN"} /></div><div className="zen-callout" style={{ marginTop: 14 }}>Login and logout are not simulated. They become available only after session and identity endpoints are implemented and reviewed.</div></Card></div>;
+
+  const pageContent: Record<Section, () => React.ReactNode> = {
+    overview: renderOverview, fleet: renderFleet, terminal: renderTerminal, executions: renderExecutions,
+    templates: renderTemplates, snapshots: renderSnapshots, security: renderSecurity, byoc: renderByoc,
+    observability: renderObservability, access: renderAccess, billing: renderUsage, settings: renderSettings,
+  };
+  const connectionTone = connection === "CONNECTED" ? "sage" : connection === "CHECKING" ? "neutral" : "warn";
+
+  return <div className="zen-shell">
+    <button className={`zen-mobile-overlay ${mobileNav ? "show" : ""}`} aria-label="Close navigation" onClick={() => setMobileNav(false)} />
+    <aside className={`zen-sidebar ${mobileNav ? "open" : ""}`}>
+      <div className="zen-brand"><div className="zen-logo" aria-hidden="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none"><path d="M4 5H20L8 19H20" stroke="currentColor" strokeWidth="2.2" strokeLinecap="square" /><path d="M4 19H8" stroke="currentColor" strokeWidth="2.2" /></svg></div><div><div style={{ fontWeight: 800, letterSpacing: ".12em", fontSize: 13 }}>ZENBOX</div><div className="zen-muted" style={{ font: "9px var(--font-mono)", letterSpacing: ".1em" }}>CONTROL CENTER</div></div><button className="zen-btn" style={{ marginLeft: "auto", padding: "0 7px" }} onClick={() => setMobileNav(false)} aria-label="Close menu"><X size={14} /></button></div>
+      <div style={{ margin: "14px 14px 0", padding: "10px 11px", borderRadius: 9, background: "var(--sage-soft)", display: "flex", alignItems: "center", gap: 9 }}><span style={{ width: 7, height: 7, borderRadius: 99, background: connection === "CONNECTED" ? "var(--sage)" : "var(--terracotta)" }} /><div><div style={{ fontSize: 10, fontWeight: 700 }}>CONTROL PLANE</div><div className="zen-muted" style={{ font: "9px var(--font-mono)" }}>{connection === "CONNECTED" ? "CONNECTED" : t.disconnected}</div></div></div>
+      <nav className="zen-nav" aria-label="Main navigation">
+        {(["OPERATIONS", "TRUST & INFRA", "SYSTEM"] as const).map((group) => <div className="zen-nav-group" key={group}><div className="zen-nav-label">{group}</div>{navigation.filter((item) => item.group === group).map((item) => {
+          const Icon = item.icon;
+          const active = item.id === section;
+          return <Link key={item.id} href={`/${item.id}`} onClick={() => setMobileNav(false)} className={`zen-nav-link ${active ? "active" : ""}`} aria-current={active ? "page" : undefined}><Icon size={16} strokeWidth={1.7} /><span style={{ flex: 1 }}>{item.label}</span>{active && <ChevronRight size={13} />}</Link>;
+        })}</div>)}
+      </nav>
+      <div style={{ padding: "14px 17px", borderTop: "1px solid var(--line)" }}><div className="zen-kv"><span className="zen-muted">SECURITY POSTURE</span><Status value="UNKNOWN" /></div><div className="zen-muted" style={{ fontSize: 9, marginTop: 7 }}>Isolate. Execute. Prove.</div></div>
+    </aside>
+    <main className="zen-main">
+      <header className="zen-topbar">
+        <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}><button className="zen-btn" onClick={() => setMobileNav(true)} aria-label="Open navigation" style={{ padding: "0 8px" }}><Menu size={15} /></button><span className="zen-muted" style={{ font: "10px var(--font-mono)", letterSpacing: ".1em" }}>ZENBOX /</span><span style={{ fontSize: 12, fontWeight: 650, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sectionTitles[section]}</span></div>
+        <div style={{ display: "flex", alignItems: "center", gap: 9 }}><Badge tone={connectionTone}>{connection === "CONNECTED" ? "CONNECTED" : connection === "CHECKING" ? "CHECKING" : t.disconnected}</Badge><button className="zen-btn" title={t.refresh} aria-label={t.refresh} disabled={refreshing} onClick={() => void loadData()}><RefreshCw size={14} /></button><div className="zen-switch"><button aria-pressed={theme === "light"} onClick={() => setTheme("light")} aria-label="Light theme"><Sun size={13} /></button><button aria-pressed={theme === "dark"} onClick={() => setTheme("dark")} aria-label="Dark theme"><Moon size={13} /></button></div><select className="zen-select" style={{ width: 65, minHeight: 30, padding: "0 6px" }} value={language} onChange={(event) => setLanguage(event.target.value as Language)} aria-label="Language"><option>EN</option><option>ID</option><option>JA</option></select><button className="zen-btn" title="Account" aria-label="Account session status" onClick={() => { window.location.href = "/settings"; }}><UserCircle size={15} /></button></div>
+      </header>
+      <div className="zen-content">
+        <SectionHeading section={section} />
+        {connection !== "CONNECTED" && <div className="zen-callout" style={{ marginBottom: 16, display: "flex", alignItems: "flex-start", gap: 9 }}><CircleAlert size={16} style={{ flex: "0 0 auto", marginTop: 1 }} /><div><b>{connection === "CHECKING" ? "Checking Control Plane connection" : "Control Plane not connected"}</b><div>{connection === "CHECKING" ? "Waiting for the session and service endpoint." : "No verified backend session/data is available. Runtime operations, authentication and enforcement remain unavailable."}</div></div></div>}
+        {pageContent[section]()}
+        <footer className="zen-footer"><span>ZENBOX CONTROL CENTER · FINAL MVP FOUNDATION</span><span>UNKNOWN ≠ PROVEN · CUSTOMER VIEW CONTAINS NO FINANCIAL DATA</span></footer>
+      </div>
+    </main>
+  </div>;
 }

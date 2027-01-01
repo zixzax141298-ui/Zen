@@ -11,7 +11,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test:governance": "tsc -p tsconfig.policy-test.json && node --test .next/governance-test-dist/tests/governance/policy.test.js"
+    "test:governance": "tsc -p tsconfig.policy-test.json && node --test .next/governance-test-dist/tests/governance/policy.test.js",
+    "test:security": "tsc -p tsconfig.security-test.json && node --test .next/security-test-dist/tests/security/customer-payload.test.js"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "1.1.6",

@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": ".next/security-test-dist"
+  },
+  "include": [
+    "src/lib/server/customer-payload.ts",
+    "tests/security/customer-payload.test.ts"
+  ]
+}
