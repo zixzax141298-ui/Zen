@@ -248,6 +248,7 @@ def test_recovery_manager_rejects_duplicate_record_keys(tmp_path):
     with pytest.raises(RuntimeError, match="invalid"):
         recovery.recover("zen-duplicate01")
 
+
 def test_delegated_cgroup_parent_enables_and_verifies_controllers(tmp_path):
     mount_root = tmp_path / "cgroup"
     root = mount_root / "service"
