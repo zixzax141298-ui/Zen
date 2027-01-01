@@ -7,7 +7,7 @@ const FINANCIAL_FIELD_NAMES = new Set([
 function isFinancialField(key: string): boolean {
   const normalized = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
   return FINANCIAL_FIELD_NAMES.has(normalized) ||
-    /^(amount|price|cost|charge|invoice|revenue|profit|margin|currency|budget|payment|subtotal|billing|financial|pricing)(_|$)/.test(normalized);
+    /(^|_)(amount|price|cost|charge|invoice|revenue|profit|margin|currency|budget|payment|subtotal|billing|financial|pricing)(_|$)/.test(normalized);
 }
 /** Remove known monetary fields recursively before customer data leaves the server proxy. */
 export function removeFinancialFields(value: unknown): unknown {
