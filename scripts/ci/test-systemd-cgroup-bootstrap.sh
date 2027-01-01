@@ -71,7 +71,7 @@ if [[ ! "$main_pid" =~ ^[1-9][0-9]*$ ]]; then
 fi
 
 for controller in cpu memory pids; do
-    if ! grep -qw "$controller" "$root/cgroup.subtree_control"; then
+    if ! sudo grep -qw "$controller" "$root/cgroup.subtree_control"; then
         echo "FAIL: delegated controller not enabled: $controller"
         exit 1
     fi
