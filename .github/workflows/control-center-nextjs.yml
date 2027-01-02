@@ -1,13 +1,10 @@
-name: ZEN Control Center Next.js
+name: ZENBOX Control Center
 on:
   pull_request:
     branches: [main, feat/control-center-nextjs-migration]
     paths: ["apps/control-center-next/**", ".github/workflows/control-center-nextjs.yml"]
   push:
-    branches: [
-      feat/control-center-nextjs-migration,
-      feat/governance-policy-core-v1
-    ]
+    branches: [feat/control-center-nextjs-migration, feat/governance-policy-core-v1]
     paths: ["apps/control-center-next/**", ".github/workflows/control-center-nextjs.yml"]
   workflow_dispatch:
 permissions:
@@ -38,6 +35,8 @@ jobs:
         run: npm audit --audit-level=high
       - name: Governance policy tests
         run: npm run test:governance
+      - name: Customer financial-boundary tests
+        run: npm run test:security
       - name: TypeScript validation
         run: npm run typecheck
       - name: ESLint

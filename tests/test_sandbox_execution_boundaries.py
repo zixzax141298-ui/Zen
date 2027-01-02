@@ -51,6 +51,60 @@ def test_workspace_rejects_symlink_escape(tmp_path: Path) -> None:
         manager.resolve("zen-work03", "escape/file")
 
 
+def test_workspace_file_operations_reject_symlinked_parent_and_target(
+    tmp_path: Path,
+) -> None:
+    manager = WorkspaceManager(tmp_path / "workspaces")
+    workspace = manager.create("zen-work05")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (workspace / "linked-dir").symlink_to(outside, target_is_directory=True)
+    (outside / "secret.txt").write_bytes(b"outside")
+
+    with pytest.raises(WorkspaceError):
+        manager.read_file("zen-work05", "linked-dir/secret.txt")
+    with pytest.raises(WorkspaceError):
+        manager.write_file("zen-work05", "linked-dir/payload.txt", b"escape")
+    with pytest.raises(WorkspaceError):
+        manager.read_file("zen-work05", "linked-dir/secret.txt")
+    assert not (outside / "payload.txt").exists()
+
+
+def test_workspace_write_remains_pinned_when_parent_is_replaced_by_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    manager = WorkspaceManager(tmp_path / "workspaces")
+    workspace = manager.create("zen-work06")
+    original_parent = workspace / "nested"
+    original_parent.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    real_open = os.open
+    swapped = False
+
+    def racing_open(path, flags, *args, **kwargs):
+        nonlocal swapped
+        if (
+            not swapped
+            and isinstance(path, str)
+            and path.startswith(".zen-tmp-")
+            and kwargs.get("dir_fd") is not None
+        ):
+            original_parent.rename(workspace / "nested-original")
+            original_parent.symlink_to(outside, target_is_directory=True)
+            swapped = True
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", racing_open)
+    manager.write_file("zen-work06", "nested/payload.txt", b"contained")
+
+    assert swapped is True
+    assert not (outside / "payload.txt").exists()
+    assert (workspace / "nested-original" / "payload.txt").read_bytes() == b"contained"
+
+
 def test_workspace_enforces_file_size(tmp_path: Path) -> None:
     manager = WorkspaceManager(tmp_path / "workspaces", max_file_bytes=3)
     manager.create("zen-work04")
@@ -67,6 +121,26 @@ def test_network_policy_rejects_private_and_wildcard_destinations() -> None:
         NetworkDestination("127.0.0.1", 443)
     with pytest.raises(ValueError):
         NetworkDestination("*.example.com", 443)
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "127.1",
+        "2130706433",
+        "0x7f000001",
+        "100.64.0.1",
+        "169.254.1.1",
+        "192.168.1.1",
+    ],
+)
+def test_network_policy_rejects_legacy_and_non_global_ip_forms(host: str) -> None:
+    with pytest.raises(ValueError):
+        NetworkDestination(host, 443)
+
+
+def test_network_policy_accepts_public_ip_literal() -> None:
+    assert NetworkDestination("8.8.8.8", 443).host == "8.8.8.8"
 
 
 def test_network_policy_requires_independent_matching_evidence() -> None:
@@ -181,3 +255,48 @@ def test_audit_journal_refuses_to_append_to_corrupt_history(tmp_path: Path) -> N
     journal = AuditEvidenceJournal(path)
     with pytest.raises(AuditEvidenceError, match="integrity"):
         journal.append("sandbox.created", actor="control-plane", execution_id="exec-4")
+
+
+def test_workspace_root_rejects_group_or_world_writable_directory(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "unsafe-root"
+    root.mkdir(mode=0o700)
+    root.chmod(0o777)
+
+    with pytest.raises(WorkspaceError, match="writable"):
+        WorkspaceManager(root)
+
+
+def test_workspace_rejects_permissions_broadened_after_creation(
+    tmp_path: Path,
+) -> None:
+    manager = WorkspaceManager(tmp_path / "workspaces")
+    workspace = manager.create("zen-work07")
+    (workspace / "private.txt").write_bytes(b"private")
+    workspace.chmod(0o755)
+
+    with pytest.raises(WorkspaceError, match="permissions"):
+        manager.read_file("zen-work07", "private.txt")
+
+
+def test_closed_workspace_manager_never_falls_back_to_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager = WorkspaceManager(tmp_path / "workspaces")
+    manager.close()
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(WorkspaceError, match="closed"):
+        manager.create("zen-closed01")
+    with pytest.raises(WorkspaceError, match="closed"):
+        manager.read_file("zen-closed01", "payload.txt")
+    assert not (tmp_path / "zen-closed01").exists()
+
+
+def test_workspace_mkdir_rejects_empty_relative_path(tmp_path: Path) -> None:
+    manager = WorkspaceManager(tmp_path / "workspaces")
+    manager.create("zen-work08")
+
+    with pytest.raises(WorkspaceError, match="directory path"):
+        manager.mkdir("zen-work08", ".")
