@@ -446,7 +446,12 @@ class ZenPlatformWSGI:
                 return self._respond(
                     start_response,
                     405,
-                    {"error": {"code": "METHOD_NOT_ALLOWED", "message": "method not allowed"}},
+                    {
+                        "error": {
+                            "code": "METHOD_NOT_ALLOWED",
+                            "message": "method not allowed",
+                        }
+                    },
                     headers + [("Allow", "POST")],
                 )
             api_key = self._bearer(environ)
@@ -479,7 +484,12 @@ class ZenPlatformWSGI:
                 return self._respond(
                     start_response,
                     405,
-                    {"error": {"code": "METHOD_NOT_ALLOWED", "message": "method not allowed"}},
+                    {
+                        "error": {
+                            "code": "METHOD_NOT_ALLOWED",
+                            "message": "method not allowed",
+                        }
+                    },
                     headers + [("Allow", expected_method)],
                 )
             api_key = self._bearer(environ)
