@@ -279,12 +279,18 @@ class RunscNoRootClient:
         if observed.absent:
             return True
         if observed.status == "running":
-            self._run(
-                "kill",
-                ("--all", container_id, "KILL"),
-                timeout=_DELETE_TIMEOUT_SECONDS,
-                max_output_bytes=_STATE_MAX_OUTPUT_BYTES,
-            )
+            try:
+                self._run(
+                    "kill",
+                    ("--all", container_id, "KILL"),
+                    timeout=_DELETE_TIMEOUT_SECONDS,
+                    max_output_bytes=_STATE_MAX_OUTPUT_BYTES,
+                )
+            except RunscNoRootError:
+                # A failed/ambiguous signal request is not a state observation.
+                # Continue to query runsc state before deciding whether cleanup
+                # succeeded or whether the object must be retained.
+                pass
             observed = self._wait_for_state(
                 container_id,
                 accepted_statuses=frozenset({"stopped"}),
@@ -295,34 +301,47 @@ class RunscNoRootClient:
         if observed.status not in {"created", "stopped"}:
             return False
 
-        self._run(
-            "delete",
-            (container_id,),
-            timeout=_DELETE_TIMEOUT_SECONDS,
-            max_output_bytes=_STATE_MAX_OUTPUT_BYTES,
-        )
+        try:
+            self._run(
+                "delete",
+                (container_id,),
+                timeout=_DELETE_TIMEOUT_SECONDS,
+                max_output_bytes=_STATE_MAX_OUTPUT_BYTES,
+            )
+        except RunscNoRootError:
+            # Verify absence independently even if the delete request failed.
+            pass
         # A failed delete command may still have removed the object; always
         # perform an independent state query before deciding the postcondition.
         absent = self._wait_for_state(container_id, accept_absent=True)
         return absent.absent
 
-    def delete_sandbox(self, sandbox_id: str) -> bool:
-        """Delete a no-root sandbox after its workload container is absent.
+    def delete_sandbox(
+        self, sandbox_id: str, *, workload_container_id: str
+    ) -> bool:
+        """Delete a no-root sandbox only after its workload container is absent.
 
         This method deliberately does not call ``runsc kill`` on the sandbox
         ID: no-root-container sandboxes have no init process to signal.
         """
         sandbox_id = self._validate_id(sandbox_id)
+        workload_container_id = self._validate_id(workload_container_id)
+        if not self.state(workload_container_id).absent:
+            return False
         observed = self.state(sandbox_id)
         if observed.absent:
             return True
         if observed.status not in {"running", "stopped"}:
             return False
-        self._run(
-            "delete",
-            (sandbox_id,),
-            timeout=_DELETE_TIMEOUT_SECONDS,
-            max_output_bytes=_STATE_MAX_OUTPUT_BYTES,
-        )
+        try:
+            self._run(
+                "delete",
+                (sandbox_id,),
+                timeout=_DELETE_TIMEOUT_SECONDS,
+                max_output_bytes=_STATE_MAX_OUTPUT_BYTES,
+            )
+        except RunscNoRootError:
+            # The following state read is authoritative, not the command result.
+            pass
         absent = self._wait_for_state(sandbox_id, accept_absent=True)
         return absent.absent
