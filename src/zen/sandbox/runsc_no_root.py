@@ -21,6 +21,7 @@ from pathlib import Path
 from .execution_backend import GuestExecutionRequest
 from .contracts import SandboxOutputCollector
 from .gvisor_backend import _bounded_run
+from .network_policy import NetworkPolicy
 
 _RUNSC_ID = re.compile(r"zen-[A-Za-z0-9_-]{1,58}\Z")
 _STATE_TIMEOUT_SECONDS = 5.0
@@ -84,6 +85,17 @@ class RunscNoRootClient:
         self.runsc_path = binary
         self.runtime_root = root
         self._command_runner = command_runner or _bounded_run
+
+    @staticmethod
+    def validate_network_policy(policy: NetworkPolicy) -> None:
+        """Accept deny-all only; no allowlist is silently downgraded."""
+        if type(policy) is not NetworkPolicy:
+            raise TypeError("policy must be a NetworkPolicy")
+        if policy.destinations:
+            raise RunscNoRootError(
+                "this runsc adapter enforces network=none; egress allowlists "
+                "require a separately verified host network policy backend"
+            )
 
     @staticmethod
     def _validate_id(object_id: str) -> str:
