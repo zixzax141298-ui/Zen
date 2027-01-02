@@ -132,9 +132,7 @@ def test_api_key_creation_cannot_escalate_caller_scopes(tmp_path):
 def test_api_key_routes_require_manage_scope(tmp_path):
     app, _manager_key = build_app(tmp_path)
     identity = app._gateway.identity
-    reader = identity.issue_key(
-        "acme", "agent-a", frozenset({"executions:read"}), 600
-    )
+    reader = identity.issue_key("acme", "agent-a", frozenset({"executions:read"}), 600)
     status, body = request(app, "GET", "/v1/api-keys", key=reader)
     assert status == 403
     assert body["error"]["code"] == "FORBIDDEN"
