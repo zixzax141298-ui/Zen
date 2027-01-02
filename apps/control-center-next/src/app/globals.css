@@ -4,7 +4,7 @@
 
 /* =============================================
    ZEN CONTROL CENTER
-   Identity: deep black + controlled purple
+   Identity: graphite + sage + sand
    Posture: Isolate · Execute · Prove
    Not a competitor landing page.
    ============================================= */
@@ -12,22 +12,23 @@
 :root {
   color-scheme: dark;
   /* Surfaces — pure depth */
-  --bg: #030306;
-  --surface: #0a0a10;
-  --surface-2: #101018;
-  --text: #ececf4;
-  --muted: #7a7a90;
-  --line: #1a1a26;
+  --bg: #0b100d;
+  --surface: #121a14;
+  --surface-2: #1b251d;
+  --text: #edf2e9;
+  --muted: #9aa696;
+  --line: #2b382c;
 
-  /* Brand — purple is the only accent identity */
-  --purple: #7c5cfc;
-  --purple-strong: #9b7dff;
-  --purple-soft: rgba(124, 92, 252, 0.14);
-  --purple-glow: rgba(124, 92, 252, 0.28);
+  /* Brand — sage is the primary identity */
+  --purple: #91a47d;
+  --purple-strong: #b5c59f;
+  --purple-soft: rgba(145, 164, 125, 0.14);
+  --purple-glow: rgba(145, 164, 125, 0.28);
 
   /* Semantic only (not brand) */
-  --sage: #3dd68c;
-  --sage-soft: rgba(61, 214, 140, 0.12);
+  --sage: #91a47d;
+  --sage-strong: #b5c59f;
+  --sage-soft: rgba(145, 164, 125, 0.13);
   --gold: #d4a84b;          /* PROVEN only */
   --gold-soft: rgba(212, 168, 75, 0.12);
   --terracotta: #ef6b6b;    /* deny / fail only */
@@ -40,17 +41,18 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f6f6fa;
+  --bg: #f3f2ea;
   --surface: #ffffff;
-  --surface-2: #f0f0f6;
-  --text: #101018;
-  --muted: #6a6a80;
-  --line: #e2e2ec;
-  --purple: #6d4ef2;
-  --purple-strong: #5b3fd4;
-  --purple-soft: rgba(109, 78, 242, 0.1);
-  --purple-glow: rgba(109, 78, 242, 0.2);
-  --sage: #059669;
+  --surface-2: #e9e9df;
+  --text: #1b251d;
+  --muted: #687166;
+  --line: #d9ddd0;
+  --purple: #718663;
+  --purple-strong: #4e6747;
+  --purple-soft: rgba(100, 123, 87, 0.1);
+  --purple-glow: rgba(100, 123, 87, 0.2);
+  --sage: #647b57;
+  --sage-strong: #496b43;
   --sage-soft: rgba(5, 150, 105, 0.1);
   --gold: #b45309;
   --gold-soft: rgba(180, 83, 9, 0.08);
@@ -75,10 +77,10 @@ body {
 }
 button, input, select, textarea { font: inherit; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
-  outline: 2px solid var(--purple);
+  outline: 2px solid var(--sage);
   outline-offset: 3px;
 }
-::selection { background: var(--purple); color: white; }
+::selection { background: var(--sage); color: #10170f; }
 .font-mono { font-family: var(--font-mono); }
 a { color: inherit; text-decoration: none; }
 
@@ -98,11 +100,11 @@ a { color: inherit; text-decoration: none; }
   50%      { opacity: 0.85; }
 }
 @keyframes status-breathe {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(61, 214, 140, 0.45); }
-  50%      { box-shadow: 0 0 0 5px rgba(61, 214, 140, 0); }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(145, 164, 125, 0.45); }
+  50%      { box-shadow: 0 0 0 5px rgba(145, 164, 125, 0); }
 }
 
-/* ---------- Shell: deep black + purple atmosphere only ---------- */
+/* ---------- Shell: layered graphite + sage atmosphere ---------- */
 .zen-shell {
   position: relative;
   min-height: 100vh;
@@ -111,16 +113,16 @@ a { color: inherit; text-decoration: none; }
   isolation: isolate;
   overflow-x: hidden;
 }
-/* Primary atmospheric layer — purple only */
+/* Primary atmospheric layer — sage */
 .zen-shell::before {
   content: "";
   position: fixed;
   inset: -15%;
   z-index: -2;
   background:
-    radial-gradient(ellipse 85% 55% at 12% 8%, rgba(124, 92, 252, 0.2), transparent 55%),
-    radial-gradient(ellipse 60% 45% at 88% 15%, rgba(124, 92, 252, 0.1), transparent 50%),
-    radial-gradient(ellipse 50% 35% at 50% 95%, rgba(124, 92, 252, 0.07), transparent 50%);
+    radial-gradient(ellipse 85% 55% at 12% 8%, rgba(145, 164, 125, 0.2), transparent 55%),
+    radial-gradient(ellipse 60% 45% at 88% 15%, rgba(145, 164, 125, 0.1), transparent 50%),
+    radial-gradient(ellipse 50% 35% at 50% 95%, rgba(145, 164, 125, 0.07), transparent 50%);
   background-size: 160% 160%;
   animation: mesh-drift 26s ease-in-out infinite;
   pointer-events: none;
@@ -131,7 +133,7 @@ a { color: inherit; text-decoration: none; }
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: radial-gradient(circle at 65% 45%, rgba(124, 92, 252, 0.05), transparent 42%);
+  background: radial-gradient(circle at 65% 45%, rgba(145, 164, 125, 0.05), transparent 42%);
   animation: mesh-drift 34s ease-in-out infinite reverse;
   pointer-events: none;
 }
@@ -157,7 +159,7 @@ a { color: inherit; text-decoration: none; }
   padding: 0 16px;
   border-bottom: 1px solid var(--line);
 }
-/* Logo: purple system only — no rainbow */
+/* Logo: restrained sage system */
 .zen-logo {
   display: grid;
   width: 30px;
@@ -165,12 +167,12 @@ a { color: inherit; text-decoration: none; }
   place-items: center;
   border-radius: 7px;
   color: white;
-  background: linear-gradient(145deg, #6d4ef2 0%, #7c5cfc 40%, #9b7dff 100%);
+  background: linear-gradient(145deg, #718663 0%, #91a47d 40%, #b5c59f 100%);
   background-size: 160% 160%;
   animation: gradient-flow 10s ease infinite;
   box-shadow:
-    0 0 0 1px rgba(124, 92, 252, 0.45),
-    0 4px 16px rgba(124, 92, 252, 0.3);
+    0 0 0 1px rgba(145, 164, 125, 0.45),
+    0 4px 16px rgba(145, 164, 125, 0.3);
 }
 .zen-nav { overflow: auto; flex: 1; padding: 16px 10px; }
 .zen-nav-group { margin: 0 0 18px; }
@@ -199,19 +201,19 @@ a { color: inherit; text-decoration: none; }
   color: var(--text);
 }
 .zen-nav-link.active {
-  background: var(--purple-soft);
-  color: var(--purple-strong);
-  border-left: 2px solid var(--purple);
+  background: var(--sage-soft);
+  color: var(--sage-strong);
+  border-left: 2px solid var(--sage);
 }
 
-/* Connection — restrained purple */
+/* Connection — restrained sage */
 .zen-connection-pill {
   position: relative;
   margin: 12px 12px 0;
   padding: 8px 10px;
   border-radius: 7px;
   background: var(--purple-soft);
-  border: 1px solid rgba(124, 92, 252, 0.22);
+  border: 1px solid rgba(145, 164, 125, 0.22);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -258,7 +260,7 @@ a { color: inherit; text-decoration: none; }
   background: color-mix(in srgb, var(--bg) 86%, transparent);
   backdrop-filter: blur(14px);
 }
-/* Single purple hairline — not a multi-color stripe */
+/* Single sage hairline — restrained technical accent */
 .zen-topbar::after {
   content: "";
   position: absolute;
@@ -267,8 +269,8 @@ a { color: inherit; text-decoration: none; }
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(124, 92, 252, 0.5) 40%,
-    rgba(124, 92, 252, 0.15) 70%,
+    rgba(145, 164, 125, 0.5) 40%,
+    rgba(145, 164, 125, 0.15) 70%,
     transparent 100%
   );
   opacity: 0.8;
@@ -303,11 +305,17 @@ a { color: inherit; text-decoration: none; }
 .zen-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .zen-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .zen-card {
+  position: relative;
   min-width: 0;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--surface);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--surface) 96%, var(--sage-soft)), var(--surface));
   box-shadow: var(--shadow);
+  transition: border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+.zen-card:hover {
+  border-color: color-mix(in srgb, var(--sage) 38%, var(--line));
+  transform: translateY(-1px);
 }
 .zen-card-head {
   display: flex;
@@ -343,7 +351,7 @@ a { color: inherit; text-decoration: none; }
   color: var(--muted);
   font-size: 10px;
 }
-/* Highlight: purple border only */
+/* Highlight: sage border only */
 .zen-metric-highlight {
   position: relative;
   background: var(--surface);
@@ -355,7 +363,7 @@ a { color: inherit; text-decoration: none; }
   inset: 0;
   border-radius: inherit;
   padding: 1px;
-  background: linear-gradient(135deg, #7c5cfc, #9b7dff, #7c5cfc);
+  background: linear-gradient(135deg, #91a47d, #b5c59f, #91a47d);
   background-size: 200% 200%;
   animation: gradient-flow 9s linear infinite;
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
@@ -380,7 +388,7 @@ a { color: inherit; text-decoration: none; }
   text-transform: uppercase;
 }
 .zen-badge.sage {
-  border-color: rgba(61, 214, 140, 0.28);
+  border-color: rgba(145, 164, 125, 0.3);
   background: var(--sage-soft);
   color: var(--sage);
 }
@@ -395,7 +403,7 @@ a { color: inherit; text-decoration: none; }
   color: var(--gold);
 }
 .zen-badge.purple {
-  border-color: rgba(124, 92, 252, 0.32);
+  border-color: rgba(145, 164, 125, 0.32);
   background: var(--purple-soft);
   color: var(--purple-strong);
 }
@@ -419,16 +427,16 @@ a { color: inherit; text-decoration: none; }
 }
 .zen-btn:hover:not(:disabled) {
   transform: translateY(-1px);
-  border-color: var(--purple);
+  border-color: var(--sage);
 }
-/* Primary: controlled purple — not orange, not rainbow */
+/* Primary: controlled sage — sand remains a supporting neutral */
 .zen-btn.primary {
   border: none;
-  background: linear-gradient(120deg, #6d4ef2, #7c5cfc, #8b6cff, #7c5cfc, #6d4ef2);
+  background: linear-gradient(120deg, #718663, #91a47d, #c0cda9, #91a47d, #718663);
   background-size: 200% 100%;
   animation: gradient-flow 8s ease infinite;
   color: white;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(124, 92, 252, 0.35);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(145, 164, 125, 0.35);
 }
 .zen-btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
 .zen-btn:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -489,12 +497,21 @@ a { color: inherit; text-decoration: none; }
   gap: 7px;
 }
 .zen-flow-node {
+  position: relative;
   min-width: 0;
+  overflow: hidden;
   padding: 11px 7px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--surface-2);
+  background: linear-gradient(145deg, var(--surface-2), color-mix(in srgb, var(--surface-2) 88%, var(--sage-soft)));
   text-align: center;
+}
+.zen-flow-node::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-top: 1px solid color-mix(in srgb, var(--sage) 34%, transparent);
+  pointer-events: none;
 }
 .zen-flow-node b { display: block; margin-top: 6px; font-size: 10px; }
 .zen-flow-node small {
@@ -515,7 +532,7 @@ a { color: inherit; text-decoration: none; }
 .zen-callout {
   padding: 11px 13px;
   border: 1px solid var(--line);
-  border-left: 3px solid var(--purple);
+  border-left: 3px solid var(--sage);
   border-radius: 6px;
   background: var(--surface-2);
   color: var(--muted);
