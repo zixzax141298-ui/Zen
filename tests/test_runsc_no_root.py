@@ -25,7 +25,9 @@ class FakeRunsc:
         self.states = states
         self.calls: list[list[str]] = []
 
-    def __call__(self, argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+    def __call__(
+        self, argv: list[str], **kwargs: Any
+    ) -> subprocess.CompletedProcess[bytes]:
         self.calls.append(list(argv))
         command = argv[3]
         arguments = argv[4:]
@@ -46,7 +48,9 @@ class FakeRunsc:
         return subprocess.CompletedProcess(argv, 0, b"", b"")
 
 
-def _result(argv: list[str], payload: dict[str, str]) -> subprocess.CompletedProcess[bytes]:
+def _result(
+    argv: list[str], payload: dict[str, str]
+) -> subprocess.CompletedProcess[bytes]:
     return subprocess.CompletedProcess(
         argv, 0, json.dumps(payload).encode("utf-8"), b""
     )
