@@ -257,7 +257,16 @@ def test_ext4_provider_applies_and_reads_back_project_quota(
     assert evidence.verified is True
     assert evidence.enforced_bytes == 64 * 1024 * 1024
     assert evidence.source == "ext4_project_quota:100"
-    assert runner.calls[0][1:] == ["-R", "-p", "100", str(workspace)]
+    assert runner.calls[0][1:] == [
+        str(workspace),
+        "-xdev",
+        "-exec",
+        "chattr",
+        "-p",
+        "100",
+        "{}",
+        "+",
+    ]
     assert runner.calls[1][1:] == [
         str(workspace),
         "-xdev",
