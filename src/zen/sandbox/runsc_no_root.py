@@ -272,11 +272,13 @@ class RunscNoRootClient:
                 timeout=_DELETE_TIMEOUT_SECONDS,
                 max_output_bytes=_STATE_MAX_OUTPUT_BYTES,
             )
-            if result.returncode != 0:
-                return False
             observed = self._wait_for_state(
-                container_id, accepted_statuses=frozenset({"stopped"})
+                container_id,
+                accepted_statuses=frozenset({"stopped"}),
+                accept_absent=True,
             )
+            if observed.absent:
+                return True
         if observed.status not in {"created", "stopped"}:
             return False
 
