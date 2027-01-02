@@ -32,7 +32,10 @@ class Service:
 
     def get(self, principal, execution_id):
         for view in self.records.values():
-            if view.tenant_id == principal.tenant_id and view.execution_id == execution_id:
+            if (
+                view.tenant_id == principal.tenant_id
+                and view.execution_id == execution_id
+            ):
                 return view
         return None
 
@@ -54,8 +57,23 @@ def build_app():
     return create_wsgi_app(Gateway(identity, policy, service)), key
 
 
-def request(app, method, path, *, body=None, key=None, idempotency=None, content_type="application/json"):
-    raw = b"" if body is None else body if isinstance(body, bytes) else json.dumps(body).encode()
+def request(
+    app,
+    method,
+    path,
+    *,
+    body=None,
+    key=None,
+    idempotency=None,
+    content_type="application/json",
+):
+    raw = (
+        b""
+        if body is None
+        else body
+        if isinstance(body, bytes)
+        else json.dumps(body).encode()
+    )
     environ = {
         "REQUEST_METHOD": method,
         "PATH_INFO": path,
@@ -117,7 +135,9 @@ def test_authentication_is_required_and_never_uses_query_credentials():
 
 def test_duplicate_json_keys_are_rejected_before_gateway():
     app, key = build_app()
-    raw = b'{"runtime":"python","runtime":"python","runtime_version":"3.12","source":"x"}'
+    raw = (
+        b'{"runtime":"python","runtime":"python","runtime_version":"3.12","source":"x"}'
+    )
     status, _, body = request(
         app, "POST", "/v1/executions", body=raw, key=key, idempotency="request-0001"
     )
@@ -138,8 +158,13 @@ def test_wrong_method_and_unknown_route_are_not_dispatched():
 def test_content_type_and_body_size_are_bounded():
     app, key = build_app()
     status, _, body = request(
-        app, "POST", "/v1/executions", body={"source": "x"},
-        key=key, idempotency="request-0001", content_type="text/plain"
+        app,
+        "POST",
+        "/v1/executions",
+        body={"source": "x"},
+        key=key,
+        idempotency="request-0001",
+        content_type="text/plain"
     )
     assert status == 415
     assert body["error"]["code"] == "UNSUPPORTED_MEDIA_TYPE"
