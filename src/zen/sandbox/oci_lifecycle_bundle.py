@@ -17,7 +17,6 @@ from typing import Any
 from .execution_backend import ExecutionResourceSpec
 from .image_resolver import ResolvedImage
 from .oci_bundle import (
-    OCIBundleError,
     _encode_bounded_oci_json,
     _link_fd_exclusive_at,
     _snapshot_oci_json,
