@@ -239,6 +239,32 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   # ============================================================
+  # 5. TYPESCRIPT SDK
+  # ============================================================
+
+  typescript-sdk:
+    name: TypeScript SDK Build and Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Install TypeScript and run SDK tests
+        working-directory: sdk/typescript
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false typescript@5.7.2
+          npm test
+  # ============================================================
   # 4. RUST RUNTIME IMAGE
   # ============================================================
 
@@ -614,6 +640,7 @@ jobs:
       - python-quality
       - python-package
       - python-sdk-package
+      - typescript-sdk
       - rust-runtime-image
       - rust-llvm
       - dashboard
@@ -628,6 +655,7 @@ jobs:
           QUALITY_RESULT: ${{ needs.python-quality.result }}
           PACKAGE_RESULT: ${{ needs.python-package.result }}
           SDK_RESULT: ${{ needs.python-sdk-package.result }}
+          TS_SDK_RESULT: ${{ needs.typescript-sdk.result }}
           RUNTIME_RESULT: ${{ needs.rust-runtime-image.result }}
           LLVM_RESULT: ${{ needs.rust-llvm.result }}
           DASHBOARD_RESULT: ${{ needs.dashboard.result }}
@@ -645,6 +673,7 @@ jobs:
             echo "| Python quality (Ruff) | $QUALITY_RESULT |"
             echo "| Python package | $PACKAGE_RESULT |"
             echo "| Python SDK package | $SDK_RESULT |"
+            echo "| TypeScript SDK | $TS_SDK_RESULT |"
             echo "| Rust runtime image | $RUNTIME_RESULT |"
             echo "| Rust LLVM backend | $LLVM_RESULT |"
             echo "| Control Center | $DASHBOARD_RESULT |"
@@ -655,6 +684,7 @@ jobs:
           test "$QUALITY_RESULT" = "success"
           test "$PACKAGE_RESULT" = "success"
           test "$SDK_RESULT" = "success"
+          test "$TS_SDK_RESULT" = "success"
           test "$RUNTIME_RESULT" = "success"
           test "$LLVM_RESULT" = "success"
           test "$DASHBOARD_RESULT" = "success"
