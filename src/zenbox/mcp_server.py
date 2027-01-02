@@ -10,7 +10,6 @@ import json
 import os
 import sys
 from collections.abc import Callable, Mapping
-from typing import Any
 
 from .client import Zenbox, ZenboxAPIError, ZenboxError
 
@@ -132,7 +131,6 @@ def handle_message(
         return _jsonrpc_error(request_id, -32602, "invalid tool arguments")
 
     try:
-        client = client_factory(environ if environ is not None else os.environ)
         if name == "zenbox_create_execution":
             allowed = {
                 "runtime",
@@ -144,6 +142,7 @@ def handle_message(
             }
             if not set(arguments) <= allowed:
                 return _jsonrpc_error(request_id, -32602, "unknown tool argument")
+            client = client_factory(environ if environ is not None else os.environ)
             result = client.create_execution(
                 runtime=arguments.get("runtime"),
                 runtime_version=arguments.get("runtime_version"),
@@ -155,10 +154,12 @@ def handle_message(
         elif name == "zenbox_get_execution":
             if set(arguments) != {"execution_id"}:
                 return _jsonrpc_error(request_id, -32602, "invalid tool arguments")
+            client = client_factory(environ if environ is not None else os.environ)
             result = client.get_execution(arguments["execution_id"])
         elif name == "zenbox_cancel_execution":
             if set(arguments) != {"execution_id"}:
                 return _jsonrpc_error(request_id, -32602, "invalid tool arguments")
+            client = client_factory(environ if environ is not None else os.environ)
             result = client.cancel_execution(arguments["execution_id"])
         else:
             return _jsonrpc_error(request_id, -32602, "unknown tool")
