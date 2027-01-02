@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -73,7 +74,7 @@ class RunscNoRootClient:
             root_info = root.lstat()
             if not os.path.isfile(binary) or not os.access(binary, os.X_OK):
                 raise RunscNoRootError("runsc binary is not executable")
-            if root.is_symlink() or not root_info or not root.is_dir():
+            if stat.S_ISLNK(root_info.st_mode) or not stat.S_ISDIR(root_info.st_mode):
                 raise RunscNoRootError("runsc runtime root must be a real directory")
             root = root.resolve(strict=True)
         except RunscNoRootError:
@@ -200,7 +201,7 @@ class RunscNoRootClient:
             "exec",
             arguments,
             timeout=float(timeout_seconds),
-            max_output_bytes=output._limit,
+            max_output_bytes=1024 * 1024,
             stdin_data=request.stdin,
             stdout_collector=output.write_stdout,
             stderr_collector=output.write_stderr,
@@ -276,7 +277,7 @@ class RunscNoRootClient:
             observed = self._wait_for_state(
                 container_id, accepted_statuses=frozenset({"stopped"})
             )
-        if not observed.stopped:
+        if observed.status not in {"created", "stopped"}:
             return False
 
         result = self._run(
