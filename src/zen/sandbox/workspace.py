@@ -12,7 +12,7 @@ import stat
 import uuid
 from pathlib import Path
 
-_WORKSPACE_ID = re.compile(r"zen-[A-Za-z0-9_-]{1,58}\Z")
+_WORKSPACE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
 
 
 class WorkspaceError(RuntimeError):
@@ -25,10 +25,18 @@ class WorkspaceManager:
     def __init__(self, root: str | Path, *, max_file_bytes: int = 8 * 1024 * 1024):
         if type(max_file_bytes) is not int or max_file_bytes <= 0:
             raise ValueError("max_file_bytes must be a positive integer")
-        self.root = Path(root).expanduser().resolve()
-        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if not self.root.is_dir() or self.root.is_symlink():
+        raw_root = Path(root).expanduser()
+        try:
+            raw_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            root_info = raw_root.lstat()
+        except OSError as exc:
+            raise WorkspaceError("workspace root is unavailable") from exc
+        if not stat.S_ISDIR(root_info.st_mode) or stat.S_ISLNK(root_info.st_mode):
             raise WorkspaceError("workspace root must be a real directory")
+        try:
+            self.root = raw_root.resolve(strict=True)
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise WorkspaceError("workspace root cannot be resolved safely") from exc
         self.max_file_bytes = max_file_bytes
 
     @staticmethod

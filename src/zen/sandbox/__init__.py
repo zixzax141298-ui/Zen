@@ -36,6 +36,25 @@ from .policy import SandboxPolicy
 from .resource_manager import ResourceLimits, limits_for_policy
 from .runtime import SandboxRuntime
 from .workspace import WorkspaceError, WorkspaceManager
+from .image_resolver import (
+    ImageArtifact,
+    ImageResolutionError,
+    ImageResolver,
+    LocalImageResolver,
+    ResolvedImage,
+)
+from .runsc_no_root import (
+    RunscNoRootClient,
+    RunscNoRootError,
+    RunscNoRootInterrupted,
+    RunscObjectState,
+)
+from .oci_lifecycle_bundle import (
+    build_no_root_sandbox_config,
+    build_workload_container_config,
+    validate_init_process,
+    write_lifecycle_bundle,
+)
 from .network_policy import (
     NetworkDestination,
     NetworkEnforcementEvidence,
@@ -79,6 +98,19 @@ __all__ = [
     "GVisorBackend",
     "GVisorHostProbe",
     "HostCapabilityEvidence",
+    "ImageArtifact",
+    "ImageResolutionError",
+    "ImageResolver",
+    "LocalImageResolver",
+    "ResolvedImage",
+    "RunscNoRootClient",
+    "RunscNoRootError",
+    "RunscNoRootInterrupted",
+    "RunscObjectState",
+    "build_no_root_sandbox_config",
+    "build_workload_container_config",
+    "validate_init_process",
+    "write_lifecycle_bundle",
     "SandboxExecutionError",
     "SandboxPolicy",
     "ResourceLimits",
