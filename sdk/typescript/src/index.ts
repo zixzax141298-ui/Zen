@@ -186,8 +186,12 @@ export class Zenbox {
     keyId: string,
     input: { ttl_seconds: number; overlap_seconds?: number },
   ): Promise<CreatedApiKey> {
-    if (!Number.isFinite(input.ttl_seconds) || input.ttl_seconds <= 0) {
-      throw new TypeError("ttl_seconds must be a finite positive number");
+    if (
+      !Number.isFinite(input.ttl_seconds) ||
+      input.ttl_seconds <= 0 ||
+      input.ttl_seconds > MAX_API_KEY_TTL_SECONDS
+    ) {
+      throw new TypeError("ttl_seconds must be finite and within the supported lifetime");
     }
     if (
       input.overlap_seconds !== undefined &&
