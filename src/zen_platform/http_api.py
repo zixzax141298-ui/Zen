@@ -460,7 +460,12 @@ class ZenPlatformWSGI:
                 return self._respond(
                     start_response,
                     401,
-                    {"error": {"code": "UNAUTHORIZED", "message": "authentication failed"}},
+                    {
+                        "error": {
+                            "code": "UNAUTHORIZED",
+                            "message": "authentication failed",
+                        }
+                    },
                     headers + [("WWW-Authenticate", "Bearer")],
                 )
             idempotency_key = environ.get("HTTP_IDEMPOTENCY_KEY")
@@ -498,7 +503,12 @@ class ZenPlatformWSGI:
                 return self._respond(
                     start_response,
                     401,
-                    {"error": {"code": "UNAUTHORIZED", "message": "authentication failed"}},
+                    {
+                        "error": {
+                            "code": "UNAUTHORIZED",
+                            "message": "authentication failed",
+                        }
+                    },
                     headers + [("WWW-Authenticate", "Bearer")],
                 )
             response = (
