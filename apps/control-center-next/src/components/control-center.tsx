@@ -7,7 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Activity, Boxes, ChevronRight, CircleAlert, Cloud, Cpu, Database, FileCheck,
   Fingerprint, Lock, Menu, Moon, Network, RefreshCw, Search, Server, ShieldCheck,
-  Sun, UserCircle, X,
+  Sun, UserCircle, X, ArrowUp,
 } from "lucide-react";
 import { navigation, sectionTitles } from "@/lib/navigation";
 import { zenApi } from "@/lib/zen-api";
@@ -36,20 +36,64 @@ const pageMeta: Record<Section, { eyebrow: string; description: string }> = {
   billing: { eyebrow: "RESOURCE USAGE / 11", description: "Non-financial operational consumption. Monetary amounts are intentionally excluded." },
   settings: { eyebrow: "ORGANIZATION / 12", description: "Workspace preferences, language, appearance and organization configuration." },
 };
-function Badge({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "sage" | "warn" }) {
+function updateCardPointer(event: React.PointerEvent<HTMLElement>) {
+  if (event.pointerType !== "mouse" || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+  const rect = event.currentTarget.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+
+  const x = event.clientX - rect.left;
+  const y = event.clientY - rect.top;
+  const tiltX = ((y / rect.height) - 0.5) * -4;
+  const tiltY = ((x / rect.width) - 0.5) * 4;
+
+  event.currentTarget.style.setProperty("--zen-pointer-x", `${x}px`);
+  event.currentTarget.style.setProperty("--zen-pointer-y", `${y}px`);
+  event.currentTarget.style.setProperty("--zen-tilt-x", `${tiltX}deg`);
+  event.currentTarget.style.setProperty("--zen-tilt-y", `${tiltY}deg`);
+}
+
+function resetCardPointer(event: React.PointerEvent<HTMLElement>) {
+  event.currentTarget.style.setProperty("--zen-pointer-x", "50%");
+  event.currentTarget.style.setProperty("--zen-pointer-y", "50%");
+  event.currentTarget.style.setProperty("--zen-tilt-x", "0deg");
+  event.currentTarget.style.setProperty("--zen-tilt-y", "0deg");
+}
+
+function updateMagneticButton(event: React.PointerEvent<HTMLButtonElement>) {
+  if (event.pointerType !== "mouse" || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+  const rect = event.currentTarget.getBoundingClientRect();
+  const dx = (event.clientX - (rect.left + rect.width / 2)) * 0.14;
+  const dy = (event.clientY - (rect.top + rect.height / 2)) * 0.14;
+  const clamp = (value: number) => Math.max(-6, Math.min(6, value));
+
+  event.currentTarget.style.setProperty("--zen-magnetic-x", `${clamp(dx)}px`);
+  event.currentTarget.style.setProperty("--zen-magnetic-y", `${clamp(dy)}px`);
+}
+
+function resetMagneticButton(event: React.PointerEvent<HTMLButtonElement>) {
+  event.currentTarget.style.setProperty("--zen-magnetic-x", "0px");
+  event.currentTarget.style.setProperty("--zen-magnetic-y", "0px");
+}
+
+function Badge({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "sage" | "warn" | "gold" }) {
   return <span className={`zen-badge ${tone}`}>{children}</span>;
 }
 function Card({ title, subtitle, children, action }: { title: string; subtitle?: string; children: React.ReactNode; action?: React.ReactNode }) {
-  return <section className="zen-card"><div className="zen-card-head"><div><div className="zen-card-title">{title}</div>{subtitle && <div className="zen-card-subtitle">{subtitle}</div>}</div>{action}</div><div className="zen-card-body">{children}</div></section>;
+  return <section className="zen-card" onPointerMove={updateCardPointer} onPointerLeave={resetCardPointer}><div className="zen-card-head"><div><div className="zen-card-title">{title}</div>{subtitle && <div className="zen-card-subtitle">{subtitle}</div>}</div>{action}</div><div className="zen-card-body">{children}</div></section>;
 }
 function Empty({ label, detail }: { label: string; detail: string }) {
   return <div className="zen-empty"><div><Database size={23} strokeWidth={1.5} style={{ margin: "0 auto", opacity: .55 }} /><strong>{label}</strong><span>{detail}</span></div></div>;
 }
 function Metric({ label, value, detail, icon: Icon, warning = false }: { label: string; value: string; detail: string; icon: LucideIcon; warning?: boolean }) {
-  return <div className="zen-card zen-metric"><div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span className="zen-metric-label">{label}</span><Icon size={17} strokeWidth={1.6} style={{ color: warning ? "var(--terracotta)" : "var(--sage)" }} /></div><div className="zen-metric-value">{value}</div><div className="zen-metric-foot">{detail}</div></div>;
+  return <div className="zen-card zen-metric" onPointerMove={updateCardPointer} onPointerLeave={resetCardPointer}><div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span className="zen-metric-label">{label}</span><Icon size={17} strokeWidth={1.6} style={{ color: warning ? "var(--terracotta)" : "var(--accent)" }} /></div><div className="zen-metric-value">{value}</div><div className="zen-metric-foot">{detail}</div></div>;
 }
 function Status({ value }: { value: string }) {
-  const tone = value === "PROVEN" || value === "RUNNING" || value === "SUCCEEDED" ? "sage" : value === "FAILED" || value === "DENY" ? "warn" : "neutral";
+  const upper = value.toUpperCase();
+  let tone: "neutral" | "sage" | "warn" | "gold" = "neutral";
+  if (upper === "PROVEN") tone = "gold";
+  else if (["RUNNING", "SUCCEEDED", "AUTHENTICATED"].includes(upper)) tone = "sage";
+  else if (["FAILED", "DENY", "ERROR", "UNKNOWN"].includes(upper)) tone = "warn";
+  else if (upper === "CONNECTED") tone = "sage";
   return <Badge tone={tone}>{value}</Badge>;
 }
 function SectionHeading({ section }: { section: Section }) {
@@ -64,7 +108,7 @@ function TrustGraph() {
     { icon: Cpu, title: "Runtime", sub: "Execution" },
     { icon: FileCheck, title: "Evidence", sub: "Attestation" },
   ];
-  return <div className="zen-flow">{nodes.map(({ icon: Icon, title, sub }) => <div className="zen-flow-node" key={title}><Icon size={19} style={{ color: "var(--sage)" }} /><b>{title}</b><small>{sub}</small></div>)}</div>;
+  return <div className="zen-flow">{nodes.map(({ icon: Icon, title, sub }) => <div className="zen-flow-node" key={title}><Icon size={19} style={{ color: "var(--sage-strong)" }} /><b>{title}</b><small>{sub}</small></div>)}</div>;
 }
 function DataTable<T extends Record<string, unknown>>({ rows, columns }: { rows: T[]; columns: Array<{ key: keyof T; label: string }> }) {
   if (!rows.length) return <Empty label="No records returned" detail="The connected service has not supplied records for this view." />;
@@ -80,7 +124,7 @@ const endpointBySection: Partial<Record<Section, () => Promise<unknown>>> = {
 
 export function ControlCenter({ section }: { section: Section }) {
   const [mobileNav, setMobileNav] = useState(false);
-  const [theme, setTheme] = useState<Theme>("light");
+  const [theme, setTheme] = useState<Theme>("dark");
   const [language, setLanguage] = useState<Language>("EN");
   const [connection, setConnection] = useState<Connection>("CHECKING");
   const [session, setSession] = useState<SessionDTO | null>(null);
@@ -96,6 +140,7 @@ export function ControlCenter({ section }: { section: Section }) {
   const [policyCpu, setPolicyCpu] = useState("1");
   const [policyPreview, setPolicyPreview] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [showBackToTop, setShowBackToTop] = useState(false);
   const loadGeneration = useRef(0);
   const t = copy[language];
   const router = useRouter();
@@ -112,6 +157,43 @@ export function ControlCenter({ section }: { section: Section }) {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  useEffect(() => {
+    const targets = document.querySelectorAll<HTMLElement>(
+      ".zen-content > .zen-grid, .zen-content > .zen-card, .zen-content > .zen-callout",
+    );
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (reduceMotion || !("IntersectionObserver" in window) || !targets.length) return;
+
+    targets.forEach((target) => target.classList.add("zen-reveal"));
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          entry.target.classList.add("is-visible");
+          observer.unobserve(entry.target);
+        });
+      },
+      { threshold: 0.08, rootMargin: "0px 0px -32px 0px" },
+    );
+
+    targets.forEach((target) => observer.observe(target));
+
+    return () => {
+      observer.disconnect();
+      targets.forEach((target) => target.classList.remove("zen-reveal", "is-visible"));
+    };
+  }, [section, connection]);
+
+  useEffect(() => {
+    const updateScrollState = () => setShowBackToTop(window.scrollY > 480);
+    updateScrollState();
+    window.addEventListener("scroll", updateScrollState, { passive: true });
+
+    return () => window.removeEventListener("scroll", updateScrollState);
+  }, []);
 
   const chooseTheme = (nextTheme: Theme) => {
     setTheme(nextTheme);
@@ -232,7 +314,7 @@ export function ControlCenter({ section }: { section: Section }) {
           <div><label className="zen-muted" style={{ display: "block", fontSize: 11, marginBottom: 5 }}>Secret scope</label><select className="zen-select" value={policySecret} onChange={(event) => { setPolicySecret(event.target.value); setPolicyPreview(false); }}><option value="NONE">None</option><option value="REFERENCES">References only</option></select></div>
         </div>
         <label className="zen-muted" style={{ display: "block", fontSize: 11, margin: "12px 0 5px" }}>Requested CPU cores</label><input className="zen-input" type="number" min="0.1" max="16" step="0.1" value={policyCpu} onChange={(event) => { setPolicyCpu(event.target.value); setPolicyPreview(false); }} />
-        <button className="zen-btn primary" style={{ marginTop: 14 }} onClick={() => setPolicyPreview(true)}>Preview policy impact</button>
+        <button className="zen-btn primary" style={{ marginTop: 14 }} onPointerMove={updateMagneticButton} onPointerLeave={resetMagneticButton} onClick={() => setPolicyPreview(true)}>Preview policy impact</button>
         {policyPreview && <div className="zen-callout" style={{ marginTop: 14 }}><b>DECISION: UNKNOWN</b><br />No policy decision service is connected. This preview does not authorize or execute the requested action.<div style={{ marginTop: 8, color: "var(--muted)" }}>Request: {policyAction} · network {policyNetwork} · secrets {policySecret} · CPU {policyCpu || "invalid"}</div></div>}
       </Card>
       <Card title="Evidence Passport" subtitle="Evidence records supplied by the connected service">
@@ -273,7 +355,7 @@ export function ControlCenter({ section }: { section: Section }) {
     <button className={`zen-mobile-overlay ${mobileNav ? "show" : ""}`} aria-label="Close navigation" onClick={() => setMobileNav(false)} />
     <aside className={`zen-sidebar ${mobileNav ? "open" : ""}`}>
       <div className="zen-brand"><div className="zen-logo" aria-hidden="true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none"><path d="M4 5H20L8 19H20" stroke="currentColor" strokeWidth="2.2" strokeLinecap="square" /><path d="M4 19H8" stroke="currentColor" strokeWidth="2.2" /></svg></div><div><div style={{ fontWeight: 800, letterSpacing: ".12em", fontSize: 13 }}>ZENBOX</div><div className="zen-muted" style={{ font: "9px var(--font-mono)", letterSpacing: ".1em" }}>CONTROL CENTER</div></div><button className="zen-btn" style={{ marginLeft: "auto", padding: "0 7px" }} onClick={() => setMobileNav(false)} aria-label="Close menu"><X size={14} /></button></div>
-      <div style={{ margin: "14px 14px 0", padding: "10px 11px", borderRadius: 9, background: "var(--sage-soft)", display: "flex", alignItems: "center", gap: 9 }}><span style={{ width: 7, height: 7, borderRadius: 99, background: connection === "CONNECTED" ? "var(--sage)" : "var(--terracotta)" }} /><div><div style={{ fontSize: 10, fontWeight: 700 }}>CONTROL PLANE</div><div className="zen-muted" style={{ font: "9px var(--font-mono)" }}>{connection === "CONNECTED" ? "CONNECTED" : t.disconnected}</div></div></div>
+      <div className="zen-connection-pill"><span className={`zen-status-dot ${connection === "CONNECTED" ? "connected" : "disconnected"}`} /><div><div style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".06em" }}>CONTROL PLANE</div><div className="zen-muted" style={{ font: "9px var(--font-mono)" }}>{connection === "CONNECTED" ? "CONNECTED" : t.disconnected}</div></div></div>
       <nav className="zen-nav" aria-label="Main navigation">
         {(["OPERATIONS", "TRUST & INFRA", "SYSTEM"] as const).map((group) => <div className="zen-nav-group" key={group}><div className="zen-nav-label">{group}</div>{navigation.filter((item) => item.group === group).map((item) => {
           const Icon = item.icon;
@@ -294,6 +376,20 @@ export function ControlCenter({ section }: { section: Section }) {
         {pageContent[section]()}
         <footer className="zen-footer"><span>ZENBOX CONTROL CENTER · FINAL MVP FOUNDATION</span><span>UNKNOWN ≠ PROVEN · CUSTOMER VIEW CONTAINS NO FINANCIAL DATA</span></footer>
       </div>
+      {showBackToTop && (
+        <button
+          type="button"
+          className="zen-back-to-top"
+          aria-label="Back to top"
+          title="Back to top"
+          onClick={() => {
+            const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
+          }}
+        >
+          <ArrowUp size={16} />
+        </button>
+      )}
     </main>
   </div>;
 }
