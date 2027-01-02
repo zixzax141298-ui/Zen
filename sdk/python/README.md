@@ -33,9 +33,12 @@ except ZenboxAPIError as error:
     print(error.status, error.code, error.request_id)
 ```
 
-The initial release supports execution create, get and cancel. It does not
-expose methods for sandbox provisioning, streaming, terminal, filesystem,
-metrics or evidence because those server endpoints are not implemented yet.
+The initial release supports API-key create, list, rotate and revoke, plus
+execution create, get and cancel. API-key lifecycle operations require an
+authenticated principal with the `api_keys:manage` scope and a durable
+identity provider. Sandbox provisioning, output streaming, terminal,
+filesystem, metrics and evidence methods are not exposed because those server
+endpoints are not implemented yet.
 
 ## MCP server
 
