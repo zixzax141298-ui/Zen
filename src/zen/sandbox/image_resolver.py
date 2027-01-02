@@ -17,8 +17,8 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Mapping, Protocol, runtime_checkable
 
-_IMAGE_REFERENCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,254}\\Z")
-_SHA256_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\\Z")
+_IMAGE_REFERENCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,254}\Z")
+_SHA256_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 
 
 class ImageResolutionError(RuntimeError):
@@ -45,8 +45,8 @@ class ImageArtifact:
             relative.is_absolute()
             or str(relative) != self.rootfs_relative_path
             or any(part in {"", ".", ".."} for part in relative.parts)
-            or "\\\\" in self.rootfs_relative_path
-            or "\\x00" in self.rootfs_relative_path
+            or "\\" in self.rootfs_relative_path
+            or "\x00" in self.rootfs_relative_path
         ):
             raise ValueError(
                 "rootfs_relative_path must be normalized and traversal-free"
