@@ -64,6 +64,14 @@ export interface ZenboxOptions {
 }
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_API_KEY_TTL_SECONDS = 30 * 24 * 60 * 60;
+const MAX_KEY_ROTATION_OVERLAP_SECONDS = 24 * 60 * 60;
+const API_KEY_SCOPES = new Set([
+  "executions:create",
+  "executions:read",
+  "executions:cancel",
+  "api_keys:manage",
+]);
 
 async function readLimitedResponse(response: Response): Promise<string> {
   const reader = response.body?.getReader();
@@ -159,12 +167,16 @@ export class Zenbox {
     if (
       !Array.isArray(input.scopes) ||
       input.scopes.length === 0 ||
-      input.scopes.some((scope) => typeof scope !== "string" || scope.length === 0) ||
+      input.scopes.some((scope) => typeof scope !== "string" || !API_KEY_SCOPES.has(scope)) ||
       new Set(input.scopes).size !== input.scopes.length
     ) {
       throw new TypeError("scopes must be a unique non-empty string list");
     }
-    if (!Number.isFinite(input.ttl_seconds) || input.ttl_seconds <= 0) {
+    if (
+      !Number.isFinite(input.ttl_seconds) ||
+      input.ttl_seconds <= 0 ||
+      input.ttl_seconds > MAX_API_KEY_TTL_SECONDS
+    ) {
       throw new TypeError("ttl_seconds must be a finite positive number");
     }
     return this.request<CreatedApiKey>("POST", "/v1/api-keys", { body: input });
@@ -179,7 +191,9 @@ export class Zenbox {
     }
     if (
       input.overlap_seconds !== undefined &&
-      (!Number.isFinite(input.overlap_seconds) || input.overlap_seconds < 0)
+      (!Number.isFinite(input.overlap_seconds) ||
+        input.overlap_seconds < 0 ||
+        input.overlap_seconds > MAX_KEY_ROTATION_OVERLAP_SECONDS)
     ) {
       throw new TypeError("overlap_seconds must be a finite non-negative number");
     }
