@@ -1,0 +1,241 @@
+"""Regression tests for no-root-container runsc command semantics."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from zen.sandbox.contracts import SandboxOutputCollector
+from zen.sandbox.execution_backend import GuestExecutionRequest
+from zen.sandbox.runsc_no_root import RunscNoRootClient
+
+
+_ABSENT_ERROR = (
+    'FetchSpec failed: loading container "zen-workload": file does not exist'
+)
+
+
+class FakeRunsc:
+    def __init__(self, states: dict[str, list[subprocess.CompletedProcess[bytes]]]):
+        self.states = states
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        self.calls.append(list(argv))
+        command = argv[3]
+        arguments = argv[4:]
+        if command == "state":
+            object_id = arguments[0]
+            responses = self.states[object_id]
+            if len(responses) > 1:
+                return responses.pop(0)
+            return responses[0]
+        if command == "exec":
+            stdout = kwargs.get("stdout_collector")
+            stderr = kwargs.get("stderr_collector")
+            if stdout is not None:
+                stdout(b"hello")
+            if stderr is not None:
+                stderr(b"warning")
+            return subprocess.CompletedProcess(argv, 7, b"hello", b"warning")
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+
+def _result(argv: list[str], payload: dict[str, str]) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.CompletedProcess(
+        argv, 0, json.dumps(payload).encode("utf-8"), b""
+    )
+
+
+def _absent(argv: list[str]) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.CompletedProcess(argv, 1, b"", _ABSENT_ERROR.encode("utf-8"))
+
+
+def _client(tmp_path: Path, runner: FakeRunsc) -> RunscNoRootClient:
+    binary = tmp_path / "runsc"
+    binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    binary.chmod(0o755)
+    root = tmp_path / "runtime"
+    root.mkdir()
+    return RunscNoRootClient(binary, root, command_runner=runner)
+
+
+def _bundle(tmp_path: Path, name: str) -> Path:
+    bundle = tmp_path / name
+    bundle.mkdir()
+    (bundle / "config.json").write_text('{"ociVersion":"1.0.2"}', encoding="utf-8")
+    return bundle
+
+
+def test_create_start_and_exec_use_distinct_sandbox_and_container_ids(
+    tmp_path: Path,
+) -> None:
+    runner = FakeRunsc({})
+    client = _client(tmp_path, runner)
+    sandbox_bundle = _bundle(tmp_path, "sandbox")
+    workload_bundle = _bundle(tmp_path, "workload")
+    output = SandboxOutputCollector(1024)
+
+    client.create_sandbox("zen-sandbox", sandbox_bundle)
+    client.start_sandbox("zen-sandbox")
+    client.create_container("zen-workload", workload_bundle)
+    client.start_container("zen-workload")
+    result = client.execute(
+        "zen-workload",
+        GuestExecutionRequest(
+            argv=("python", "-c", "print('hello')"),
+            cwd="/workspace/project",
+            environment={"MODE": "test"},
+            stdin=b"input",
+        ),
+        output,
+        timeout_seconds=2,
+    )
+
+    assert result.returncode == 7
+    assert output.stdout == b"hello"
+    assert output.stderr == b"warning"
+    assert runner.calls[0][3:] == [
+        "create",
+        "--no-root-container",
+        "--bundle",
+        str(sandbox_bundle.resolve()),
+        "zen-sandbox",
+    ]
+    assert runner.calls[2][3:] == [
+        "create",
+        "--bundle",
+        str(workload_bundle.resolve()),
+        "zen-workload",
+    ]
+    exec_args = runner.calls[4][3:]
+    assert exec_args[:5] == [
+        "exec",
+        "--cwd",
+        "/workspace/project",
+        "--env",
+        "MODE=test",
+    ]
+    assert exec_args[5:] == [
+        "zen-workload",
+        "python",
+        "-c",
+        "print('hello')",
+    ]
+
+
+def test_state_only_accepts_exact_runsc_absence_message(tmp_path: Path) -> None:
+    runner = FakeRunsc(
+        {
+            "zen-workload": [
+                subprocess.CompletedProcess(
+                    [], 1, b"", _ABSENT_ERROR.encode("utf-8")
+                )
+            ]
+        }
+    )
+    state = _client(tmp_path, runner).state("zen-workload")
+
+    assert state.absent is True
+    assert state.status is None
+
+
+def test_state_unknown_is_not_misreported_as_absent(tmp_path: Path) -> None:
+    runner = FakeRunsc(
+        {
+            "zen-workload": [
+                subprocess.CompletedProcess([], 1, b"", b"permission denied")
+            ]
+        }
+    )
+    state = _client(tmp_path, runner).state("zen-workload")
+
+    assert state.absent is False
+    assert state.status is None
+
+
+def test_terminate_container_verifies_stopped_then_absent(tmp_path: Path) -> None:
+    runner = FakeRunsc(
+        {
+            "zen-workload": [
+                _result([], {"status": "running"}),
+                _result([], {"status": "stopped"}),
+                _absent([]),
+            ]
+        }
+    )
+    client = _client(tmp_path, runner)
+
+    assert client.terminate_container("zen-workload") is True
+    commands = [call[3] for call in runner.calls]
+    assert commands == ["state", "kill", "state", "delete", "state"]
+    assert runner.calls[1][4:] == ["--all", "zen-workload", "KILL"]
+
+
+def test_terminate_container_fails_closed_on_unknown_state(tmp_path: Path) -> None:
+    runner = FakeRunsc(
+        {
+            "zen-workload": [
+                subprocess.CompletedProcess([], 1, b"", b"state unavailable")
+            ]
+        }
+    )
+    client = _client(tmp_path, runner)
+
+    assert client.terminate_container("zen-workload") is False
+    assert [call[3] for call in runner.calls] == ["state"]
+
+
+def test_delete_sandbox_never_sends_kill_to_sandbox_id(tmp_path: Path) -> None:
+    runner = FakeRunsc(
+        {
+            "zen-sandbox": [
+                _result([], {"status": "running"}),
+                _absent([]),
+            ]
+        }
+    )
+    client = _client(tmp_path, runner)
+
+    assert client.delete_sandbox("zen-sandbox") is True
+    assert [call[3] for call in runner.calls] == ["state", "delete"]
+    assert runner.calls[1][4:] == ["zen-sandbox"]
+
+
+def test_delete_sandbox_preserves_unknown_state(tmp_path: Path) -> None:
+    runner = FakeRunsc(
+        {
+            "zen-sandbox": [
+                subprocess.CompletedProcess([], 1, b"", b"runtime root unavailable")
+            ]
+        }
+    )
+    client = _client(tmp_path, runner)
+
+    assert client.delete_sandbox("zen-sandbox") is False
+    assert [call[3] for call in runner.calls] == ["state"]
+
+
+@pytest.mark.parametrize("object_id", ["../bad", "-option", "x" * 100])
+def test_rejects_unsafe_runsc_object_ids(tmp_path: Path, object_id: str) -> None:
+    client = _client(tmp_path, FakeRunsc({}))
+
+    with pytest.raises(ValueError, match="invalid"):
+        client.state(object_id)
+
+
+def test_rejects_symlinked_runtime_root(tmp_path: Path) -> None:
+    binary = tmp_path / "runsc"
+    binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    binary.chmod(0o755)
+    real_root = tmp_path / "real-runtime"
+    real_root.mkdir()
+    root_link = tmp_path / "runtime-link"
+    root_link.symlink_to(real_root, target_is_directory=True)
+
+    with pytest.raises(Exception, match="real directory"):
+        RunscNoRootClient(binary, root_link)
