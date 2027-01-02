@@ -81,7 +81,9 @@ class RunscNoRootClient:
         except RunscNoRootError:
             raise
         except (OSError, RuntimeError, TypeError, ValueError) as exc:
-            raise RunscNoRootError("runsc binary or runtime root is unavailable") from exc
+            raise RunscNoRootError(
+                "runsc binary or runtime root is unavailable"
+            ) from exc
         self.runsc_path = binary
         self.runtime_root = root
         self._command_runner = command_runner or _bounded_run
@@ -153,11 +155,17 @@ class RunscNoRootClient:
         raw_bundle = Path(bundle_dir).expanduser()
         try:
             bundle_info = raw_bundle.lstat()
-            if stat.S_ISLNK(bundle_info.st_mode) or not stat.S_ISDIR(bundle_info.st_mode):
+            if (
+                stat.S_ISLNK(bundle_info.st_mode)
+                or not stat.S_ISDIR(bundle_info.st_mode)
+            ):
                 raise RunscNoRootError(f"{label} bundle must be a real directory")
             bundle = raw_bundle.resolve(strict=True)
             config_info = (bundle / "config.json").lstat()
-            if stat.S_ISLNK(config_info.st_mode) or not stat.S_ISREG(config_info.st_mode):
+            if (
+                stat.S_ISLNK(config_info.st_mode)
+                or not stat.S_ISREG(config_info.st_mode)
+            ):
                 raise RunscNoRootError(f"{label} config.json must be a regular file")
         except RunscNoRootError:
             raise
@@ -282,7 +290,9 @@ class RunscNoRootClient:
                 return last
             if time.monotonic() >= deadline:
                 return last
-            time.sleep(min(_STOP_POLL_INTERVAL_SECONDS, max(0.0, deadline - time.monotonic())))
+            time.sleep(
+                min(_STOP_POLL_INTERVAL_SECONDS, max(0.0, deadline - time.monotonic()))
+            )
 
     def terminate_container(self, container_id: str) -> bool:
         """Kill and delete a workload container only after state verification."""
