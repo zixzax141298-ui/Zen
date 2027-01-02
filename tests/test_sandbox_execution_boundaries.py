@@ -256,6 +256,7 @@ def test_audit_journal_refuses_to_append_to_corrupt_history(tmp_path: Path) -> N
     with pytest.raises(AuditEvidenceError, match="integrity"):
         journal.append("sandbox.created", actor="control-plane", execution_id="exec-4")
 
+
 def test_workspace_root_rejects_group_or_world_writable_directory(
     tmp_path: Path,
 ) -> None:

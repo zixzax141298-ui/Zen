@@ -56,6 +56,7 @@ _STOP_VERIFY_INTERVAL_SECONDS = 0.1
 _MAX_CONTAINER_ID_LEN = 64
 _CONTAINER_ID_PREFIX = "zen-"
 _STREAM_CHUNK_SIZE = 4096
+_CGROUP_OBSERVER_JOIN_TIMEOUT_SECONDS = 0.5
 
 
 def _single_line(line: str) -> str:
@@ -1260,7 +1261,11 @@ class GVisorBackend:
         finally:
             if cgroup_observer_thread is not None:
                 cgroup_observer_stop.set()
-                cgroup_observer_thread.join()
+                cgroup_observer_thread.join(
+                    timeout=_CGROUP_OBSERVER_JOIN_TIMEOUT_SECONDS
+                )
+                if cgroup_observer_thread.is_alive():
+                    evidence.append("UNKNOWN cgroup_observer_shutdown=timeout")
 
             cgroup_snapshot = cgroup_observer_snapshot
             if cgroup_snapshot is not None:

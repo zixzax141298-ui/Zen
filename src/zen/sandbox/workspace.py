@@ -45,7 +45,9 @@ class WorkspaceManager:
             if info.st_uid != os.geteuid():
                 raise WorkspaceError("workspace root must be owned by the service user")
             if stat.S_IMODE(info.st_mode) & 0o022:
-                raise WorkspaceError("workspace root must not be group- or world-writable")
+                raise WorkspaceError(
+                    "workspace root must not be group- or world-writable"
+                )
             self._root_fd = descriptor
             descriptor = None
         except WorkspaceError:
@@ -100,9 +102,7 @@ class WorkspaceManager:
         root_fd = self._require_root_fd()
         descriptor = None
         try:
-            descriptor = os.open(
-                workspace_id, self._directory_flags(), dir_fd=root_fd
-            )
+            descriptor = os.open(workspace_id, self._directory_flags(), dir_fd=root_fd)
             info = os.fstat(descriptor)
             if not stat.S_ISDIR(info.st_mode):
                 raise WorkspaceError("workspace must be a non-symlink directory")
