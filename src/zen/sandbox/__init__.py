@@ -22,6 +22,37 @@ from .execution_backend import (
     utc_timestamp,
 )
 from .gvisor_backend import GVisorBackend
+from .byoc_capabilities import (
+    BYOCHostCapabilities,
+    CapabilityStatus,
+    LinuxBYOCCapabilityProbe,
+    NetworkHostCapabilities,
+    StorageHostCapabilities,
+)
+from .gvisor_execution_backend import (
+    GVisorExecutionBackend,
+    WorkspaceQuotaEvidence,
+    WorkspaceQuotaProvider,
+)
+from .image_resolver import (
+    ImageArtifact,
+    ImageResolutionError,
+    ImageResolver,
+    LocalImageResolver,
+    ResolvedImage,
+)
+from .runsc_no_root import (
+    RunscNoRootClient,
+    RunscNoRootError,
+    RunscNoRootInterrupted,
+    RunscObjectState,
+)
+from .oci_lifecycle_bundle import (
+    build_no_root_sandbox_config,
+    build_workload_container_config,
+    validate_init_process,
+    write_lifecycle_bundle,
+)
 from .delegated_cgroup_manager import (
     DelegatedCgroup,
     DelegatedCgroupError,
@@ -77,6 +108,27 @@ __all__ = [
     "ExecutionState",
     "EvidenceStatus",
     "GVisorBackend",
+    "BYOCHostCapabilities",
+    "CapabilityStatus",
+    "LinuxBYOCCapabilityProbe",
+    "NetworkHostCapabilities",
+    "StorageHostCapabilities",
+    "GVisorExecutionBackend",
+    "WorkspaceQuotaEvidence",
+    "WorkspaceQuotaProvider",
+    "ImageArtifact",
+    "ImageResolutionError",
+    "ImageResolver",
+    "LocalImageResolver",
+    "ResolvedImage",
+    "RunscNoRootClient",
+    "RunscNoRootError",
+    "RunscNoRootInterrupted",
+    "RunscObjectState",
+    "build_no_root_sandbox_config",
+    "build_workload_container_config",
+    "validate_init_process",
+    "write_lifecycle_bundle",
     "GVisorHostProbe",
     "HostCapabilityEvidence",
     "SandboxExecutionError",
