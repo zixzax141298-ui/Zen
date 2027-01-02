@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable
 
-from .byoc_capabilities import LinuxBYOCCapabilityProbe, StorageHostCapabilities
+from .byoc_capabilities import LinuxBYOCCapabilityProbe
 from .gvisor_execution_backend import WorkspaceQuotaEvidence
 
 
