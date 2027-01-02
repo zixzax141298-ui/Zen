@@ -128,13 +128,17 @@ class Zenbox:
             or len(set(scopes)) != len(scopes)
             or not set(scopes) <= API_KEY_SCOPES
         ):
-            raise ValueError("scopes must be a unique non-empty list of supported scopes")
+            raise ValueError(
+                "scopes must be a unique non-empty list of supported scopes"
+            )
         if (
             type(ttl_seconds) not in (int, float)
             or not math.isfinite(ttl_seconds)
             or not 0 < ttl_seconds <= MAX_API_KEY_TTL_SECONDS
         ):
-            raise ValueError("ttl_seconds must be finite and within the supported lifetime")
+            raise ValueError(
+                "ttl_seconds must be finite and within the supported lifetime"
+            )
         return self._request(
             "POST",
             "/v1/api-keys",
@@ -153,13 +157,17 @@ class Zenbox:
             or not math.isfinite(ttl_seconds)
             or not 0 < ttl_seconds <= MAX_API_KEY_TTL_SECONDS
         ):
-            raise ValueError("ttl_seconds must be finite and within the supported lifetime")
+            raise ValueError(
+                "ttl_seconds must be finite and within the supported lifetime"
+            )
         if (
             type(overlap_seconds) not in (int, float)
             or not math.isfinite(overlap_seconds)
             or not 0 <= overlap_seconds <= MAX_KEY_ROTATION_OVERLAP_SECONDS
         ):
-            raise ValueError("overlap_seconds must be finite and within the supported limit")
+            raise ValueError(
+                "overlap_seconds must be finite and within the supported limit"
+            )
         return self._request(
             "POST",
             self._api_key_path(key_id) + "/rotate",
