@@ -23,6 +23,15 @@ MAX_API_KEY_TTL_SECONDS = 30 * 24 * 60 * 60
 MAX_KEY_ROTATION_OVERLAP_SECONDS = 24 * 60 * 60
 
 
+def _is_finite_number(value: object) -> bool:
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)
+    except (OverflowError, TypeError, ValueError):
+        return False
+
+
 class ZenboxError(Exception):
     """Base class for SDK errors."""
 
@@ -132,8 +141,7 @@ class Zenbox:
                 "scopes must be a unique non-empty list of supported scopes"
             )
         if (
-            type(ttl_seconds) not in (int, float)
-            or not math.isfinite(ttl_seconds)
+            not _is_finite_number(ttl_seconds)
             or not 0 < ttl_seconds <= MAX_API_KEY_TTL_SECONDS
         ):
             raise ValueError(
@@ -161,8 +169,7 @@ class Zenbox:
                 "ttl_seconds must be finite and within the supported lifetime"
             )
         if (
-            type(overlap_seconds) not in (int, float)
-            or not math.isfinite(overlap_seconds)
+            not _is_finite_number(overlap_seconds)
             or not 0 <= overlap_seconds <= MAX_KEY_ROTATION_OVERLAP_SECONDS
         ):
             raise ValueError(
