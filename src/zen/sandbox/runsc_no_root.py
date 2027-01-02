@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .execution_backend import GuestExecutionRequest
-from .contracts import SandboxOutputCollector, SandboxUnavailableError
+from .contracts import SandboxOutputCollector
 from .gvisor_backend import _bounded_run
 from .network_policy import NetworkPolicy
 
