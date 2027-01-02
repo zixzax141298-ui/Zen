@@ -116,3 +116,30 @@ def test_loopback_http_is_allowed_for_local_development():
 def test_invalid_timeout_is_rejected():
     with pytest.raises(ValueError):
         Zenbox("key", base_url="https://api.example.test", timeout=0)
+
+
+def test_api_key_lifecycle_methods_use_supported_routes(monkeypatch):
+    requests = []
+
+    def fake_urlopen(request, timeout):
+        requests.append(request)
+        return Response({"key_id": "0123456789abcdef", "revoked": True}, status=200)
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    client = Zenbox("manager-key", base_url="https://api.example.test")
+    client.list_api_keys()
+    client.create_api_key(scopes=["executions:read"], ttl_seconds=600)
+    client.rotate_api_key("0123456789abcdef", ttl_seconds=600)
+    client.revoke_api_key("0123456789abcdef")
+
+    assert requests[0].get_method() == "GET"
+    assert requests[0].full_url.endswith("/v1/api-keys")
+    assert requests[1].get_method() == "POST"
+    assert requests[2].full_url.endswith("/v1/api-keys/0123456789abcdef/rotate")
+    assert requests[3].get_method() == "DELETE"
+
+
+def test_api_key_path_rejects_invalid_identifiers():
+    client = Zenbox("key", base_url="https://api.example.test")
+    with pytest.raises(ValueError):
+        client.revoke_api_key("../other-tenant")
