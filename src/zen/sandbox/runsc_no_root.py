@@ -136,11 +136,26 @@ class RunscNoRootClient:
         raw = (result.stderr or b"") + b"\\n" + (result.stdout or b"")
         return raw.decode("utf-8", errors="replace").strip()[:512]
 
+    @staticmethod
+    def _validated_bundle(bundle_dir: str | Path, label: str) -> Path:
+        raw_bundle = Path(bundle_dir).expanduser()
+        try:
+            bundle_info = raw_bundle.lstat()
+            if stat.S_ISLNK(bundle_info.st_mode) or not stat.S_ISDIR(bundle_info.st_mode):
+                raise RunscNoRootError(f"{label} bundle must be a real directory")
+            bundle = raw_bundle.resolve(strict=True)
+            config_info = (bundle / "config.json").lstat()
+            if stat.S_ISLNK(config_info.st_mode) or not stat.S_ISREG(config_info.st_mode):
+                raise RunscNoRootError(f"{label} config.json must be a regular file")
+        except RunscNoRootError:
+            raise
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            raise RunscNoRootError(f"{label} OCI bundle is unavailable") from exc
+        return bundle
+
     def create_sandbox(self, sandbox_id: str, bundle_dir: str | Path) -> None:
         sandbox_id = self._validate_id(sandbox_id)
-        bundle = Path(bundle_dir).resolve(strict=True)
-        if not bundle.is_dir() or not (bundle / "config.json").is_file():
-            raise RunscNoRootError("sandbox OCI bundle is unavailable")
+        bundle = self._validated_bundle(bundle_dir, "sandbox")
         result = self._run(
             "create",
             ("--no-root-container", "--bundle", str(bundle), sandbox_id),
@@ -160,9 +175,7 @@ class RunscNoRootClient:
 
     def create_container(self, container_id: str, bundle_dir: str | Path) -> None:
         container_id = self._validate_id(container_id)
-        bundle = Path(bundle_dir).resolve(strict=True)
-        if not bundle.is_dir() or not (bundle / "config.json").is_file():
-            raise RunscNoRootError("workload OCI bundle is unavailable")
+        bundle = self._validated_bundle(bundle_dir, "workload")
         result = self._run("create", ("--bundle", str(bundle), container_id))
         if result.returncode != 0:
             raise RunscNoRootError(
@@ -266,7 +279,7 @@ class RunscNoRootClient:
         if observed.absent:
             return True
         if observed.status == "running":
-            result = self._run(
+            self._run(
                 "kill",
                 ("--all", container_id, "KILL"),
                 timeout=_DELETE_TIMEOUT_SECONDS,
@@ -282,7 +295,7 @@ class RunscNoRootClient:
         if observed.status not in {"created", "stopped"}:
             return False
 
-        result = self._run(
+        self._run(
             "delete",
             (container_id,),
             timeout=_DELETE_TIMEOUT_SECONDS,
@@ -305,7 +318,7 @@ class RunscNoRootClient:
             return True
         if observed.status not in {"running", "stopped"}:
             return False
-        result = self._run(
+        self._run(
             "delete",
             (sandbox_id,),
             timeout=_DELETE_TIMEOUT_SECONDS,
