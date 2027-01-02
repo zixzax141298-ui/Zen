@@ -9,6 +9,16 @@ from .contracts import (
     SandboxResult,
     SandboxUnavailableError,
 )
+from .execution_backend import (
+    EvidenceStatus,
+    ExecutionBackend,
+    ExecutionEvidence,
+    ExecutionHandle,
+    ExecutionObservation,
+    ExecutionResourceSpec,
+    ExecutionState,
+    utc_timestamp,
+)
 from .gvisor_backend import GVisorBackend
 from .delegated_cgroup_manager import (
     DelegatedCgroup,
@@ -55,6 +65,13 @@ __all__ = [
     "DelegatedCgroupManager",
     "ExecutionEngine",
     "ExecutionEngineError",
+    "ExecutionBackend",
+    "ExecutionEvidence",
+    "ExecutionHandle",
+    "ExecutionObservation",
+    "ExecutionResourceSpec",
+    "ExecutionState",
+    "EvidenceStatus",
     "GVisorBackend",
     "GVisorHostProbe",
     "HostCapabilityEvidence",
@@ -88,4 +105,5 @@ __all__ = [
     "AuditEvidenceError",
     "AuditEvidenceJournal",
     "AuditVerification",
+    "utc_timestamp",
 ]
