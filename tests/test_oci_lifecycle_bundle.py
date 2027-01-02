@@ -129,7 +129,9 @@ def test_workload_bundle_rejects_symlinked_workspace(tmp_path: Path) -> None:
         )
 
 
-@pytest.mark.parametrize("guest_path", ["/", "relative", "/workspace/../etc", "//workspace"])
+@pytest.mark.parametrize(
+    "guest_path", ["/", "relative", "/workspace/../etc", "//workspace"]
+)
 def test_workload_bundle_rejects_unsafe_guest_mount_path(
     tmp_path: Path, guest_path: str
 ) -> None:
