@@ -1,10 +1,9 @@
-"""Minimal WSGI transport for the ZEN execution gateway.
+"""WSGI transport for ZENBOX identity and execution gateway operations.
 
-This adapter deliberately exposes only operations implemented by Gateway.
-It does not create tenants/API keys, provision sandboxes, or claim runtime
-isolation. Deployments must inject durable IdentityService and ExecutionService
-implementations before this can be considered production-ready.
+Only operations backed by the injected identity and execution services are
+exposed. Sandbox provisioning and runtime isolation are not inferred here.
 """
+
 
 from __future__ import annotations
 
@@ -93,6 +92,13 @@ class ZenPlatformWSGI:
                     {"error": {"code": "UNAUTHORIZED", "message": "authentication failed"}},
                     headers + [("WWW-Authenticate", "Bearer")],
                 )
+            except Exception:
+                return self._respond(
+                    start_response,
+                    500,
+                    {"error": {"code": "INTERNAL_ERROR", "message": "internal error"}},
+                    headers,
+                )
             if "api_keys:manage" not in principal.scopes:
                 return self._respond(
                     start_response,
@@ -119,7 +125,15 @@ class ZenPlatformWSGI:
                         {"error": {"code": "NOT_IMPLEMENTED", "message": "key inventory requires a durable identity provider"}},
                         headers,
                     )
-                items = list_keys(principal.tenant_id, principal.agent_id)
+                try:
+                    items = list_keys(principal.tenant_id, principal.agent_id)
+                except Exception:
+                    return self._respond(
+                        start_response,
+                        500,
+                        {"error": {"code": "INTERNAL_ERROR", "message": "internal error"}},
+                        headers,
+                    )
                 return self._respond(start_response, 200, {"items": list(items)}, headers)
 
             body, error = self._read_json(environ)
@@ -172,6 +186,13 @@ class ZenPlatformWSGI:
                     {"error": {"code": "INVALID_REQUEST", "message": "invalid API key request"}},
                     headers,
                 )
+            except Exception:
+                return self._respond(
+                    start_response,
+                    500,
+                    {"error": {"code": "INTERNAL_ERROR", "message": "internal error"}},
+                    headers,
+                )
             key_id = issued_key.split("_", 2)[1]
             return self._respond(
                 start_response,
@@ -212,6 +233,13 @@ class ZenPlatformWSGI:
                     401,
                     {"error": {"code": "UNAUTHORIZED", "message": "authentication failed"}},
                     headers + [("WWW-Authenticate", "Bearer")],
+                )
+            except Exception:
+                return self._respond(
+                    start_response,
+                    500,
+                    {"error": {"code": "INTERNAL_ERROR", "message": "internal error"}},
+                    headers,
                 )
             if "api_keys:manage" not in principal.scopes:
                 return self._respond(
@@ -259,6 +287,13 @@ class ZenPlatformWSGI:
                         {"error": {"code": "INVALID_REQUEST", "message": "key cannot be rotated"}},
                         headers,
                     )
+                except Exception:
+                    return self._respond(
+                        start_response,
+                        500,
+                        {"error": {"code": "INTERNAL_ERROR", "message": "internal error"}},
+                        headers,
+                    )
                 return self._respond(
                     start_response,
                     201,
@@ -284,6 +319,13 @@ class ZenPlatformWSGI:
                     start_response,
                     404,
                     {"error": {"code": "NOT_FOUND", "message": "API key not found"}},
+                    headers,
+                )
+            except Exception:
+                return self._respond(
+                    start_response,
+                    500,
+                    {"error": {"code": "INTERNAL_ERROR", "message": "internal error"}},
                     headers,
                 )
             return self._respond(start_response, 200, {"key_id": key_id, "revoked": True}, headers)
