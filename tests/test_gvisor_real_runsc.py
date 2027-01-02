@@ -8,10 +8,10 @@ probes. It does not make production GVisorBackend trusted or prove all controls.
 Each test covers a narrow observable. In particular, cgroup file observation
 without resource pressure is configuration evidence, not enforcement proof.
 
-KNOWN DEVIATION: production /workspace is mounted noexec and ships no binaries.
-The harness removes noexec only in its private temporary OCI bundle for probes;
-the unmodified noexec behavior is tested separately. Never use this harness for
-tenant workloads or on a host whose state is not disposable.
+The production workspace bind permits execution while retaining nosuid and
+nodev. These probes run only on a disposable host and do not prove the complete
+isolation contract. Never use this harness for tenant workloads or on a host
+whose state is not disposable.
 """
 
 import json
@@ -92,40 +92,6 @@ class _RealLifecycleBackend(GVisorBackend):
             evidence="TEST ONLY: controls declared, not proven",
         )
 
-    def __init__(self, *, allow_workspace_exec):
-        super().__init__()
-        self.allow_workspace_exec = allow_workspace_exec
-
-    def _run(self, argv, **kwargs):
-        if self.allow_workspace_exec and argv[1:2] == ["run"]:
-            bundle_arg = Path(argv[2].removeprefix("--bundle="))
-            if bundle_arg.is_symlink():
-                raise AssertionError("workspace-exec probe refuses a symlinked bundle")
-            bundle = bundle_arg.resolve(strict=True)
-            # Only mutate the backend's private per-execution bundle. Never
-            # follow a caller-controlled path or alter a shared/production bundle.
-            if bundle.name != "bundle" or not bundle.parent.name.startswith(
-                "zen-gvisor-"
-            ):
-                raise AssertionError("workspace-exec probe requires a private bundle")
-            config_path = bundle / "config.json"
-            config = json.loads(config_path.read_text())
-            workspace_mounts = [
-                mount
-                for mount in config["mounts"]
-                if mount.get("destination") == "/workspace"
-            ]
-            if len(workspace_mounts) != 1:
-                raise AssertionError("expected exactly one /workspace mount")
-            options = workspace_mounts[0].get("options", [])
-            if "noexec" not in options:
-                raise AssertionError(
-                    "production workspace mount unexpectedly lacks noexec"
-                )
-            options.remove("noexec")
-            config_path.write_text(json.dumps(config))
-        return super()._run(argv, **kwargs)
-
     def execute(self, request, policy, output):
         try:
             return super().execute(request, policy, output)
@@ -185,10 +151,8 @@ class RealRunscLifecycleTests(unittest.TestCase):
             process.kill()
             process.wait(timeout=3)
 
-    def _run(
-        self, *args, timeout_seconds=10, allow_workspace_exec=True, **policy_overrides
-    ):
-        backend = _RealLifecycleBackend(allow_workspace_exec=allow_workspace_exec)
+    def _run(self, *args, timeout_seconds=10, **policy_overrides):
+        backend = _RealLifecycleBackend()
         runtime = SandboxRuntime(
             SandboxPolicy(
                 workspace_root=self.workspace,
@@ -204,12 +168,10 @@ class RealRunscLifecycleTests(unittest.TestCase):
             print("\n".join(backend.last_evidence_lines))
             raise
 
-    def test_production_bundle_cannot_execute_workspace_binaries(self):
-        # The guest's exec denial is a workload failure, not a backend error.
-        # Preserve the production noexec mount and assert its observable result.
-        result = self._run("hello", allow_workspace_exec=False)
-        self.assertNotEqual(result.exit_code, 0)
-        self.assertIn(b"permission denied", result.stderr.lower())
+    def test_production_bundle_executes_workspace_binaries(self):
+        result = self._run("hello")
+        self.assertEqual(result.exit_code, 0)
+        self.assertIn(b"hello-from-guest", result.stdout)
         self.assertIs(result.stop_verified, True)
 
     def test_workload_cgroup_is_configured_and_removed(self):
@@ -224,10 +186,13 @@ class RealRunscLifecycleTests(unittest.TestCase):
             def _run(self, argv, **kwargs):
                 if argv[1:2] != ["run"]:
                     return super()._run(argv, **kwargs)
-                container_id = argv[3]
-                bundle_arg = argv[2]
-                if not bundle_arg.startswith("--bundle="):
-                    raise AssertionError("runsc invocation has no explicit bundle")
+                container_id = argv[-1]
+                bundle_args = [arg for arg in argv[2:] if arg.startswith("--bundle=")]
+                if len(bundle_args) != 1:
+                    raise AssertionError(
+                        "runsc invocation has no unique explicit bundle"
+                    )
+                bundle_arg = bundle_args[0]
                 bundle = Path(bundle_arg.split("=", 1)[1]).resolve(strict=True)
                 config = json.loads((bundle / "config.json").read_text())
                 configured_path = config.get("linux", {}).get("cgroupsPath")
@@ -279,7 +244,7 @@ class RealRunscLifecycleTests(unittest.TestCase):
                     done.set()
                     watcher.join()
 
-        backend = Watching(allow_workspace_exec=True)
+        backend = Watching()
         policy = SandboxPolicy(workspace_root=test.workspace, timeout_seconds=3)
         result = SandboxRuntime(policy, backend).run(
             ["/workspace/probe", "sleep"], cwd=test.workspace

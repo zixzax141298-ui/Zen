@@ -32,19 +32,30 @@ class NetworkDestination:
             raise ValueError("network destination host is invalid") from None
         if not _HOST.fullmatch(host) or ".." in host or "*" in host:
             raise ValueError("network destination must be an exact hostname")
-        try:
-            address = ipaddress.ip_address(host)
-        except ValueError:
-            address = None
-        if address is not None and (
-            address.is_private
-            or address.is_loopback
-            or address.is_link_local
-            or address.is_multicast
-            or address.is_reserved
-            or address.is_unspecified
+        # Reject legacy/non-canonical numeric IPv4 forms (for example
+        # 127.1, 2130706433, and 0x7f000001) rather than letting them fall
+        # through as DNS hostnames. The resolver/socket layer may interpret
+        # these forms as loopback or another non-public address.
+        if re.fullmatch(
+            r"(?:0x[0-9a-f]+|[0-9]+)(?:\.(?:0x[0-9a-f]+|[0-9]+)){0,3}",
+            host,
+            flags=re.IGNORECASE,
         ):
-            raise ValueError("non-public IP destinations are prohibited")
+            try:
+                address = ipaddress.ip_address(host)
+            except ValueError:
+                raise ValueError(
+                    "non-canonical numeric IP destinations are prohibited"
+                ) from None
+            if not address.is_global:
+                raise ValueError("non-public IP destinations are prohibited")
+        else:
+            try:
+                address = ipaddress.ip_address(host)
+            except ValueError:
+                address = None
+            if address is not None and not address.is_global:
+                raise ValueError("non-public IP destinations are prohibited")
         if type(self.port) is not int or not 1 <= self.port <= 65535:
             raise ValueError("network destination port is invalid")
         if self.protocol != "tcp":

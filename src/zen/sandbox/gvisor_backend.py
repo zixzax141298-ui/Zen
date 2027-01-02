@@ -1170,6 +1170,9 @@ class GVisorBackend:
                 "HOME": "/tmp",
             }
 
+            # This runsc release has no --network CLI flag. Network denial is
+            # expressed by the OCI network namespace with no configured
+            # interfaces or routes; do not pass Docker-specific flags here.
             run_argv = [
                 runsc,
                 "run",
