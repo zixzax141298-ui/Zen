@@ -1843,6 +1843,93 @@ class GVisorBackendTests(unittest.TestCase):
         self.assertEqual(backend.last_evidence_lines, [])
         self.assertIsNone(backend.last_cleanup)
 
+    def test_stuck_cgroup_observer_does_not_block_cleanup(self):
+        from threading import Event
+
+        observer_entered = Event()
+        observer_release = Event()
+        inspect_calls = 0
+
+        def inspect(_container_id, _policy):
+            nonlocal inspect_calls
+            inspect_calls += 1
+            if inspect_calls == 1:
+                observer_entered.set()
+                observer_release.wait(timeout=2.0)
+            raise OSError("synthetic cgroup observer failure")
+
+        backend = _LifecycleTestBackend()
+        backend._resolve_runtime = mock.Mock(
+            return_value=RunscRuntimeInfo(
+                path="/usr/bin/runsc",
+                version="test",
+                platform="systrap",
+                raw_version_output="test",
+            )
+        )
+        backend.cgroup_manager.inspect = mock.Mock(side_effect=inspect)
+
+        def run_command(argv, **kwargs):
+            self.assertTrue(observer_entered.wait(timeout=1.0))
+            return subprocess.CompletedProcess(
+                args=argv, returncode=0, stdout=b"", stderr=b""
+            )
+
+        backend._run = mock.Mock(side_effect=run_command)
+
+        def cleanup(runtime, container_id, state_dir, **kwargs):
+            shutil.rmtree(state_dir)
+            return CleanupReport(
+                container_id=container_id,
+                stop_verification_attempted=True,
+                stop_verified=True,
+                state_dir_path=str(state_dir),
+                state_dir_removed=True,
+                state_dir_status="removed",
+            )
+
+        backend._cleanup = mock.Mock(side_effect=cleanup)
+        request = SandboxRequest(
+            argv=("echo", "observer-test"),
+            cwd=self.root,
+            environment={},
+            stdin=b"",
+        )
+        output = SandboxOutputCollector(self.policy.max_output_bytes)
+
+        started = time.monotonic()
+        try:
+            with (
+                mock.patch(
+                    "zen.sandbox.gvisor_backend._prepare_minimal_rootfs",
+                    return_value=[],
+                ),
+                mock.patch(
+                    "zen.sandbox.gvisor_backend.build_oci_config",
+                    return_value={},
+                ),
+                mock.patch(
+                    "zen.sandbox.gvisor_backend.write_oci_bundle",
+                ),
+            ):
+                result = backend.execute(request, self.policy, output)
+        finally:
+            observer_release.set()
+
+        self.assertLess(time.monotonic() - started, 1.5)
+        self.assertEqual(result.exit_code, 0)
+        self.assertTrue(result.stop_verified)
+        self.assertIn(
+            "UNKNOWN cgroup_observer_shutdown=timeout",
+            result.evidence_lines,
+        )
+        self.assertIn(
+            "UNKNOWN cgroup_observation=observer_shutdown_timeout",
+            result.evidence_lines,
+        )
+        self.assertEqual(inspect_calls, 1)
+        backend._cleanup.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

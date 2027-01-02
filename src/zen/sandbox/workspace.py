@@ -31,17 +31,42 @@ class WorkspaceManager:
             raise WorkspaceError(
                 "safe workspace access requires O_NOFOLLOW and O_DIRECTORY"
             )
-        self.root = Path(root).expanduser().resolve()
-        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        raw_root = Path(root).expanduser()
+        try:
+            raw_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            root_info = raw_root.lstat()
+        except OSError:
+            raise WorkspaceError("workspace root is unavailable") from None
+        if not stat.S_ISDIR(root_info.st_mode) or stat.S_ISLNK(root_info.st_mode):
+            raise WorkspaceError("workspace root must be a real directory")
+        try:
+            self.root = raw_root.resolve(strict=True)
+        except (OSError, RuntimeError, ValueError):
+            raise WorkspaceError("workspace root cannot be resolved safely") from None
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
         if hasattr(os, "O_CLOEXEC"):
             flags |= os.O_CLOEXEC
+        descriptor = None
         try:
-            self._root_fd = os.open(self.root, flags)
-            info = os.fstat(self._root_fd)
+            descriptor = os.open(self.root, flags)
+            info = os.fstat(descriptor)
             if not stat.S_ISDIR(info.st_mode):
                 raise WorkspaceError("workspace root must be a real directory")
+            if info.st_uid != os.geteuid():
+                raise WorkspaceError("workspace root must be owned by the service user")
+            if stat.S_IMODE(info.st_mode) & 0o022:
+                raise WorkspaceError(
+                    "workspace root must not be group- or world-writable"
+                )
+            self._root_fd = descriptor
+            descriptor = None
+        except WorkspaceError:
+            if descriptor is not None:
+                os.close(descriptor)
+            raise
         except OSError:
+            if descriptor is not None:
+                os.close(descriptor)
             raise WorkspaceError("workspace root cannot be opened safely") from None
         self.max_file_bytes = max_file_bytes
 
@@ -51,6 +76,13 @@ class WorkspaceManager:
         if descriptor is not None:
             self._root_fd = None
             os.close(descriptor)
+
+    def _require_root_fd(self) -> int:
+        """Return the pinned root descriptor or fail after close()."""
+        descriptor = getattr(self, "_root_fd", None)
+        if type(descriptor) is not int:
+            raise WorkspaceError("workspace manager is closed")
+        return descriptor
 
     @staticmethod
     def _validate_id(workspace_id: str) -> str:
@@ -77,15 +109,27 @@ class WorkspaceManager:
 
     def _open_workspace_fd(self, workspace_id: str) -> int:
         self._validate_id(workspace_id)
+        root_fd = self._require_root_fd()
+        descriptor = None
         try:
-            descriptor = os.open(
-                workspace_id, self._directory_flags(), dir_fd=self._root_fd
-            )
-            if not stat.S_ISDIR(os.fstat(descriptor).st_mode):
-                os.close(descriptor)
+            descriptor = os.open(workspace_id, self._directory_flags(), dir_fd=root_fd)
+            info = os.fstat(descriptor)
+            if not stat.S_ISDIR(info.st_mode):
                 raise WorkspaceError("workspace must be a non-symlink directory")
-            return descriptor
+            if info.st_uid != os.geteuid():
+                raise WorkspaceError("workspace must be owned by the service user")
+            if stat.S_IMODE(info.st_mode) & 0o077:
+                raise WorkspaceError("workspace permissions must be private (0700)")
+            result = descriptor
+            descriptor = None
+            return result
+        except WorkspaceError:
+            if descriptor is not None:
+                os.close(descriptor)
+            raise
         except OSError:
+            if descriptor is not None:
+                os.close(descriptor)
             raise WorkspaceError("workspace is unavailable") from None
 
     def _open_parent_fd(
@@ -112,8 +156,9 @@ class WorkspaceManager:
 
     def create(self, workspace_id: str) -> Path:
         workspace_id = self._validate_id(workspace_id)
+        root_fd = self._require_root_fd()
         try:
-            os.mkdir(workspace_id, mode=0o700, dir_fd=self._root_fd)
+            os.mkdir(workspace_id, mode=0o700, dir_fd=root_fd)
         except FileExistsError:
             raise WorkspaceError("workspace already exists") from None
         except OSError:
@@ -153,6 +198,8 @@ class WorkspaceManager:
 
     def mkdir(self, workspace_id: str, relative_path: str) -> Path:
         parts = self._parts(relative_path)
+        if not parts:
+            raise WorkspaceError("workspace directory path is required")
         descriptor = self._open_workspace_fd(workspace_id)
         try:
             for part in parts:
@@ -245,10 +292,11 @@ class WorkspaceManager:
 
     def delete(self, workspace_id: str) -> None:
         workspace_id = self._validate_id(workspace_id)
+        root_fd = self._require_root_fd()
         descriptor = self._open_workspace_fd(workspace_id)
         os.close(descriptor)
         try:
-            os.rmdir(workspace_id, dir_fd=self._root_fd)
+            os.rmdir(workspace_id, dir_fd=root_fd)
         except OSError:
             raise WorkspaceError(
                 "workspace is not empty or cannot be removed"
