@@ -193,30 +193,46 @@ def test_terminate_container_fails_closed_on_unknown_state(tmp_path: Path) -> No
 def test_delete_sandbox_never_sends_kill_to_sandbox_id(tmp_path: Path) -> None:
     runner = FakeRunsc(
         {
+            "zen-workload": [_absent([])],
             "zen-sandbox": [
                 _result([], {"status": "running"}),
                 _absent([]),
-            ]
+            ],
         }
     )
     client = _client(tmp_path, runner)
 
-    assert client.delete_sandbox("zen-sandbox") is True
-    assert [call[3] for call in runner.calls] == ["state", "delete"]
-    assert runner.calls[1][4:] == ["zen-sandbox"]
+    assert (
+        client.delete_sandbox(
+            "zen-sandbox", workload_container_id="zen-workload"
+        )
+        is True
+    )
+    assert [call[3] for call in runner.calls] == [
+        "state",
+        "state",
+        "delete",
+        "state",
+    ]
+    assert runner.calls[2][4:] == ["zen-sandbox"]
 
 
 def test_delete_sandbox_preserves_unknown_state(tmp_path: Path) -> None:
     runner = FakeRunsc(
         {
-            "zen-sandbox": [
-                subprocess.CompletedProcess([], 1, b"", b"runtime root unavailable")
+            "zen-workload": [
+                subprocess.CompletedProcess([], 1, b"", b"state unavailable")
             ]
         }
     )
     client = _client(tmp_path, runner)
 
-    assert client.delete_sandbox("zen-sandbox") is False
+    assert (
+        client.delete_sandbox(
+            "zen-sandbox", workload_container_id="zen-workload"
+        )
+        is False
+    )
     assert [call[3] for call in runner.calls] == ["state"]
 
 
