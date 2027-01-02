@@ -14,7 +14,7 @@ import re
 import stat
 import subprocess
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,7 +22,7 @@ from .execution_backend import GuestExecutionRequest
 from .contracts import SandboxOutputCollector
 from .gvisor_backend import _bounded_run
 
-_RUNSC_ID = re.compile(r"zen-[A-Za-z0-9_-]{1,58}\\Z")
+_RUNSC_ID = re.compile(r"zen-[A-Za-z0-9_-]{1,58}\Z")
 _STATE_TIMEOUT_SECONDS = 5.0
 _STATE_MAX_OUTPUT_BYTES = 8192
 _COMMAND_MAX_OUTPUT_BYTES = 1024 * 1024
@@ -104,7 +104,7 @@ class RunscNoRootClient:
     ) -> subprocess.CompletedProcess[bytes]:
         if type(command) is not str or not command or command.startswith("-"):
             raise ValueError("runsc command is invalid")
-        if any(type(arg) is not str or "\\x00" in arg for arg in arguments):
+        if any(type(arg) is not str or "\x00" in arg for arg in arguments):
             raise ValueError("runsc arguments must be NUL-free strings")
         argv = [
             str(self.runsc_path),
@@ -133,7 +133,7 @@ class RunscNoRootClient:
 
     @staticmethod
     def _detail(result: subprocess.CompletedProcess[bytes]) -> str:
-        raw = (result.stderr or b"") + b"\\n" + (result.stdout or b"")
+        raw = (result.stderr or b"") + b"\n" + (result.stdout or b"")
         return raw.decode("utf-8", errors="replace").strip()[:512]
 
     @staticmethod
