@@ -11,7 +11,7 @@ import pytest
 
 from zen.sandbox.contracts import SandboxOutputCollector
 from zen.sandbox.execution_backend import GuestExecutionRequest
-from zen.sandbox.runsc_no_root import RunscNoRootClient
+from zen.sandbox.runsc_no_root import RunscNoRootClient, RunscNoRootError
 
 
 _ABSENT_ERROR = (
@@ -237,5 +237,5 @@ def test_rejects_symlinked_runtime_root(tmp_path: Path) -> None:
     root_link = tmp_path / "runtime-link"
     root_link.symlink_to(real_root, target_is_directory=True)
 
-    with pytest.raises(Exception, match="real directory"):
+    with pytest.raises(RunscNoRootError, match="real directory"):
         RunscNoRootClient(binary, root_link)
