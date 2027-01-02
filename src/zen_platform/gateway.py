@@ -110,6 +110,11 @@ class Gateway:
         self._policy = policy
         self._service = service
 
+    @property
+    def identity(self) -> IdentityService:
+        """Return the identity provider used for request authentication."""
+        return self._identity
+
     def create(
         self, api_key: object, idempotency_key: object, body: object
     ) -> Response:
