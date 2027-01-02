@@ -1924,9 +1924,10 @@ class GVisorBackendTests(unittest.TestCase):
             result.evidence_lines,
         )
         self.assertIn(
-            "UNKNOWN cgroup_observation=OSError",
+            "UNKNOWN cgroup_observation=observer_shutdown_timeout",
             result.evidence_lines,
         )
+        self.assertEqual(inspect_calls, 1)
         backend._cleanup.assert_called_once()
 
 
