@@ -100,6 +100,16 @@ class ZenPlatformWSGI:
                     {"error": {"code": "FORBIDDEN", "message": "missing scope"}},
                     headers,
                 )
+            if not all(
+                callable(getattr(self._gateway.identity, name, None))
+                for name in ("list_keys", "rotate_key_for_agent", "revoke_key_for_agent")
+            ):
+                return self._respond(
+                    start_response,
+                    501,
+                    {"error": {"code": "NOT_IMPLEMENTED", "message": "API key lifecycle requires a durable identity provider"}},
+                    headers,
+                )
             if method == "GET":
                 list_keys = getattr(self._gateway.identity, "list_keys", None)
                 if not callable(list_keys):
