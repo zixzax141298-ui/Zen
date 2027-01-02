@@ -424,16 +424,19 @@ class SQLiteIdentityService:
             ).fetchall()
         finally:
             connection.close()
-        return tuple(
-            {
-                "key_id": row["key_id"],
-                "expires_at": row["expires_at"],
-                "created_at": row["created_at"],
-                "revoked": bool(row["revoked"]),
-                "replacement_key_id": row["replacement_key_id"],
-            }
-            for row in rows
-        )
+        items = []
+        for row in rows:
+            items.append(
+                {
+                    "key_id": row["key_id"],
+                    "expires_at": row["expires_at"],
+                    "created_at": row["created_at"],
+                    "revoked": bool(row["revoked"]),
+                    "replacement_key_id": row["replacement_key_id"],
+                    "scopes": self._scopes_for_key(row["key_id"]),
+                }
+            )
+        return tuple(items)
 
     def authenticate(self, api_key: object) -> Principal:
         match = _KEY_PATTERN.fullmatch(api_key) if type(api_key) is str else None
@@ -491,6 +494,27 @@ class SQLiteIdentityService:
         finally:
             connection.close()
         return tuple(row["scope"] for row in rows)
+
+    def rotate_key_for_agent(
+        self,
+        tenant_id: str,
+        agent_id: str,
+        key_id: str,
+        ttl_seconds: float,
+        overlap_seconds: float = 0.0,
+    ) -> str:
+        return self.rotate_key(
+            key_id,
+            ttl_seconds,
+            overlap_seconds,
+            tenant_id=tenant_id,
+            agent_id=agent_id,
+        )
+
+    def revoke_key_for_agent(
+        self, tenant_id: str, agent_id: str, key_id: str
+    ) -> None:
+        self.revoke_key(key_id, tenant_id=tenant_id, agent_id=agent_id)
 
     def _digest(self, secret: str) -> bytes:
         return hmac.new(self._pepper, secret.encode("ascii"), hashlib.sha256).digest()
