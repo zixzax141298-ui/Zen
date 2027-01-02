@@ -50,11 +50,11 @@ function Metric({ label, value, detail, icon: Icon, warning = false }: { label: 
 }
 function Status({ value }: { value: string }) {
   const upper = value.toUpperCase();
-  let tone: "neutral" | "sage" | "warn" | "gold" | "purple" = "neutral";
+  let tone: "neutral" | "sage" | "warn" | "gold" = "neutral";
   if (upper === "PROVEN") tone = "gold";
   else if (["RUNNING", "SUCCEEDED", "AUTHENTICATED"].includes(upper)) tone = "sage";
   else if (["FAILED", "DENY", "ERROR", "UNKNOWN"].includes(upper)) tone = "warn";
-  else if (upper === "CONNECTED") tone = "purple";
+  else if (upper === "CONNECTED") tone = "sage";
   return <Badge tone={tone}>{value}</Badge>;
 }
 function SectionHeading({ section }: { section: Section }) {
@@ -69,7 +69,7 @@ function TrustGraph() {
     { icon: Cpu, title: "Runtime", sub: "Execution" },
     { icon: FileCheck, title: "Evidence", sub: "Attestation" },
   ];
-  return <div className="zen-flow">{nodes.map(({ icon: Icon, title, sub }) => <div className="zen-flow-node" key={title}><Icon size={19} style={{ color: "var(--purple-strong)" }} /><b>{title}</b><small>{sub}</small></div>)}</div>;
+  return <div className="zen-flow">{nodes.map(({ icon: Icon, title, sub }) => <div className="zen-flow-node" key={title}><Icon size={19} style={{ color: "var(--sage-strong)" }} /><b>{title}</b><small>{sub}</small></div>)}</div>;
 }
 function DataTable<T extends Record<string, unknown>>({ rows, columns }: { rows: T[]; columns: Array<{ key: keyof T; label: string }> }) {
   if (!rows.length) return <Empty label="No records returned" detail="The connected service has not supplied records for this view." />;
