@@ -20,7 +20,7 @@ limits the request body, rejects unsupported methods, does not accept API keys
 in query strings, and returns `Cache-Control: no-store`.
 
 The OpenAPI contract is in [`openapi/zenbox-v1.yaml`](../../openapi/zenbox-v1.yaml).
-The dependency-free Python client is in `src/zenbox`.
+The dependency-free Python client and MCP server are packaged separately in `sdk/python`.
 
 ## Local integration
 
