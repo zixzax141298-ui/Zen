@@ -89,7 +89,10 @@ class JsonProjectIdRegistry:
                     raise XfsProjectQuotaError("project registry file is not trusted")
                 try:
                     payload = json.loads(self._path.read_text(encoding="utf-8"))
-                    if payload.get("version") != 1 or type(payload.get("paths")) is not dict:
+                    if (
+                        payload.get("version") != 1
+                        or type(payload.get("paths")) is not dict
+                    ):
                         raise ValueError("invalid registry schema")
                     mapping = payload["paths"]
                     if any(
@@ -166,7 +169,9 @@ class XfsProjectQuotaProvider:
         self._xfs_quota = xfs_quota
         self._timeout = timeout_seconds
 
-    def apply_and_verify(self, workspace_path: Path, quota_bytes: int) -> WorkspaceQuotaEvidence:
+    def apply_and_verify(
+        self, workspace_path: Path, quota_bytes: int
+    ) -> WorkspaceQuotaEvidence:
         if type(quota_bytes) is not int or quota_bytes < 1024:
             raise XfsProjectQuotaError("quota must be at least one 1-KiB block")
         raw_workspace = Path(workspace_path).expanduser()
@@ -182,7 +187,9 @@ class XfsProjectQuotaProvider:
         if mount.filesystem != "xfs":
             raise XfsProjectQuotaError("only XFS project quotas are supported")
         if not mount.mount_options.intersection({"prjquota", "pquota"}):
-            raise XfsProjectQuotaError("XFS project quotas are not enabled on the mount")
+            raise XfsProjectQuotaError(
+                "XFS project quotas are not enabled on the mount"
+            )
 
         project_id = self._registry.get_or_allocate(workspace)
         self._run_checked([
@@ -194,7 +201,9 @@ class XfsProjectQuotaProvider:
             f"project -c -p {workspace} {project_id}", str(mount.mountpoint),
         ])
         if check.stdout.strip():
-            raise XfsProjectQuotaError("XFS project tree verification reported mismatches")
+            raise XfsProjectQuotaError(
+                "XFS project tree verification reported mismatches"
+            )
         requested_kib = quota_bytes // 1024
         self._run_checked([
             self._xfs_quota, "-x", "-c",
@@ -206,7 +215,9 @@ class XfsProjectQuotaProvider:
         enforced_kib = self._read_hard_limit(report.stdout, project_id)
         enforced_bytes = enforced_kib * 1024
         if enforced_bytes <= 0 or enforced_bytes > quota_bytes:
-            raise XfsProjectQuotaError("XFS quota read-back does not match requested limit")
+            raise XfsProjectQuotaError(
+                "XFS quota read-back does not match requested limit"
+            )
         return WorkspaceQuotaEvidence(
             requested_bytes=quota_bytes,
             enforced_bytes=enforced_bytes,
@@ -233,7 +244,9 @@ class XfsProjectQuotaProvider:
                 try:
                     return int(fields[3])
                 except ValueError as exc:
-                    raise XfsProjectQuotaError("XFS quota report has invalid hard limit") from exc
+                    raise XfsProjectQuotaError(
+                        "XFS quota report has invalid hard limit"
+                    ) from exc
         raise XfsProjectQuotaError("project ID missing from XFS quota read-back")
 
 
@@ -261,7 +274,9 @@ class Ext4ProjectQuotaProvider:
         self._repquota = repquota
         self._timeout = timeout_seconds
 
-    def apply_and_verify(self, workspace_path: Path, quota_bytes: int) -> WorkspaceQuotaEvidence:
+    def apply_and_verify(
+        self, workspace_path: Path, quota_bytes: int
+    ) -> WorkspaceQuotaEvidence:
         if type(quota_bytes) is not int or quota_bytes < 1024:
             raise XfsProjectQuotaError("quota must be at least one 1-KiB block")
         raw_workspace = Path(workspace_path).expanduser()
@@ -271,14 +286,24 @@ class Ext4ProjectQuotaProvider:
         workspace = raw_workspace.resolve(strict=True)
         if any(char.isspace() or char in {'"', "'"} for char in str(workspace)):
             raise XfsProjectQuotaError("workspace path contains unsupported characters")
-        binaries = (self._chattr, self._lsattr, self._find, self._setquota, self._repquota)
+        binaries = (
+            self._chattr,
+            self._lsattr,
+            self._find,
+            self._setquota,
+            self._repquota,
+        )
         if any(shutil.which(binary) is None for binary in binaries):
-            raise XfsProjectQuotaError("chattr, lsattr, find, setquota, and repquota are required")
+            raise XfsProjectQuotaError(
+                "chattr, lsattr, find, setquota, and repquota are required"
+            )
         mount = LinuxBYOCCapabilityProbe().inspect_storage(workspace)
         if mount.filesystem != "ext4":
             raise XfsProjectQuotaError("only ext4 project quotas are supported")
         if not mount.mount_options.intersection({"prjquota", "pquota"}):
-            raise XfsProjectQuotaError("ext4 project quotas are not enabled on the mount")
+            raise XfsProjectQuotaError(
+                "ext4 project quotas are not enabled on the mount"
+            )
 
         project_id = self._registry.get_or_allocate(workspace)
         self._run_checked([self._chattr, "-R", "-p", str(project_id), str(workspace)])
@@ -297,7 +322,9 @@ class Ext4ProjectQuotaProvider:
         enforced_kib = self._read_hard_limit(report.stdout, project_id)
         enforced_bytes = enforced_kib * 1024
         if enforced_bytes <= 0 or enforced_bytes > quota_bytes:
-            raise XfsProjectQuotaError("ext4 quota read-back does not match requested limit")
+            raise XfsProjectQuotaError(
+                "ext4 quota read-back does not match requested limit"
+            )
         return WorkspaceQuotaEvidence(
             requested_bytes=quota_bytes,
             enforced_bytes=enforced_bytes,
@@ -327,9 +354,13 @@ class Ext4ProjectQuotaProvider:
             try:
                 observed = int(fields[0])
             except (ValueError, IndexError) as exc:
-                raise XfsProjectQuotaError("ext4 project ID read-back is malformed") from exc
+                raise XfsProjectQuotaError(
+                    "ext4 project ID read-back is malformed"
+                ) from exc
             if observed != project_id:
-                raise XfsProjectQuotaError("ext4 project tree contains a mismatched project ID")
+                raise XfsProjectQuotaError(
+                    "ext4 project tree contains a mismatched project ID"
+                )
             verified_entries += 1
         if verified_entries == 0:
             raise XfsProjectQuotaError("ext4 project ID read-back contains no entries")
