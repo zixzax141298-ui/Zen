@@ -34,6 +34,12 @@ from .gvisor_execution_backend import (
     WorkspaceQuotaEvidence,
     WorkspaceQuotaProvider,
 )
+from .xfs_project_quota import (
+    Ext4ProjectQuotaProvider,
+    JsonProjectIdRegistry,
+    XfsProjectQuotaError,
+    XfsProjectQuotaProvider,
+)
 from .image_resolver import (
     ImageArtifact,
     ImageResolutionError,
@@ -116,6 +122,10 @@ __all__ = [
     "GVisorExecutionBackend",
     "WorkspaceQuotaEvidence",
     "WorkspaceQuotaProvider",
+    "Ext4ProjectQuotaProvider",
+    "JsonProjectIdRegistry",
+    "XfsProjectQuotaError",
+    "XfsProjectQuotaProvider",
     "ImageArtifact",
     "ImageResolutionError",
     "ImageResolver",
