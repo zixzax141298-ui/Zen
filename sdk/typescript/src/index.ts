@@ -20,6 +20,22 @@ export interface Execution {
   error_code?: string | null;
 }
 
+export interface ApiKeyMetadata {
+  key_id: string;
+  expires_at: number;
+  created_at: number;
+  revoked: boolean;
+  replacement_key_id?: string | null;
+  scopes: string[];
+}
+
+export interface CreatedApiKey {
+  key_id: string;
+  api_key: string;
+  scopes?: string[];
+  warning: string;
+}
+
 export class ZenboxAPIError extends Error {
   readonly status: number;
   readonly code: string;
@@ -94,6 +110,35 @@ export class Zenbox {
       body,
       headers: { "Idempotency-Key": idempotency_key },
     });
+  }
+
+  listApiKeys(): Promise<{ items: ApiKeyMetadata[] }> {
+    return this.request("GET", "/v1/api-keys");
+  }
+
+  createApiKey(input: {
+    scopes: string[];
+    ttl_seconds: number;
+  }): Promise<CreatedApiKey> {
+    return this.request("POST", "/v1/api-keys", { body: input });
+  }
+
+  rotateApiKey(
+    keyId: string,
+    input: { ttl_seconds: number; overlap_seconds?: number },
+  ): Promise<CreatedApiKey> {
+    return this.request("POST", `${this.apiKeyPath(keyId)}/rotate`, { body: input });
+  }
+
+  revokeApiKey(keyId: string): Promise<{ key_id: string; revoked: true }> {
+    return this.request("DELETE", this.apiKeyPath(keyId));
+  }
+
+  private apiKeyPath(keyId: string): string {
+    if (!/^[0-9a-f]{16}$/.test(keyId)) {
+      throw new TypeError("keyId must be a 16-character lowercase hex identifier");
+    }
+    return `/v1/api-keys/${keyId}`;
   }
 
   getExecution(executionId: string): Promise<Execution> {
