@@ -113,7 +113,7 @@ def test_api_key_create_list_rotate_and_revoke_are_tenant_scoped(tmp_path):
 
 
 def test_api_key_creation_cannot_escalate_caller_scopes(tmp_path):
-    app, manager_key = build_app(tmp_path)
+    app, _manager_key = build_app(tmp_path)
     identity = app._gateway.identity
     restricted = identity.issue_key(
         "acme", "agent-a", frozenset({"api_keys:manage"}), 600
@@ -130,7 +130,7 @@ def test_api_key_creation_cannot_escalate_caller_scopes(tmp_path):
 
 
 def test_api_key_routes_require_manage_scope(tmp_path):
-    app, manager_key = build_app(tmp_path)
+    app, _manager_key = build_app(tmp_path)
     identity = app._gateway.identity
     reader = identity.issue_key(
         "acme", "agent-a", frozenset({"executions:read"}), 600
