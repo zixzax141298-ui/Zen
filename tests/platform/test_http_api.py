@@ -164,7 +164,7 @@ def test_content_type_and_body_size_are_bounded():
         body={"source": "x"},
         key=key,
         idempotency="request-0001",
-        content_type="text/plain"
+        content_type="text/plain",
     )
     assert status == 415
     assert body["error"]["code"] == "UNSUPPORTED_MEDIA_TYPE"
