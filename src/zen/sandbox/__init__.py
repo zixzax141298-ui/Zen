@@ -43,7 +43,12 @@ from .image_resolver import (
     LocalImageResolver,
     ResolvedImage,
 )
-from .runsc_no_root import RunscNoRootClient, RunscNoRootError, RunscObjectState
+from .runsc_no_root import (
+    RunscNoRootClient,
+    RunscNoRootError,
+    RunscNoRootInterrupted,
+    RunscObjectState,
+)
 from .oci_lifecycle_bundle import (
     build_no_root_sandbox_config,
     build_workload_container_config,
@@ -100,6 +105,7 @@ __all__ = [
     "ResolvedImage",
     "RunscNoRootClient",
     "RunscNoRootError",
+    "RunscNoRootInterrupted",
     "RunscObjectState",
     "build_no_root_sandbox_config",
     "build_workload_container_config",
