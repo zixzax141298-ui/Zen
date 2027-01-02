@@ -62,7 +62,9 @@ class Zenbox:
         }:
             raise ValueError("HTTPS is required except for loopback development")
         if parsed.username or parsed.password or parsed.query or parsed.fragment:
-            raise ValueError("base_url must not contain credentials, query, or fragment")
+            raise ValueError(
+                "base_url must not contain credentials, query, or fragment"
+            )
         if (
             isinstance(timeout, bool)
             or not isinstance(timeout, (int, float))
@@ -175,9 +177,9 @@ class Zenbox:
             request_headers.update(headers)
         data = None
         if body is not None:
-            data = json.dumps(
-                body, ensure_ascii=False, separators=(",", ":")
-            ).encode("utf-8")
+            data = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode(
+                "utf-8"
+            )
             request_headers["Content-Type"] = "application/json"
         request = urllib.request.Request(
             self._base_url + path,
@@ -197,7 +199,9 @@ class Zenbox:
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             raise ZenboxTransportError("ZENBOX API request failed") from error
         if len(raw) > 2 * 1024 * 1024:
-            raise ZenboxTransportError("ZENBOX API response exceeded the SDK size limit")
+            raise ZenboxTransportError(
+                "ZENBOX API response exceeded the SDK size limit"
+            )
         try:
             payload = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
