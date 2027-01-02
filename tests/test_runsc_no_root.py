@@ -11,6 +11,7 @@ import pytest
 
 from zen.sandbox.contracts import SandboxOutputCollector
 from zen.sandbox.execution_backend import GuestExecutionRequest
+from zen.sandbox.network_policy import NetworkDestination, NetworkPolicy
 from zen.sandbox.runsc_no_root import RunscNoRootClient, RunscNoRootError
 
 
@@ -258,3 +259,15 @@ def test_rejects_symlinked_runtime_root(tmp_path: Path) -> None:
 
     with pytest.raises(RunscNoRootError, match="real directory"):
         RunscNoRootClient(binary, root_link)
+
+
+
+def test_network_policy_accepts_only_explicit_deny_all() -> None:
+    RunscNoRootClient.validate_network_policy(NetworkPolicy())
+
+    with pytest.raises(RunscNoRootError, match="egress allowlists"):
+        RunscNoRootClient.validate_network_policy(
+            NetworkPolicy(
+                destinations=(NetworkDestination("example.com", 443),)
+            )
+        )
