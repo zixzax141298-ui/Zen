@@ -105,7 +105,7 @@ export class Zenbox {
   private readonly timeoutMs: number;
 
   constructor(options: ZenboxOptions) {
-    if (!options.apiKey || /\\s/.test(options.apiKey)) {
+    if (!options.apiKey || /\s/.test(options.apiKey)) {
       throw new TypeError("apiKey must be a non-empty token without whitespace");
     }
 
@@ -128,7 +128,7 @@ export class Zenbox {
     }
 
     this.apiKey = options.apiKey;
-    this.baseUrl = options.baseUrl.replace(/\\/+$/, "");
+    this.baseUrl = options.baseUrl.replace(/\/+$/, "");
     this.timeoutMs = timeoutMs;
   }
 
