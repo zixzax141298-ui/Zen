@@ -63,13 +63,49 @@ export interface ZenboxOptions {
   timeoutMs?: number;
 }
 
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+async function readLimitedResponse(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new ZenboxTransportError("ZENBOX API response exceeded the SDK size limit");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new ZenboxTransportError("ZENBOX API returned invalid UTF-8");
+  }
+}
+
 export class Zenbox {
   private readonly apiKey: string;
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
 
   constructor(options: ZenboxOptions) {
-    if (!options.apiKey || /\s/.test(options.apiKey)) {
+    if (!options.apiKey || /\\s/.test(options.apiKey)) {
       throw new TypeError("apiKey must be a non-empty token without whitespace");
     }
 
@@ -92,7 +128,7 @@ export class Zenbox {
     }
 
     this.apiKey = options.apiKey;
-    this.baseUrl = options.baseUrl.replace(/\/+$/, "");
+    this.baseUrl = options.baseUrl.replace(/\\/+$/, "");
     this.timeoutMs = timeoutMs;
   }
 
@@ -120,6 +156,17 @@ export class Zenbox {
     scopes: string[];
     ttl_seconds: number;
   }): Promise<CreatedApiKey> {
+    if (
+      !Array.isArray(input.scopes) ||
+      input.scopes.length === 0 ||
+      input.scopes.some((scope) => typeof scope !== "string" || scope.length === 0) ||
+      new Set(input.scopes).size !== input.scopes.length
+    ) {
+      throw new TypeError("scopes must be a unique non-empty string list");
+    }
+    if (!Number.isFinite(input.ttl_seconds) || input.ttl_seconds <= 0) {
+      throw new TypeError("ttl_seconds must be a finite positive number");
+    }
     return this.request<CreatedApiKey>("POST", "/v1/api-keys", { body: input });
   }
 
@@ -127,7 +174,18 @@ export class Zenbox {
     keyId: string,
     input: { ttl_seconds: number; overlap_seconds?: number },
   ): Promise<CreatedApiKey> {
-    return this.request<CreatedApiKey>("POST", `${this.apiKeyPath(keyId)}/rotate`, { body: input });
+    if (!Number.isFinite(input.ttl_seconds) || input.ttl_seconds <= 0) {
+      throw new TypeError("ttl_seconds must be a finite positive number");
+    }
+    if (
+      input.overlap_seconds !== undefined &&
+      (!Number.isFinite(input.overlap_seconds) || input.overlap_seconds < 0)
+    ) {
+      throw new TypeError("overlap_seconds must be a finite non-negative number");
+    }
+    return this.request<CreatedApiKey>("POST", `${this.apiKeyPath(keyId)}/rotate`, {
+      body: input,
+    });
   }
 
   revokeApiKey(keyId: string): Promise<{ key_id: string; revoked: true }> {
@@ -178,10 +236,7 @@ export class Zenbox {
       });
 
       const requestId = response.headers.get("X-Request-ID") ?? undefined;
-      const raw = await response.text();
-      if (raw.length > 2 * 1024 * 1024) {
-        throw new ZenboxTransportError("ZENBOX API response exceeded the SDK size limit");
-      }
+      const raw = await readLimitedResponse(response);
 
       let payload: unknown;
       try {
