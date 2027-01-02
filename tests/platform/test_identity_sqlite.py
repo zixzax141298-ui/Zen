@@ -88,3 +88,27 @@ def test_unknown_scopes_and_unsafe_database_locations_are_rejected(tmp_path):
     shared.chmod(0o755)
     with pytest.raises(ValueError):
         SQLiteIdentityService(shared / "identity.sqlite3", PEPPER)
+
+
+def test_api_key_lifetime_and_rotation_overlap_are_bounded(tmp_path):
+    identity, _database = build_identity(tmp_path)
+    from zen_platform.identity import (
+        MAX_API_KEY_TTL_SECONDS,
+        MAX_KEY_ROTATION_OVERLAP_SECONDS,
+    )
+
+    with pytest.raises(ValueError):
+        identity.issue_key(
+            "acme", "agent-a", SCOPES, MAX_API_KEY_TTL_SECONDS + 1
+        )
+
+    key = identity.issue_key("acme", "agent-a", SCOPES, 600)
+    key_id = key.split("_", 2)[1]
+    with pytest.raises(ValueError):
+        identity.rotate_key_for_agent(
+            "acme",
+            "agent-a",
+            key_id,
+            600,
+            overlap_seconds=MAX_KEY_ROTATION_OVERLAP_SECONDS + 1,
+        )
