@@ -36,6 +36,13 @@ from .policy import SandboxPolicy
 from .resource_manager import ResourceLimits, limits_for_policy
 from .runtime import SandboxRuntime
 from .workspace import WorkspaceError, WorkspaceManager
+from .image_resolver import (
+    ImageArtifact,
+    ImageResolutionError,
+    ImageResolver,
+    LocalImageResolver,
+    ResolvedImage,
+)
 from .network_policy import (
     NetworkDestination,
     NetworkEnforcementEvidence,
@@ -79,6 +86,11 @@ __all__ = [
     "GVisorBackend",
     "GVisorHostProbe",
     "HostCapabilityEvidence",
+    "ImageArtifact",
+    "ImageResolutionError",
+    "ImageResolver",
+    "LocalImageResolver",
+    "ResolvedImage",
     "SandboxExecutionError",
     "SandboxPolicy",
     "ResourceLimits",
