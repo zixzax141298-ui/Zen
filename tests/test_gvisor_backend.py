@@ -1843,7 +1843,6 @@ class GVisorBackendTests(unittest.TestCase):
         self.assertEqual(backend.last_evidence_lines, [])
         self.assertIsNone(backend.last_cleanup)
 
-
     def test_stuck_cgroup_observer_does_not_block_cleanup(self):
         from threading import Event
 
