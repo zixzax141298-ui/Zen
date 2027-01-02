@@ -18,6 +18,8 @@ from typing import Iterator
 from .identity import (
     SCOPES,
     AuthenticationError,
+    MAX_API_KEY_TTL_SECONDS,
+    MAX_KEY_ROTATION_OVERLAP_SECONDS,
     Principal,
     _KEY_PATTERN,
     _MIN_PEPPER_BYTES,
@@ -257,6 +259,8 @@ class SQLiteIdentityService:
         if type(scopes) is not frozenset or not scopes or not scopes <= SCOPES:
             raise ValueError("scopes must be a non-empty set of known scopes")
         ttl = _require_finite_number(ttl_seconds, "ttl_seconds", positive=True)
+        if ttl > MAX_API_KEY_TTL_SECONDS:
+            raise ValueError("ttl_seconds exceeds the maximum API key lifetime")
         now = _read_clock(self._clock)
         expires_at = _deadline(now, ttl, "expires_at")
         secret = secrets.token_urlsafe(32)
@@ -311,6 +315,10 @@ class SQLiteIdentityService:
         overlap = _require_finite_number(
             overlap_seconds, "overlap_seconds", positive=False
         )
+        if ttl > MAX_API_KEY_TTL_SECONDS:
+            raise ValueError("ttl_seconds exceeds the maximum API key lifetime")
+        if overlap > MAX_KEY_ROTATION_OVERLAP_SECONDS:
+            raise ValueError("overlap_seconds exceeds the maximum rotation overlap")
         now = _read_clock(self._clock)
         new_expires_at = _deadline(now, ttl, "expires_at")
         overlap_expires_at = _deadline(now, overlap, "overlap_expires_at")
