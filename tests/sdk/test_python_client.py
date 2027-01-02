@@ -163,6 +163,9 @@ def test_api_key_inputs_reject_unknown_scopes_and_unsafe_lifetimes():
             scopes=["executions:read"], ttl_seconds=30 * 24 * 60 * 60 + 1
         )
     with pytest.raises(ValueError):
+        client.create_api_key(scopes=["executions:read"], ttl_seconds=10**1000)
+
+    with pytest.raises(ValueError):
         client.rotate_api_key("0123456789abcdef", ttl_seconds=600, overlap_seconds=-1)
     with pytest.raises(ValueError):
         client.rotate_api_key(
