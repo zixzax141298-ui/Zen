@@ -70,3 +70,25 @@ test("insecure remote base URLs are rejected", () => {
     () => new Zenbox({ apiKey: "key", baseUrl: "http://127.0.0.1:8080" }),
   );
 });
+
+test("API key lifecycle uses tenant-authorized API endpoints", async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return new Response(JSON.stringify({ key_id: "0123456789abcdef", revoked: true }), {
+      status: 200,
+    });
+  };
+
+  const client = new Zenbox({ apiKey: "manager-key", baseUrl: "https://api.example.test" });
+  await client.listApiKeys();
+  await client.createApiKey({ scopes: ["executions:read"], ttl_seconds: 600 });
+  await client.rotateApiKey("0123456789abcdef", { ttl_seconds: 600 });
+  await client.revokeApiKey("0123456789abcdef");
+
+  assert.equal(calls[0].options.method, "GET");
+  assert.equal(calls[0].url, "https://api.example.test/v1/api-keys");
+  assert.equal(calls[1].options.method, "POST");
+  assert.equal(calls[2].url, "https://api.example.test/v1/api-keys/0123456789abcdef/rotate");
+  assert.equal(calls[3].options.method, "DELETE");
+});
