@@ -474,12 +474,15 @@ class SQLiteIdentityService:
             raise AuthenticationError("tenant disabled")
         if not row["agent_active"]:
             raise AuthenticationError("agent disabled")
+        scopes = frozenset(self._scopes_for_key(row["key_id"]))
+        if not scopes or not scopes <= SCOPES:
+            raise AuthenticationError("invalid stored scopes")
         return Principal(
             row["tenant_id"],
             row["project_id"],
             row["agent_id"],
             row["key_id"],
-            frozenset(self._scopes_for_key(row["key_id"])),
+            scopes,
         )
 
     def _scopes_for_key(self, key_id: str) -> tuple[str, ...]:
