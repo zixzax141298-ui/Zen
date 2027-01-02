@@ -307,7 +307,10 @@ class Ext4ProjectQuotaProvider:
             )
 
         project_id = self._registry.get_or_allocate(workspace)
-        self._run_checked([self._chattr, "-R", "-p", str(project_id), str(workspace)])
+        self._run_checked([
+            self._find, str(workspace), "-xdev", "-exec", self._chattr,
+            "-p", str(project_id), "{}", "+",
+        ])
         self._run_checked([
             self._find, str(workspace), "-xdev", "-type", "d", "-exec",
             self._chattr, "+P", "-p", str(project_id), "{}", "+",
