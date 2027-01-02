@@ -36,7 +36,7 @@ const pageMeta: Record<Section, { eyebrow: string; description: string }> = {
   billing: { eyebrow: "RESOURCE USAGE / 11", description: "Non-financial operational consumption. Monetary amounts are intentionally excluded." },
   settings: { eyebrow: "ORGANIZATION / 12", description: "Workspace preferences, language, appearance and organization configuration." },
 };
-function Badge({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "sage" | "warn" | "gold" | "purple" }) {
+function Badge({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "sage" | "warn" | "gold" }) {
   return <span className={`zen-badge ${tone}`}>{children}</span>;
 }
 function Card({ title, subtitle, children, action }: { title: string; subtitle?: string; children: React.ReactNode; action?: React.ReactNode }) {
@@ -272,7 +272,7 @@ export function ControlCenter({ section }: { section: Section }) {
     templates: renderTemplates, snapshots: renderSnapshots, security: renderSecurity, byoc: renderByoc,
     observability: renderObservability, access: renderAccess, billing: renderUsage, settings: renderSettings,
   };
-  const connectionTone = connection === "CONNECTED" ? "purple" : connection === "CHECKING" ? "neutral" : "warn";
+  const connectionTone = connection === "CONNECTED" ? "sage" : connection === "CHECKING" ? "neutral" : "warn";
 
   return <div className="zen-shell">
     <button className={`zen-mobile-overlay ${mobileNav ? "show" : ""}`} aria-label="Close navigation" onClick={() => setMobileNav(false)} />
@@ -283,7 +283,7 @@ export function ControlCenter({ section }: { section: Section }) {
         {(["OPERATIONS", "TRUST & INFRA", "SYSTEM"] as const).map((group) => <div className="zen-nav-group" key={group}><div className="zen-nav-label">{group}</div>{navigation.filter((item) => item.group === group).map((item) => {
           const Icon = item.icon;
           const active = item.id === section;
-          return <Link key={item.id} href={`/${item.id}`} onClick={() => setMobileNav(false)} className={`zen-nav-link ${active ? "active" : ""}`} aria-current={active ? "page" : undefined}><Icon size={16} strokeWidth={1.7} /><span style={{ flex: 1 }}>{item.label}</span>{active && <ChevronRight size={13} /></Link>;
+          return <Link key={item.id} href={`/${item.id}`} onClick={() => setMobileNav(false)} className={`zen-nav-link ${active ? "active" : ""}`} aria-current={active ? "page" : undefined}><Icon size={16} strokeWidth={1.7} /><span style={{ flex: 1 }}>{item.label}</span>{active && <ChevronRight size={13} />}</Link>;
         })}</div>)}
       </nav>
       <div style={{ padding: "14px 17px", borderTop: "1px solid var(--line)" }}><div className="zen-kv"><span className="zen-muted">SECURITY POSTURE</span><Status value="UNKNOWN" /></div><div className="zen-muted" style={{ fontSize: 9, marginTop: 7 }}>Isolate. Execute. Prove.</div></div>
