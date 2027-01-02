@@ -654,6 +654,7 @@ jobs:
           test "$PYTHON_RESULT" = "success"
           test "$QUALITY_RESULT" = "success"
           test "$PACKAGE_RESULT" = "success"
+          test "$SDK_RESULT" = "success"
           test "$RUNTIME_RESULT" = "success"
           test "$LLVM_RESULT" = "success"
           test "$DASHBOARD_RESULT" = "success"
