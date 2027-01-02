@@ -82,6 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install -e .
+          python -m pip install -e sdk/python
           python -m pip install -r toolchain/python-test.txt
 
       - name: Compile ZEN

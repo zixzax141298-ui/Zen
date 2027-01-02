@@ -1,0 +1,376 @@
+openapi: 3.1.0
+info:
+  title: ZENBOX Developer API
+  version: 0.1.0
+  description: >-
+    Initial execution API transport. Only the endpoints marked implemented are
+    exposed by the current WSGI adapter. Sandbox provisioning, filesystem,
+    terminal, metrics, evidence retrieval, and streaming are not yet exposed.
+servers:
+  - url: https://api.zenbox.id
+    description: Planned production origin; deployment is not yet verified.
+security:
+  - bearerApiKey: []
+paths:
+  /healthz:
+    get:
+      operationId: health
+      security: []
+      summary: API process health
+      x-zen-implementation-state: implemented
+      responses:
+        "200":
+          description: Process is responding; this does not prove runtime health.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    const: ok
+  /v1/api-keys:
+    get:
+      operationId: listApiKeys
+      summary: List keys for the authenticated agent
+      x-zen-implementation-state: implemented-with-durable-identity-provider
+      responses:
+        "200":
+          description: Key metadata. Plaintext secrets are never returned.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ApiKeyMetadata"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "501":
+          $ref: "#/components/responses/ApiError"
+    post:
+      operationId: createApiKey
+      summary: Create an API key for the authenticated agent
+      x-zen-implementation-state: implemented-with-durable-identity-provider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateApiKeyRequest"
+      responses:
+        "201":
+          description: New key. The plaintext secret is returned once only.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedApiKey"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "501":
+          $ref: "#/components/responses/ApiError"
+  /v1/api-keys/{key_id}/rotate:
+    post:
+      operationId: rotateApiKey
+      summary: Rotate an API key belonging to the authenticated agent
+      x-zen-implementation-state: implemented-with-durable-identity-provider
+      parameters:
+        - $ref: "#/components/parameters/ApiKeyId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RotateApiKeyRequest"
+      responses:
+        "201":
+          description: Replacement key. The plaintext secret is returned once only.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedApiKey"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "501":
+          $ref: "#/components/responses/ApiError"
+  /v1/api-keys/{key_id}:
+    delete:
+      operationId: revokeApiKey
+      summary: Revoke an API key and its rotated descendants
+      x-zen-implementation-state: implemented-with-durable-identity-provider
+      parameters:
+        - $ref: "#/components/parameters/ApiKeyId"
+      responses:
+        "200":
+          description: Key revoked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [key_id, revoked]
+                properties:
+                  key_id:
+                    type: string
+                  revoked:
+                    const: true
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+        "501":
+          $ref: "#/components/responses/ApiError"
+  /v1/executions:
+    post:
+      operationId: createExecution
+      summary: Admit an execution request
+      x-zen-implementation-state: implemented
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateExecutionRequest"
+      responses:
+        "202":
+          description: Execution admission accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "200":
+          description: Matching idempotent request replayed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "429":
+          $ref: "#/components/responses/ApiError"
+  /v1/executions/{execution_id}:
+    get:
+      operationId: getExecution
+      summary: Read an execution
+      x-zen-implementation-state: implemented
+      parameters:
+        - $ref: "#/components/parameters/ExecutionId"
+      responses:
+        "200":
+          description: Execution state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+  /v1/executions/{execution_id}/cancel:
+    post:
+      operationId: cancelExecution
+      summary: Request execution cancellation
+      x-zen-implementation-state: implemented
+      parameters:
+        - $ref: "#/components/parameters/ExecutionId"
+      responses:
+        "200":
+          description: Current execution state after cancellation request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+components:
+  securitySchemes:
+    bearerApiKey:
+      type: http
+      scheme: bearer
+      bearerFormat: ZENBOX API key
+      description: Send the key in Authorization: Bearer. Query-string keys are not accepted.
+  parameters:
+    ExecutionId:
+      in: path
+      name: execution_id
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    ApiKeyId:
+      in: path
+      name: key_id
+      required: true
+      schema:
+        type: string
+        pattern: "^[0-9a-f]{16}$"
+  schemas:
+    CreateExecutionRequest:
+      type: object
+      additionalProperties: false
+      required: [runtime, runtime_version, source]
+      properties:
+        runtime:
+          type: string
+          minLength: 1
+          maxLength: 64
+        runtime_version:
+          type: string
+          minLength: 1
+          maxLength: 64
+        source:
+          type: string
+          minLength: 1
+          maxLength: 65536
+        limits:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 1
+          maxProperties: 8
+        egress:
+          type: array
+          maxItems: 16
+          items:
+            type: string
+            maxLength: 255
+    CreateApiKeyRequest:
+      type: object
+      additionalProperties: false
+      required: [scopes, ttl_seconds]
+      properties:
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            enum: [executions:create, executions:read, executions:cancel, api_keys:manage]
+        ttl_seconds:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 2592000
+    RotateApiKeyRequest:
+      type: object
+      additionalProperties: false
+      required: [ttl_seconds]
+      properties:
+        ttl_seconds:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 2592000
+        overlap_seconds:
+          type: number
+          minimum: 0
+          maximum: 86400
+    CreatedApiKey:
+      type: object
+      required: [key_id, api_key, warning]
+      properties:
+        key_id:
+          type: string
+        api_key:
+          type: string
+          writeOnly: true
+        scopes:
+          type: array
+          items:
+            type: string
+        warning:
+          type: string
+    ApiKeyMetadata:
+      type: object
+      required: [key_id, expires_at, created_at, revoked, scopes]
+      properties:
+        key_id:
+          type: string
+        expires_at:
+          type: number
+        created_at:
+          type: number
+        revoked:
+          type: boolean
+        replacement_key_id:
+          type: [string, "null"]
+        scopes:
+          type: array
+          items:
+            type: string
+    Execution:
+      type: object
+      required: [execution_id, outcome, lifecycle, resources, evidence, policy_digest]
+      properties:
+        execution_id:
+          type: string
+        outcome:
+          type: string
+        lifecycle:
+          type: string
+        resources:
+          type: string
+        evidence:
+          type: string
+        policy_digest:
+          type: string
+        exit_code:
+          type: [integer, "null"]
+        stdout:
+          type: string
+        stderr:
+          type: string
+        error_code:
+          type: [string, "null"]
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+  responses:
+    ApiError:
+      description: Request failed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"

@@ -18,10 +18,19 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
-SCOPES = frozenset({"executions:create", "executions:read", "executions:cancel"})
+SCOPES = frozenset(
+    {
+        "executions:create",
+        "executions:read",
+        "executions:cancel",
+        "api_keys:manage",
+    }
+)
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 _KEY_PATTERN = re.compile(r"zk_([0-9a-f]{16})_([A-Za-z0-9_-]{43})")
 _MIN_PEPPER_BYTES = 32
+MAX_API_KEY_TTL_SECONDS = 30 * 24 * 60 * 60
+MAX_KEY_ROTATION_OVERLAP_SECONDS = 24 * 60 * 60
 
 
 def _finite_float(value: object, name: str) -> float:
@@ -141,6 +150,8 @@ class IdentityService:
         if type(scopes) is not frozenset or not scopes or not scopes <= SCOPES:
             raise ValueError("scopes must be a non-empty set of known scopes")
         ttl_seconds = _require_finite_number(ttl_seconds, "ttl_seconds", positive=True)
+        if ttl_seconds > MAX_API_KEY_TTL_SECONDS:
+            raise ValueError("ttl_seconds exceeds the maximum API key lifetime")
         with self._lock:
             agent = self._agents.get((tenant_id, agent_id))
             if agent is None or not agent[1] or not self._tenants[tenant_id]:
@@ -163,6 +174,10 @@ class IdentityService:
         overlap_seconds = _require_finite_number(
             overlap_seconds, "overlap_seconds", positive=False
         )
+        if ttl_seconds > MAX_API_KEY_TTL_SECONDS:
+            raise ValueError("ttl_seconds exceeds the maximum API key lifetime")
+        if overlap_seconds > MAX_KEY_ROTATION_OVERLAP_SECONDS:
+            raise ValueError("overlap_seconds exceeds the maximum rotation overlap")
 
         # Validation, replacement creation, and lineage update are atomic.
         with self._lock:

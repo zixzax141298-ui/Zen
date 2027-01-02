@@ -64,6 +64,7 @@ jobs:
           set -euo pipefail
 
           python -m pip install -e .
+          python -m pip install -e sdk/python
           python -m pip install -r toolchain/python-test.txt
           python -m pip check
 
@@ -121,12 +122,12 @@ jobs:
       - name: Ruff lint
         run: |
           set -euo pipefail
-          ruff check src tests
+          ruff check src tests sdk/python/src
 
       - name: Ruff format verification
         run: |
           set -euo pipefail
-          ruff format --check src tests
+          ruff format --check src tests sdk/python/src
 
       - name: Record quality tool versions
         if: always()
@@ -197,6 +198,72 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # ============================================================
+  # 4. PYTHON SDK PACKAGE
+  # ============================================================
+
+  python-sdk-package:
+    name: Python SDK Package Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: sdk/python/pyproject.toml
+
+      - name: Build and validate SDK wheel
+        run: |
+          set -euo pipefail
+          python -m pip install -r toolchain/python-build.txt
+          python -m build sdk/python --outdir "$RUNNER_TEMP/zenbox-sdk-dist"
+          python -m twine check --strict "$RUNNER_TEMP"/zenbox-sdk-dist/*
+          python -m venv "$RUNNER_TEMP/zenbox-sdk-test"
+          "$RUNNER_TEMP/zenbox-sdk-test/bin/python" -m pip install --no-deps "$RUNNER_TEMP"/zenbox-sdk-dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/zenbox-sdk-test/bin/python" -I -c "import zenbox; from zenbox.mcp_server import handle_message; print('ZENBOX_SDK_IMPORT_PASS')"
+
+      - name: Upload SDK distribution
+        uses: actions/upload-artifact@v7
+        with:
+          name: zenbox-python-sdk
+          path: ${{ runner.temp }}/zenbox-sdk-dist/
+          if-no-files-found: error
+          retention-days: 14
+  # ============================================================
+  # 5. TYPESCRIPT SDK
+  # ============================================================
+
+  typescript-sdk:
+    name: TypeScript SDK Build and Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Install TypeScript and run SDK tests
+        working-directory: sdk/typescript
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false typescript@5.7.2
+          npm test
   # ============================================================
   # 4. RUST RUNTIME IMAGE
   # ============================================================
@@ -572,6 +639,8 @@ jobs:
       - python-tests
       - python-quality
       - python-package
+      - python-sdk-package
+      - typescript-sdk
       - rust-runtime-image
       - rust-llvm
       - dashboard
@@ -585,6 +654,8 @@ jobs:
           PYTHON_RESULT: ${{ needs.python-tests.result }}
           QUALITY_RESULT: ${{ needs.python-quality.result }}
           PACKAGE_RESULT: ${{ needs.python-package.result }}
+          SDK_RESULT: ${{ needs.python-sdk-package.result }}
+          TS_SDK_RESULT: ${{ needs.typescript-sdk.result }}
           RUNTIME_RESULT: ${{ needs.rust-runtime-image.result }}
           LLVM_RESULT: ${{ needs.rust-llvm.result }}
           DASHBOARD_RESULT: ${{ needs.dashboard.result }}
@@ -601,6 +672,8 @@ jobs:
             echo "| Python tests | $PYTHON_RESULT |"
             echo "| Python quality (Ruff) | $QUALITY_RESULT |"
             echo "| Python package | $PACKAGE_RESULT |"
+            echo "| Python SDK package | $SDK_RESULT |"
+            echo "| TypeScript SDK | $TS_SDK_RESULT |"
             echo "| Rust runtime image | $RUNTIME_RESULT |"
             echo "| Rust LLVM backend | $LLVM_RESULT |"
             echo "| Control Center | $DASHBOARD_RESULT |"
@@ -610,6 +683,8 @@ jobs:
           test "$PYTHON_RESULT" = "success"
           test "$QUALITY_RESULT" = "success"
           test "$PACKAGE_RESULT" = "success"
+          test "$SDK_RESULT" = "success"
+          test "$TS_SDK_RESULT" = "success"
           test "$RUNTIME_RESULT" = "success"
           test "$LLVM_RESULT" = "success"
           test "$DASHBOARD_RESULT" = "success"
