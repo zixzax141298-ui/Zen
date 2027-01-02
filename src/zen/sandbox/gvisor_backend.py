@@ -1276,9 +1276,7 @@ class GVisorBackend:
             elif observer_shutdown_timed_out:
                 # Do not perform another potentially blocking cgroup read on
                 # the execution thread after the observer exceeded its bound.
-                evidence.append(
-                    "UNKNOWN cgroup_observation=observer_shutdown_timeout"
-                )
+                evidence.append("UNKNOWN cgroup_observation=observer_shutdown_timeout")
             else:
                 # Fallback read before cleanup. This does not establish
                 # that a live populated cgroup was observed.

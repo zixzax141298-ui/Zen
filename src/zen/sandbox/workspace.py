@@ -31,8 +31,18 @@ class WorkspaceManager:
             raise WorkspaceError(
                 "safe workspace access requires O_NOFOLLOW and O_DIRECTORY"
             )
-        self.root = Path(root).expanduser().resolve()
-        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        raw_root = Path(root).expanduser()
+        try:
+            raw_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            root_info = raw_root.lstat()
+        except OSError:
+            raise WorkspaceError("workspace root is unavailable") from None
+        if not stat.S_ISDIR(root_info.st_mode) or stat.S_ISLNK(root_info.st_mode):
+            raise WorkspaceError("workspace root must be a real directory")
+        try:
+            self.root = raw_root.resolve(strict=True)
+        except (OSError, RuntimeError, ValueError):
+            raise WorkspaceError("workspace root cannot be resolved safely") from None
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
         if hasattr(os, "O_CLOEXEC"):
             flags |= os.O_CLOEXEC

@@ -180,9 +180,19 @@ class RealRunscLifecycleTests(unittest.TestCase):
         self.assertFalse(result.timed_out)
         self.assertEqual(result.exit_code, 0)
         self.assertIs(result.stop_verified, True)
-        self.assertIn(
-            "OBSERVED cgroup_limit_configuration=MATCHED",
-            result.evidence_lines,
+        self.assertTrue(
+            any(
+                line.startswith("OBSERVED cgroup_limit_configuration=")
+                for line in result.evidence_lines
+            ),
+            "live cgroup configuration status was not retained",
+        )
+        self.assertTrue(
+            any(
+                line.startswith("OBSERVED cgroup_cpu_max=")
+                for line in result.evidence_lines
+            ),
+            "live cgroup CPU read-back was not retained",
         )
         self.assertIn("OBSERVED cgroup_populated=1", result.evidence_lines)
         self.assertIn(

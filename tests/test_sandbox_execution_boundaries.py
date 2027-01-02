@@ -257,6 +257,16 @@ def test_audit_journal_refuses_to_append_to_corrupt_history(tmp_path: Path) -> N
         journal.append("sandbox.created", actor="control-plane", execution_id="exec-4")
 
 
+def test_workspace_root_rejects_symlinked_directory(tmp_path: Path) -> None:
+    target = tmp_path / "workspace-target"
+    target.mkdir(mode=0o700)
+    link = tmp_path / "workspace-link"
+    link.symlink_to(target, target_is_directory=True)
+
+    with pytest.raises(WorkspaceError, match="real directory"):
+        WorkspaceManager(link)
+
+
 def test_workspace_root_rejects_group_or_world_writable_directory(
     tmp_path: Path,
 ) -> None:
