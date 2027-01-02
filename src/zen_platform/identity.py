@@ -18,7 +18,14 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
-SCOPES = frozenset({"executions:create", "executions:read", "executions:cancel"})
+SCOPES = frozenset(
+    {
+        "executions:create",
+        "executions:read",
+        "executions:cancel",
+        "api_keys:manage",
+    }
+)
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 _KEY_PATTERN = re.compile(r"zk_([0-9a-f]{16})_([A-Za-z0-9_-]{43})")
 _MIN_PEPPER_BYTES = 32
