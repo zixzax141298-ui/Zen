@@ -284,6 +284,7 @@ components:
         ttl_seconds:
           type: number
           exclusiveMinimum: 0
+          maximum: 2592000
     RotateApiKeyRequest:
       type: object
       additionalProperties: false
@@ -292,9 +293,11 @@ components:
         ttl_seconds:
           type: number
           exclusiveMinimum: 0
+          maximum: 2592000
         overlap_seconds:
           type: number
           minimum: 0
+          maximum: 86400
     CreatedApiKey:
       type: object
       required: [key_id, api_key, warning]
