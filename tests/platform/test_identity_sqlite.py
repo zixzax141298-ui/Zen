@@ -98,9 +98,7 @@ def test_api_key_lifetime_and_rotation_overlap_are_bounded(tmp_path):
     )
 
     with pytest.raises(ValueError):
-        identity.issue_key(
-            "acme", "agent-a", SCOPES, MAX_API_KEY_TTL_SECONDS + 1
-        )
+        identity.issue_key("acme", "agent-a", SCOPES, MAX_API_KEY_TTL_SECONDS + 1)
 
     key = identity.issue_key("acme", "agent-a", SCOPES, 600)
     key_id = key.split("_", 2)[1]
