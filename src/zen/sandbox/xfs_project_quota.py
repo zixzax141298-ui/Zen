@@ -5,6 +5,7 @@ service-owned registry, apply project inheritance, set a hard block limit,
 and independently read back project membership and quota limits. They never
 enable quota mount options or change host mount configuration.
 """
+
 from __future__ import annotations
 
 import fcntl
@@ -193,26 +194,47 @@ class XfsProjectQuotaProvider:
             )
 
         project_id = self._registry.get_or_allocate(workspace)
-        self._run_checked([
-            self._xfs_quota, "-x", "-c",
-            f"project -s -p {workspace} {project_id}", str(mount.mountpoint),
-        ])
-        check = self._run_checked([
-            self._xfs_quota, "-x", "-c",
-            f"project -c -p {workspace} {project_id}", str(mount.mountpoint),
-        ])
+        self._run_checked(
+            [
+                self._xfs_quota,
+                "-x",
+                "-c",
+                f"project -s -p {workspace} {project_id}",
+                str(mount.mountpoint),
+            ]
+        )
+        check = self._run_checked(
+            [
+                self._xfs_quota,
+                "-x",
+                "-c",
+                f"project -c -p {workspace} {project_id}",
+                str(mount.mountpoint),
+            ]
+        )
         if check.stdout.strip():
             raise XfsProjectQuotaError(
                 "XFS project tree verification reported mismatches"
             )
         requested_kib = quota_bytes // 1024
-        self._run_checked([
-            self._xfs_quota, "-x", "-c",
-            f"limit -p bhard={requested_kib}k {project_id}", str(mount.mountpoint),
-        ])
-        report = self._run_checked([
-            self._xfs_quota, "-x", "-c", "report -p -b -n", str(mount.mountpoint),
-        ])
+        self._run_checked(
+            [
+                self._xfs_quota,
+                "-x",
+                "-c",
+                f"limit -p bhard={requested_kib}k {project_id}",
+                str(mount.mountpoint),
+            ]
+        )
+        report = self._run_checked(
+            [
+                self._xfs_quota,
+                "-x",
+                "-c",
+                "report -p -b -n",
+                str(mount.mountpoint),
+            ]
+        )
         enforced_kib = self._read_hard_limit(report.stdout, project_id)
         enforced_bytes = enforced_kib * 1024
         if enforced_bytes <= 0 or enforced_bytes > quota_bytes:
@@ -307,21 +329,50 @@ class Ext4ProjectQuotaProvider:
             )
 
         project_id = self._registry.get_or_allocate(workspace)
-        self._run_checked([
-            self._find, str(workspace), "-xdev", "-exec", self._chattr,
-            "-p", str(project_id), "{}", "+",
-        ])
-        self._run_checked([
-            self._find, str(workspace), "-xdev", "-type", "d", "-exec",
-            self._chattr, "+P", "-p", str(project_id), "{}", "+",
-        ])
+        self._run_checked(
+            [
+                self._find,
+                str(workspace),
+                "-xdev",
+                "-exec",
+                self._chattr,
+                "-p",
+                str(project_id),
+                "{}",
+                "+",
+            ]
+        )
+        self._run_checked(
+            [
+                self._find,
+                str(workspace),
+                "-xdev",
+                "-type",
+                "d",
+                "-exec",
+                self._chattr,
+                "+P",
+                "-p",
+                str(project_id),
+                "{}",
+                "+",
+            ]
+        )
         attrs = self._run_checked([self._lsattr, "-R", "-p", str(workspace)])
         self._verify_project_ids(attrs.stdout, project_id)
         hard_kib = quota_bytes // 1024
-        self._run_checked([
-            self._setquota, "-P", str(project_id), "0", str(hard_kib), "0", "0",
-            str(mount.mountpoint),
-        ])
+        self._run_checked(
+            [
+                self._setquota,
+                "-P",
+                str(project_id),
+                "0",
+                str(hard_kib),
+                "0",
+                "0",
+                str(mount.mountpoint),
+            ]
+        )
         report = self._run_checked([self._repquota, "-P", "-n", str(mount.mountpoint)])
         enforced_kib = self._read_hard_limit(report.stdout, project_id)
         enforced_bytes = enforced_kib * 1024
