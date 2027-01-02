@@ -1259,18 +1259,26 @@ class GVisorBackend:
                 evidence.append("OBSERVED stop_reason=timeout")
 
         finally:
+            observer_shutdown_timed_out = False
             if cgroup_observer_thread is not None:
                 cgroup_observer_stop.set()
                 cgroup_observer_thread.join(
                     timeout=_CGROUP_OBSERVER_JOIN_TIMEOUT_SECONDS
                 )
                 if cgroup_observer_thread.is_alive():
+                    observer_shutdown_timed_out = True
                     evidence.append("UNKNOWN cgroup_observer_shutdown=timeout")
 
             cgroup_snapshot = cgroup_observer_snapshot
             if cgroup_snapshot is not None:
                 evidence.append("OBSERVED cgroup_observation_source=live_observer")
                 evidence.extend(cgroup_snapshot.evidence_lines())
+            elif observer_shutdown_timed_out:
+                # Do not perform another potentially blocking cgroup read on
+                # the execution thread after the observer exceeded its bound.
+                evidence.append(
+                    "UNKNOWN cgroup_observation=observer_shutdown_timeout"
+                )
             else:
                 # Fallback read before cleanup. This does not establish
                 # that a live populated cgroup was observed.
