@@ -98,7 +98,9 @@ def validate_init_process(
     except OCIBundleError:
         raise
     except (OSError, RuntimeError, ValueError) as exc:
-        raise OCIBundleError("init executable is unavailable in resolved image") from exc
+        raise OCIBundleError(
+            "init executable is unavailable in resolved image"
+        ) from exc
     if not stat.S_ISREG(executable_info.st_mode) or not executable_info.st_mode & 0o111:
         raise OCIBundleError("init executable must be a regular executable file")
     return init_argv
@@ -123,7 +125,12 @@ def build_workload_container_config(
     sandbox_id = _validate_id(sandbox_id, "sandbox_id")
     if type(resources) is not ExecutionResourceSpec:
         raise OCIBundleError("resources must be an ExecutionResourceSpec")
-    if type(uid) is not int or type(gid) is not int or not 1 <= uid <= 0xFFFFFFFF or not 1 <= gid <= 0xFFFFFFFF:
+    if (
+        type(uid) is not int
+        or type(gid) is not int
+        or not 1 <= uid <= 0xFFFFFFFF
+        or not 1 <= gid <= 0xFFFFFFFF
+    ):
         raise OCIBundleError("workload uid and gid must be non-root uint32 values")
     guest_workspace_path = _validate_guest_mount_path(guest_workspace_path)
     validated_init = validate_init_process(image, init_argv)
@@ -131,7 +138,10 @@ def build_workload_container_config(
     raw_workspace = Path(workspace_path).expanduser()
     try:
         workspace_info = raw_workspace.lstat()
-        if stat.S_ISLNK(workspace_info.st_mode) or not stat.S_ISDIR(workspace_info.st_mode):
+        if (
+            stat.S_ISLNK(workspace_info.st_mode)
+            or not stat.S_ISDIR(workspace_info.st_mode)
+        ):
             raise OCIBundleError("workspace must be a real directory")
         workspace = raw_workspace.resolve(strict=True)
         rootfs = image.rootfs_path.resolve(strict=True)
@@ -314,7 +324,9 @@ def write_lifecycle_bundle(bundle_dir: str | Path, config: dict[str, Any]) -> Pa
         raise OCIBundleError("config.json already exists; refusing overwrite") from exc
     except OSError as exc:
         if published:
-            raise OCIBundleError("config published but directory durability is unknown") from exc
+            raise OCIBundleError(
+                "config published but directory durability is unknown"
+            ) from exc
         raise OCIBundleError("failed to publish OCI config") from exc
     finally:
         if temporary_fd is not None:
