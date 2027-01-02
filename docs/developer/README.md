@@ -13,7 +13,17 @@ The first transport layer wraps the existing transport-independent
   `Idempotency-Key`.
 - `GET /v1/executions/{execution_id}` — tenant-scoped execution lookup.
 - `POST /v1/executions/{execution_id}/cancel` — request cancellation.
+- `POST /v1/api-keys` — create a scoped key for the authenticated agent.
+- `GET /v1/api-keys` — list key metadata without plaintext secrets.
+- `POST /v1/api-keys/{key_id}/rotate` — rotate an owned key.
+- `DELETE /v1/api-keys/{key_id}` — revoke an owned key and rotated descendants.
 - `GET /healthz` — process liveness only; it is not runtime readiness.
+
+API-key lifecycle routes require the `api_keys:manage` scope and a durable
+identity provider. New keys cannot exceed the caller's existing scopes. Key
+plaintext is returned only at creation or rotation; only keyed digests are
+stored. The initial SQLite identity provider is single-host and requires a
+service-owned, private database directory plus a stable secret-manager pepper.
 
 The server adapter rejects duplicate JSON keys, requires JSON request bodies,
 limits the request body, rejects unsupported methods, does not accept API keys
@@ -64,8 +74,8 @@ real credentials to source control or print them in logs.
 
 The following capabilities are deliberately absent from this version:
 
-- Customer API key issuance, listing, rotation and revocation endpoints.
-- Durable identity, tenant membership, project membership and RBAC persistence.
+- Full customer identity, organization membership, project membership and
+  role-based access management beyond the initial tenant/agent scope model.
 - Sandbox provisioning and complete sandbox lifecycle API.
 - Execution output streaming and terminal sessions.
 - Filesystem read/write/list operations.
