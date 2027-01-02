@@ -43,6 +43,7 @@ from .image_resolver import (
     LocalImageResolver,
     ResolvedImage,
 )
+from .runsc_no_root import RunscNoRootClient, RunscNoRootError, RunscObjectState
 from .network_policy import (
     NetworkDestination,
     NetworkEnforcementEvidence,
@@ -91,6 +92,9 @@ __all__ = [
     "ImageResolver",
     "LocalImageResolver",
     "ResolvedImage",
+    "RunscNoRootClient",
+    "RunscNoRootError",
+    "RunscObjectState",
     "SandboxExecutionError",
     "SandboxPolicy",
     "ResourceLimits",
