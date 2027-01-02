@@ -255,3 +255,48 @@ def test_audit_journal_refuses_to_append_to_corrupt_history(tmp_path: Path) -> N
     journal = AuditEvidenceJournal(path)
     with pytest.raises(AuditEvidenceError, match="integrity"):
         journal.append("sandbox.created", actor="control-plane", execution_id="exec-4")
+
+
+def test_workspace_root_rejects_group_or_world_writable_directory(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "unsafe-root"
+    root.mkdir(mode=0o700)
+    root.chmod(0o777)
+
+    with pytest.raises(WorkspaceError, match="writable"):
+        WorkspaceManager(root)
+
+
+def test_workspace_rejects_permissions_broadened_after_creation(
+    tmp_path: Path,
+) -> None:
+    manager = WorkspaceManager(tmp_path / "workspaces")
+    workspace = manager.create("zen-work07")
+    (workspace / "private.txt").write_bytes(b"private")
+    workspace.chmod(0o755)
+
+    with pytest.raises(WorkspaceError, match="permissions"):
+        manager.read_file("zen-work07", "private.txt")
+
+
+def test_closed_workspace_manager_never_falls_back_to_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager = WorkspaceManager(tmp_path / "workspaces")
+    manager.close()
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(WorkspaceError, match="closed"):
+        manager.create("zen-closed01")
+    with pytest.raises(WorkspaceError, match="closed"):
+        manager.read_file("zen-closed01", "payload.txt")
+    assert not (tmp_path / "zen-closed01").exists()
+
+
+def test_workspace_mkdir_rejects_empty_relative_path(tmp_path: Path) -> None:
+    manager = WorkspaceManager(tmp_path / "workspaces")
+    manager.create("zen-work08")
+
+    with pytest.raises(WorkspaceError, match="directory path"):
+        manager.mkdir("zen-work08", ".")
