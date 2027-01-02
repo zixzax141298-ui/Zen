@@ -321,3 +321,36 @@ def test_interrupted_exec_retires_and_verifies_workload_container(
         "state",
     ]
 
+def test_interrupted_exec_retains_unknown_workload_state(
+    tmp_path: Path,
+) -> None:
+    class InterruptedRunsc(FakeRunsc):
+        def __call__(
+            self, argv: list[str], **kwargs: Any
+        ) -> subprocess.CompletedProcess[bytes]:
+            if argv[3] == "exec":
+                self.calls.append(list(argv))
+                raise RuntimeError("runsc exec transport interrupted")
+            return super().__call__(argv, **kwargs)
+
+    runner = InterruptedRunsc(
+        {
+            "zen-workload": [
+                subprocess.CompletedProcess([], 1, b"", b"state unavailable")
+            ]
+        }
+    )
+    client = _client(tmp_path, runner)
+
+    with pytest.raises(
+        RunscNoRootError, match="termination could not be verified"
+    ):
+        client.execute(
+            "zen-workload",
+            GuestExecutionRequest(argv=("/bin/sleep", "60")),
+            SandboxOutputCollector(1024),
+            timeout_seconds=0.01,
+        )
+
+    assert [call[3] for call in runner.calls] == ["exec", "state"]
+
