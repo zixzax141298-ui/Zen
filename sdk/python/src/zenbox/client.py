@@ -11,6 +11,17 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
+API_KEY_SCOPES = frozenset(
+    {
+        "executions:create",
+        "executions:read",
+        "executions:cancel",
+        "api_keys:manage",
+    }
+)
+MAX_API_KEY_TTL_SECONDS = 30 * 24 * 60 * 60
+MAX_KEY_ROTATION_OVERLAP_SECONDS = 24 * 60 * 60
+
 
 class ZenboxError(Exception):
     """Base class for SDK errors."""
@@ -110,6 +121,20 @@ class Zenbox:
     def create_api_key(
         self, *, scopes: list[str], ttl_seconds: float
     ) -> dict[str, Any]:
+        if (
+            type(scopes) is not list
+            or not scopes
+            or any(type(scope) is not str or not scope for scope in scopes)
+            or len(set(scopes)) != len(scopes)
+            or not set(scopes) <= API_KEY_SCOPES
+        ):
+            raise ValueError("scopes must be a unique non-empty list of supported scopes")
+        if (
+            type(ttl_seconds) not in (int, float)
+            or not math.isfinite(ttl_seconds)
+            or not 0 < ttl_seconds <= MAX_API_KEY_TTL_SECONDS
+        ):
+            raise ValueError("ttl_seconds must be finite and within the supported lifetime")
         return self._request(
             "POST",
             "/v1/api-keys",
@@ -123,6 +148,18 @@ class Zenbox:
         ttl_seconds: float,
         overlap_seconds: float = 0.0,
     ) -> dict[str, Any]:
+        if (
+            type(ttl_seconds) not in (int, float)
+            or not math.isfinite(ttl_seconds)
+            or not 0 < ttl_seconds <= MAX_API_KEY_TTL_SECONDS
+        ):
+            raise ValueError("ttl_seconds must be finite and within the supported lifetime")
+        if (
+            type(overlap_seconds) not in (int, float)
+            or not math.isfinite(overlap_seconds)
+            or not 0 <= overlap_seconds <= MAX_KEY_ROTATION_OVERLAP_SECONDS
+        ):
+            raise ValueError("overlap_seconds must be finite and within the supported limit")
         return self._request(
             "POST",
             self._api_key_path(key_id) + "/rotate",
