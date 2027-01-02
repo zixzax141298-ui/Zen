@@ -113,25 +113,25 @@ export class Zenbox {
   }
 
   listApiKeys(): Promise<{ items: ApiKeyMetadata[] }> {
-    return this.request("GET", "/v1/api-keys");
+    return this.request<{ items: ApiKeyMetadata[] }>("GET", "/v1/api-keys");
   }
 
   createApiKey(input: {
     scopes: string[];
     ttl_seconds: number;
   }): Promise<CreatedApiKey> {
-    return this.request("POST", "/v1/api-keys", { body: input });
+    return this.request<CreatedApiKey>("POST", "/v1/api-keys", { body: input });
   }
 
   rotateApiKey(
     keyId: string,
     input: { ttl_seconds: number; overlap_seconds?: number },
   ): Promise<CreatedApiKey> {
-    return this.request("POST", `${this.apiKeyPath(keyId)}/rotate`, { body: input });
+    return this.request<CreatedApiKey>("POST", `${this.apiKeyPath(keyId)}/rotate`, { body: input });
   }
 
   revokeApiKey(keyId: string): Promise<{ key_id: string; revoked: true }> {
-    return this.request("DELETE", this.apiKeyPath(keyId));
+    return this.request<{ key_id: string; revoked: true }>("DELETE", this.apiKeyPath(keyId));
   }
 
   private apiKeyPath(keyId: string): string {
