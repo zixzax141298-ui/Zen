@@ -1,0 +1,312 @@
+"""Command-level gVisor lifecycle primitives for no-root-container sandboxes.
+
+The no-root-container mode has two distinct OCI objects: a sandbox (Sentry)
+and one or more workload containers attached to it. This client intentionally
+does not delete host bundle/state directories. Callers may remove those only
+after independently verifying both workload-container and sandbox absence.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from .execution_backend import GuestExecutionRequest
+from .contracts import SandboxOutputCollector
+from .gvisor_backend import _bounded_run
+
+_RUNSC_ID = re.compile(r"zen-[A-Za-z0-9_-]{1,58}\\Z")
+_STATE_TIMEOUT_SECONDS = 5.0
+_STATE_MAX_OUTPUT_BYTES = 8192
+_COMMAND_MAX_OUTPUT_BYTES = 1024 * 1024
+_DELETE_TIMEOUT_SECONDS = 10.0
+_STOP_POLL_INTERVAL_SECONDS = 0.05
+
+
+class RunscNoRootError(RuntimeError):
+    """A no-root-container runsc operation failed or remained unverified."""
+
+
+@dataclass(frozen=True, slots=True)
+class RunscObjectState:
+    """Observed state for one runsc object."""
+
+    object_id: str
+    status: str | None
+    absent: bool
+    detail: str
+
+    @property
+    def running(self) -> bool:
+        return not self.absent and self.status == "running"
+
+    @property
+    def stopped(self) -> bool:
+        return not self.absent and self.status == "stopped"
+
+
+class RunscNoRootClient:
+    """Bounded runsc command client with explicit no-root sandbox semantics.
+
+    Network mode is fixed to ``none`` in this first implementation. Egress
+    allowlists are not translated into host firewall policy here and therefore
+    must be rejected by the higher-level backend.
+    """
+
+    def __init__(
+        self,
+        runsc_path: str | Path,
+        runtime_root: str | Path,
+        *,
+        command_runner: Callable[..., subprocess.CompletedProcess[bytes]] | None = None,
+    ) -> None:
+        binary = Path(runsc_path).expanduser()
+        root = Path(runtime_root).expanduser()
+        try:
+            binary = binary.resolve(strict=True)
+            root_info = root.lstat()
+            if not os.path.isfile(binary) or not os.access(binary, os.X_OK):
+                raise RunscNoRootError("runsc binary is not executable")
+            if root.is_symlink() or not root_info or not root.is_dir():
+                raise RunscNoRootError("runsc runtime root must be a real directory")
+            root = root.resolve(strict=True)
+        except RunscNoRootError:
+            raise
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            raise RunscNoRootError("runsc binary or runtime root is unavailable") from exc
+        self.runsc_path = binary
+        self.runtime_root = root
+        self._command_runner = command_runner or _bounded_run
+
+    @staticmethod
+    def _validate_id(object_id: str) -> str:
+        if type(object_id) is not str or not _RUNSC_ID.fullmatch(object_id):
+            raise ValueError("runsc object ID is invalid")
+        return object_id
+
+    def _run(
+        self,
+        command: str,
+        arguments: Sequence[str] = (),
+        *,
+        timeout: float = _DELETE_TIMEOUT_SECONDS,
+        max_output_bytes: int = _COMMAND_MAX_OUTPUT_BYTES,
+        stdin_data: bytes | None = None,
+        stdout_collector: Callable[[bytes], None] | None = None,
+        stderr_collector: Callable[[bytes], None] | None = None,
+    ) -> subprocess.CompletedProcess[bytes]:
+        if type(command) is not str or not command or command.startswith("-"):
+            raise ValueError("runsc command is invalid")
+        if any(type(arg) is not str or "\\x00" in arg for arg in arguments):
+            raise ValueError("runsc arguments must be NUL-free strings")
+        argv = [
+            str(self.runsc_path),
+            f"--root={self.runtime_root}",
+            "--network=none",
+            command,
+            *arguments,
+        ]
+        try:
+            result = self._command_runner(
+                argv,
+                timeout=timeout,
+                max_output_bytes=max_output_bytes,
+                env={"PATH": "/usr/bin:/bin", "HOME": "/"},
+                stdin_data=stdin_data,
+                stdout_collector=stdout_collector,
+                stderr_collector=stderr_collector,
+            )
+        except Exception as exc:
+            raise RunscNoRootError(
+                f"runsc {command} invocation failed: {type(exc).__name__}"
+            ) from exc
+        if not isinstance(result, subprocess.CompletedProcess):
+            raise RunscNoRootError("runsc command runner returned an invalid result")
+        return result
+
+    @staticmethod
+    def _detail(result: subprocess.CompletedProcess[bytes]) -> str:
+        raw = (result.stderr or b"") + b"\\n" + (result.stdout or b"")
+        return raw.decode("utf-8", errors="replace").strip()[:512]
+
+    def create_sandbox(self, sandbox_id: str, bundle_dir: str | Path) -> None:
+        sandbox_id = self._validate_id(sandbox_id)
+        bundle = Path(bundle_dir).resolve(strict=True)
+        if not bundle.is_dir() or not (bundle / "config.json").is_file():
+            raise RunscNoRootError("sandbox OCI bundle is unavailable")
+        result = self._run(
+            "create",
+            ("--no-root-container", "--bundle", str(bundle), sandbox_id),
+        )
+        if result.returncode != 0:
+            raise RunscNoRootError(
+                f"runsc sandbox create failed: {self._detail(result)}"
+            )
+
+    def start_sandbox(self, sandbox_id: str) -> None:
+        sandbox_id = self._validate_id(sandbox_id)
+        result = self._run("start", (sandbox_id,))
+        if result.returncode != 0:
+            raise RunscNoRootError(
+                f"runsc sandbox start failed: {self._detail(result)}"
+            )
+
+    def create_container(self, container_id: str, bundle_dir: str | Path) -> None:
+        container_id = self._validate_id(container_id)
+        bundle = Path(bundle_dir).resolve(strict=True)
+        if not bundle.is_dir() or not (bundle / "config.json").is_file():
+            raise RunscNoRootError("workload OCI bundle is unavailable")
+        result = self._run("create", ("--bundle", str(bundle), container_id))
+        if result.returncode != 0:
+            raise RunscNoRootError(
+                f"runsc workload create failed: {self._detail(result)}"
+            )
+
+    def start_container(self, container_id: str) -> None:
+        container_id = self._validate_id(container_id)
+        result = self._run("start", (container_id,))
+        if result.returncode != 0:
+            raise RunscNoRootError(
+                f"runsc workload start failed: {self._detail(result)}"
+            )
+
+    def execute(
+        self,
+        container_id: str,
+        request: GuestExecutionRequest,
+        output: SandboxOutputCollector,
+        *,
+        timeout_seconds: float,
+    ) -> subprocess.CompletedProcess[bytes]:
+        container_id = self._validate_id(container_id)
+        if type(request) is not GuestExecutionRequest:
+            raise TypeError("request must be a GuestExecutionRequest")
+        if not isinstance(output, SandboxOutputCollector):
+            raise TypeError("output must be a SandboxOutputCollector")
+        if type(timeout_seconds) not in (int, float) or timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be positive")
+
+        arguments: list[str] = ["--cwd", request.cwd]
+        for key, value in sorted(request.environment.items()):
+            arguments.extend(("--env", f"{key}={value}"))
+        arguments.extend((container_id, *request.argv))
+        result = self._run(
+            "exec",
+            arguments,
+            timeout=float(timeout_seconds),
+            max_output_bytes=output._limit,
+            stdin_data=request.stdin,
+            stdout_collector=output.write_stdout,
+            stderr_collector=output.write_stderr,
+        )
+        return result
+
+    def state(self, object_id: str) -> RunscObjectState:
+        object_id = self._validate_id(object_id)
+        try:
+            result = self._run(
+                "state",
+                (object_id,),
+                timeout=_STATE_TIMEOUT_SECONDS,
+                max_output_bytes=_STATE_MAX_OUTPUT_BYTES,
+            )
+        except RunscNoRootError as exc:
+            return RunscObjectState(object_id, None, False, str(exc)[:512])
+
+        if result.returncode != 0:
+            detail = self._detail(result)
+            expected_absent = (
+                f'FetchSpec failed: loading container "{object_id}": '
+                "file does not exist"
+            )
+            if detail == expected_absent:
+                return RunscObjectState(object_id, None, True, "absent")
+            return RunscObjectState(
+                object_id, None, False, f"state query failed: {detail}"
+            )
+        try:
+            payload = json.loads(result.stdout.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return RunscObjectState(object_id, None, False, "state JSON is invalid")
+        if not isinstance(payload, dict) or type(payload.get("status")) is not str:
+            return RunscObjectState(object_id, None, False, "state status is missing")
+        return RunscObjectState(object_id, payload["status"], False, "observed")
+
+    def _wait_for_state(
+        self,
+        object_id: str,
+        *,
+        accepted_statuses: frozenset[str] = frozenset(),
+        accept_absent: bool = False,
+        timeout_seconds: float = 2.0,
+    ) -> RunscObjectState:
+        deadline = time.monotonic() + timeout_seconds
+        last = RunscObjectState(object_id, None, False, "not observed")
+        while True:
+            last = self.state(object_id)
+            if last.absent and accept_absent:
+                return last
+            if last.status in accepted_statuses:
+                return last
+            if time.monotonic() >= deadline:
+                return last
+            time.sleep(min(_STOP_POLL_INTERVAL_SECONDS, max(0.0, deadline - time.monotonic())))
+
+    def terminate_container(self, container_id: str) -> bool:
+        """Kill and delete a workload container only after state verification."""
+        container_id = self._validate_id(container_id)
+        observed = self.state(container_id)
+        if observed.absent:
+            return True
+        if observed.status == "running":
+            result = self._run(
+                "kill",
+                ("--all", container_id, "KILL"),
+                timeout=_DELETE_TIMEOUT_SECONDS,
+                max_output_bytes=_STATE_MAX_OUTPUT_BYTES,
+            )
+            if result.returncode != 0:
+                return False
+            observed = self._wait_for_state(
+                container_id, accepted_statuses=frozenset({"stopped"})
+            )
+        if not observed.stopped:
+            return False
+
+        result = self._run(
+            "delete",
+            (container_id,),
+            timeout=_DELETE_TIMEOUT_SECONDS,
+            max_output_bytes=_STATE_MAX_OUTPUT_BYTES,
+        )
+        # A failed delete command may still have removed the object; always
+        # perform an independent state query before deciding the postcondition.
+        absent = self._wait_for_state(container_id, accept_absent=True)
+        return absent.absent
+
+    def delete_sandbox(self, sandbox_id: str) -> bool:
+        """Delete a no-root sandbox after its workload container is absent.
+
+        This method deliberately does not call ``runsc kill`` on the sandbox
+        ID: no-root-container sandboxes have no init process to signal.
+        """
+        sandbox_id = self._validate_id(sandbox_id)
+        observed = self.state(sandbox_id)
+        if observed.absent:
+            return True
+        if observed.status not in {"running", "stopped"}:
+            return False
+        result = self._run(
+            "delete",
+            (sandbox_id,),
+            timeout=_DELETE_TIMEOUT_SECONDS,
+            max_output_bytes=_STATE_MAX_OUTPUT_BYTES,
+        )
+        absent = self._wait_for_state(sandbox_id, accept_absent=True)
+        return absent.absent
