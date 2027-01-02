@@ -145,3 +145,24 @@ def test_api_key_path_rejects_invalid_identifiers():
     client = Zenbox("key", base_url="https://api.example.test")
     with pytest.raises(ValueError):
         client.revoke_api_key("../other-tenant")
+
+
+def test_api_key_inputs_reject_unknown_scopes_and_unsafe_lifetimes():
+    client = Zenbox("manager-key", base_url="https://api.example.test")
+
+    with pytest.raises(ValueError):
+        client.create_api_key(scopes=["platform:admin"], ttl_seconds=600)
+    with pytest.raises(ValueError):
+        client.create_api_key(scopes=["executions:read", "executions:read"], ttl_seconds=600)
+    with pytest.raises(ValueError):
+        client.create_api_key(scopes=["executions:read"], ttl_seconds=float("inf"))
+    with pytest.raises(ValueError):
+        client.create_api_key(scopes=["executions:read"], ttl_seconds=30 * 24 * 60 * 60 + 1)
+    with pytest.raises(ValueError):
+        client.rotate_api_key("0123456789abcdef", ttl_seconds=600, overlap_seconds=-1)
+    with pytest.raises(ValueError):
+        client.rotate_api_key(
+            "0123456789abcdef",
+            ttl_seconds=600,
+            overlap_seconds=24 * 60 * 60 + 1,
+        )
