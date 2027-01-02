@@ -1,0 +1,200 @@
+openapi: 3.1.0
+info:
+  title: ZENBOX Developer API
+  version: 0.1.0
+  description: >-
+    Initial execution API transport. Only the endpoints marked implemented are
+    exposed by the current WSGI adapter. Sandbox provisioning, filesystem,
+    terminal, metrics, evidence retrieval, and streaming are not yet exposed.
+servers:
+  - url: https://api.zenbox.id
+    description: Planned production origin; deployment is not yet verified.
+security:
+  - bearerApiKey: []
+paths:
+  /healthz:
+    get:
+      operationId: health
+      security: []
+      summary: API process health
+      x-zen-implementation-state: implemented
+      responses:
+        "200":
+          description: Process is responding; this does not prove runtime health.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    const: ok
+  /v1/executions:
+    post:
+      operationId: createExecution
+      summary: Admit an execution request
+      x-zen-implementation-state: implemented
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateExecutionRequest"
+      responses:
+        "202":
+          description: Execution admission accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "200":
+          description: Matching idempotent request replayed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "400":
+          $ref: "#/components/responses/ApiError"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "429":
+          $ref: "#/components/responses/ApiError"
+  /v1/executions/{execution_id}:
+    get:
+      operationId: getExecution
+      summary: Read an execution
+      x-zen-implementation-state: implemented
+      parameters:
+        - $ref: "#/components/parameters/ExecutionId"
+      responses:
+        "200":
+          description: Execution state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+  /v1/executions/{execution_id}/cancel:
+    post:
+      operationId: cancelExecution
+      summary: Request execution cancellation
+      x-zen-implementation-state: implemented
+      parameters:
+        - $ref: "#/components/parameters/ExecutionId"
+      responses:
+        "200":
+          description: Current execution state after cancellation request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "401":
+          $ref: "#/components/responses/ApiError"
+        "403":
+          $ref: "#/components/responses/ApiError"
+        "404":
+          $ref: "#/components/responses/ApiError"
+components:
+  securitySchemes:
+    bearerApiKey:
+      type: http
+      scheme: bearer
+      bearerFormat: ZENBOX API key
+      description: Send the key in Authorization: Bearer. Query-string keys are not accepted.
+  parameters:
+    ExecutionId:
+      in: path
+      name: execution_id
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+  schemas:
+    CreateExecutionRequest:
+      type: object
+      additionalProperties: false
+      required: [runtime, runtime_version, source]
+      properties:
+        runtime:
+          type: string
+          minLength: 1
+          maxLength: 64
+        runtime_version:
+          type: string
+          minLength: 1
+          maxLength: 64
+        source:
+          type: string
+          minLength: 1
+          maxLength: 65536
+        limits:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 1
+          maxProperties: 8
+        egress:
+          type: array
+          maxItems: 16
+          items:
+            type: string
+            maxLength: 255
+    Execution:
+      type: object
+      required: [execution_id, outcome, lifecycle, resources, evidence, policy_digest]
+      properties:
+        execution_id:
+          type: string
+        outcome:
+          type: string
+        lifecycle:
+          type: string
+        resources:
+          type: string
+        evidence:
+          type: string
+        policy_digest:
+          type: string
+        exit_code:
+          type: [integer, "null"]
+        stdout:
+          type: string
+        stderr:
+          type: string
+        error_code:
+          type: [string, "null"]
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+  responses:
+    ApiError:
+      description: Request failed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
