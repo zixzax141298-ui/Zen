@@ -51,8 +51,11 @@ def _result(argv: list[str], payload: dict[str, str]) -> subprocess.CompletedPro
     )
 
 
-def _absent(argv: list[str]) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.CompletedProcess(argv, 1, b"", _ABSENT_ERROR.encode("utf-8"))
+def _absent(object_id: str) -> subprocess.CompletedProcess[bytes]:
+    detail = (
+        f'FetchSpec failed: loading container "{object_id}": file does not exist'
+    )
+    return subprocess.CompletedProcess([], 1, b"", detail.encode("utf-8"))
 
 
 def _client(tmp_path: Path, runner: FakeRunsc) -> RunscNoRootClient:
@@ -164,7 +167,7 @@ def test_terminate_container_verifies_stopped_then_absent(tmp_path: Path) -> Non
             "zen-workload": [
                 _result([], {"status": "running"}),
                 _result([], {"status": "stopped"}),
-                _absent([]),
+                _absent("zen-workload"),
             ]
         }
     )
@@ -193,10 +196,10 @@ def test_terminate_container_fails_closed_on_unknown_state(tmp_path: Path) -> No
 def test_delete_sandbox_never_sends_kill_to_sandbox_id(tmp_path: Path) -> None:
     runner = FakeRunsc(
         {
-            "zen-workload": [_absent([])],
+            "zen-workload": [_absent("zen-workload")],
             "zen-sandbox": [
                 _result([], {"status": "running"}),
-                _absent([]),
+                _absent("zen-sandbox"),
             ],
         }
     )
