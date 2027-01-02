@@ -10,6 +10,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -53,7 +54,7 @@ class JsonProjectIdRegistry:
         if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
             raise XfsProjectQuotaError("workspace must be a real directory")
         workspace = raw_workspace.resolve(strict=True)
-        if any(char.isspace() or char in {'"', "'"} for char in str(workspace)):
+        if re.fullmatch(r"/[A-Za-z0-9_./-]+", str(workspace)) is None:
             raise XfsProjectQuotaError("workspace path contains unsupported characters")
         parent = self._path.parent
         parent_info = parent.lstat()
@@ -179,7 +180,7 @@ class XfsProjectQuotaProvider:
         if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
             raise XfsProjectQuotaError("workspace must be a real directory")
         workspace = raw_workspace.resolve(strict=True)
-        if any(char.isspace() or char in {'"', "'"} for char in str(workspace)):
+        if re.fullmatch(r"/[A-Za-z0-9_./-]+", str(workspace)) is None:
             raise XfsProjectQuotaError("workspace path contains unsupported characters")
         if shutil.which(self._xfs_quota) is None:
             raise XfsProjectQuotaError("xfs_quota is required")
@@ -284,7 +285,7 @@ class Ext4ProjectQuotaProvider:
         if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
             raise XfsProjectQuotaError("workspace must be a real directory")
         workspace = raw_workspace.resolve(strict=True)
-        if any(char.isspace() or char in {'"', "'"} for char in str(workspace)):
+        if re.fullmatch(r"/[A-Za-z0-9_./-]+", str(workspace)) is None:
             raise XfsProjectQuotaError("workspace path contains unsupported characters")
         binaries = (
             self._chattr,
