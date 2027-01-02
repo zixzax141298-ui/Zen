@@ -198,23 +198,19 @@ class ExecutionHandle:
     instance_id: str
 
     def __post_init__(self) -> None:
-        if (
-            type(self.backend_id) is not str
-            or not _BACKEND_ID.fullmatch(self.backend_id)
+        if type(self.backend_id) is not str or not _BACKEND_ID.fullmatch(
+            self.backend_id
         ):
             raise ValueError("backend_id is invalid")
-        if (
-            type(self.sandbox_id) is not str
-            or not _SANDBOX_ID.fullmatch(self.sandbox_id)
+        if type(self.sandbox_id) is not str or not _SANDBOX_ID.fullmatch(
+            self.sandbox_id
         ):
             raise ValueError("sandbox_id is invalid")
         if (
             type(self.instance_id) is not str
             or not self.instance_id
             or len(self.instance_id) > 256
-            or any(
-                ord(char) < 32 or ord(char) == 127 for char in self.instance_id
-            )
+            or any(ord(char) < 32 or ord(char) == 127 for char in self.instance_id)
         ):
             raise ValueError("instance_id is invalid")
 

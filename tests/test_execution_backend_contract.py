@@ -194,7 +194,6 @@ def test_output_collector_remains_existing_shared_contract():
     assert collector.stdout == b"vm-contract"
 
 
-
 def test_create_spec_binds_resource_network_workspace_and_image():
     from zen.sandbox.execution_backend import ExecutionCreateSpec
     from zen.sandbox.network_policy import NetworkPolicy
