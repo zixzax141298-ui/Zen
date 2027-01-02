@@ -416,9 +416,7 @@ class SQLiteIdentityService:
                 )
                 current_id = current["replacement_key_id"]
 
-    def list_keys(
-        self, tenant_id: str, agent_id: str
-    ) -> tuple[dict[str, object], ...]:
+    def list_keys(self, tenant_id: str, agent_id: str) -> tuple[dict[str, object], ...]:
         connection = self._connect()
         try:
             rows = connection.execute(
@@ -522,9 +520,7 @@ class SQLiteIdentityService:
             agent_id=agent_id,
         )
 
-    def revoke_key_for_agent(
-        self, tenant_id: str, agent_id: str, key_id: str
-    ) -> None:
+    def revoke_key_for_agent(self, tenant_id: str, agent_id: str, key_id: str) -> None:
         self.revoke_key(key_id, tenant_id=tenant_id, agent_id=agent_id)
 
     def _digest(self, secret: str) -> bytes:
