@@ -123,3 +123,24 @@ test("API key inputs reject duplicate scopes and invalid lifetimes locally", () 
     TypeError,
   );
 });
+
+
+test("API key validation enforces supported scopes and server lifetime ceilings", () => {
+  const client = new Zenbox({ apiKey: "manager-key", baseUrl: "https://api.example.test" });
+  assert.throws(
+    () => client.createApiKey({ scopes: ["platform:admin"], ttl_seconds: 600 }),
+    TypeError,
+  );
+  assert.throws(
+    () => client.createApiKey({ scopes: ["executions:read"], ttl_seconds: 30 * 24 * 60 * 60 + 1 }),
+    TypeError,
+  );
+  assert.throws(
+    () => client.rotateApiKey("0123456789abcdef", { ttl_seconds: 30 * 24 * 60 * 60 + 1 }),
+    TypeError,
+  );
+  assert.throws(
+    () => client.rotateApiKey("0123456789abcdef", { ttl_seconds: 600, overlap_seconds: 24 * 60 * 60 + 1 }),
+    TypeError,
+  );
+});
