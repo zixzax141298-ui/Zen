@@ -92,3 +92,34 @@ test("API key lifecycle uses tenant-authorized API endpoints", async () => {
   assert.equal(calls[2].url, "https://api.example.test/v1/api-keys/0123456789abcdef/rotate");
   assert.equal(calls[3].options.method, "DELETE");
 });
+
+
+test("response body is rejected before buffering beyond the SDK limit", async () => {
+  globalThis.fetch = async () =>
+    new Response("x".repeat(2 * 1024 * 1024 + 1), { status: 200 });
+
+  const client = new Zenbox({ apiKey: "key", baseUrl: "https://api.example.test" });
+  await assert.rejects(
+    () => client.getExecution("exec-1"),
+    (error) =>
+      error instanceof Error &&
+      error.name === "ZenboxTransportError" &&
+      error.message.includes("size limit"),
+  );
+});
+
+test("API key inputs reject duplicate scopes and invalid lifetimes locally", () => {
+  const client = new Zenbox({ apiKey: "manager-key", baseUrl: "https://api.example.test" });
+  assert.throws(
+    () => client.createApiKey({ scopes: ["executions:read", "executions:read"], ttl_seconds: 600 }),
+    TypeError,
+  );
+  assert.throws(
+    () => client.createApiKey({ scopes: ["executions:read"], ttl_seconds: Number.POSITIVE_INFINITY }),
+    TypeError,
+  );
+  assert.throws(
+    () => client.rotateApiKey("0123456789abcdef", { ttl_seconds: 600, overlap_seconds: -1 }),
+    TypeError,
+  );
+});
