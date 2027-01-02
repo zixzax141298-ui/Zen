@@ -1,5 +1,3 @@
-import pytest
-
 from zenbox.client import ZenboxAPIError
 from zenbox.mcp_server import handle_message
 
