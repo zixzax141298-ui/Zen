@@ -88,7 +88,9 @@ def test_invalid_response_json_fails_closed(monkeypatch):
             self.status = 200
             self.headers = {}
 
-    monkeypatch.setattr("urllib.request.urlopen", lambda *_args, **_kwargs: InvalidResponse())
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda *_args, **_kwargs: InvalidResponse()
+    )
     client = Zenbox("key", base_url="https://api.example.test")
     with pytest.raises(ZenboxTransportError):
         client.get_execution("exec-123")
