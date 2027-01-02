@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -16,7 +17,13 @@ class ZenboxError(Exception):
 
 
 class ZenboxAPIError(ZenboxError):
-    def __init__(self, status: int, code: str, message: str, request_id: str | None = None):
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        message: str,
+        request_id: str | None = None,
+    ):
         super().__init__(f"{code}: {message}")
         self.status = status
         self.code = code
@@ -37,19 +44,32 @@ class Zenbox:
     """
 
     def __init__(self, api_key: str, *, base_url: str, timeout: float = 15.0):
-        if not isinstance(api_key, str) or not api_key or any(ch.isspace() for ch in api_key):
+        if (
+            not isinstance(api_key, str)
+            or not api_key
+            or any(ch.isspace() for ch in api_key)
+        ):
             raise ValueError("api_key must be a non-empty token without whitespace")
         if not isinstance(base_url, str):
             raise ValueError("base_url must be a URL")
         parsed = urlsplit(base_url)
         if parsed.scheme not in {"https", "http"} or not parsed.netloc:
             raise ValueError("base_url must be an absolute HTTP(S) URL")
-        if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        if parsed.scheme != "https" and parsed.hostname not in {
+            "localhost",
+            "127.0.0.1",
+            "::1",
+        }:
             raise ValueError("HTTPS is required except for loopback development")
         if parsed.username or parsed.password or parsed.query or parsed.fragment:
             raise ValueError("base_url must not contain credentials, query, or fragment")
-        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
-            raise ValueError("timeout must be a positive number")
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            raise ValueError("timeout must be a finite positive number")
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
         self._timeout = float(timeout)
@@ -90,7 +110,11 @@ class Zenbox:
 
     @staticmethod
     def _execution_path(execution_id: str) -> str:
-        if not isinstance(execution_id, str) or not execution_id or len(execution_id) > 128:
+        if (
+            not isinstance(execution_id, str)
+            or not execution_id
+            or len(execution_id) > 128
+        ):
             raise ValueError("execution_id must be a non-empty identifier")
         return "/v1/executions/" + urllib.parse.quote(execution_id, safe="")
 
@@ -110,7 +134,9 @@ class Zenbox:
             request_headers.update(headers)
         data = None
         if body is not None:
-            data = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            data = json.dumps(
+                body, ensure_ascii=False, separators=(",", ":")
+            ).encode("utf-8")
             request_headers["Content-Type"] = "application/json"
         request = urllib.request.Request(
             self._base_url + path,
@@ -146,8 +172,16 @@ class Zenbox:
         try:
             payload = json.loads(raw.decode("utf-8"))
             error = payload.get("error", {}) if isinstance(payload, dict) else {}
-            code = error.get("code", "API_ERROR") if isinstance(error, dict) else "API_ERROR"
-            message = error.get("message", "request failed") if isinstance(error, dict) else "request failed"
+            code = (
+                error.get("code", "API_ERROR")
+                if isinstance(error, dict)
+                else "API_ERROR"
+            )
+            message = (
+                error.get("message", "request failed")
+                if isinstance(error, dict)
+                else "request failed"
+            )
         except (UnicodeDecodeError, json.JSONDecodeError):
             code, message = "API_ERROR", "request failed"
         raise ZenboxAPIError(status, str(code), str(message), request_id)
