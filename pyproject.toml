@@ -12,6 +12,7 @@ dependencies = []
 
 [project.scripts]
 zen = "zen.cli:main"
+zenbox-mcp = "zenbox.mcp_server:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
