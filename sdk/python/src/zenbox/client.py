@@ -102,6 +102,47 @@ class Zenbox:
             headers={"Idempotency-Key": idempotency_key},
         )
 
+    def list_api_keys(self) -> dict[str, Any]:
+        return self._request("GET", "/v1/api-keys")
+
+    def create_api_key(
+        self, *, scopes: list[str], ttl_seconds: float
+    ) -> dict[str, Any]:
+        return self._request(
+            "POST",
+            "/v1/api-keys",
+            body={"scopes": scopes, "ttl_seconds": ttl_seconds},
+        )
+
+    def rotate_api_key(
+        self,
+        key_id: str,
+        *,
+        ttl_seconds: float,
+        overlap_seconds: float = 0.0,
+    ) -> dict[str, Any]:
+        return self._request(
+            "POST",
+            self._api_key_path(key_id) + "/rotate",
+            body={
+                "ttl_seconds": ttl_seconds,
+                "overlap_seconds": overlap_seconds,
+            },
+        )
+
+    def revoke_api_key(self, key_id: str) -> dict[str, Any]:
+        return self._request("DELETE", self._api_key_path(key_id))
+
+    @staticmethod
+    def _api_key_path(key_id: str) -> str:
+        if (
+            not isinstance(key_id, str)
+            or len(key_id) != 16
+            or any(char not in "0123456789abcdef" for char in key_id)
+        ):
+            raise ValueError("key_id must be a 16-character lowercase hex identifier")
+        return "/v1/api-keys/" + key_id
+
     def get_execution(self, execution_id: str) -> dict[str, Any]:
         return self._request("GET", self._execution_path(execution_id))
 
