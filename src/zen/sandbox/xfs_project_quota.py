@@ -185,7 +185,7 @@ class XfsProjectQuotaProvider:
             raise XfsProjectQuotaError("workspace path contains unsupported characters")
         if shutil.which(self._xfs_quota) is None:
             raise XfsProjectQuotaError("xfs_quota is required")
-        mount = LinuxBYOCCapabilityProbe().inspect_storage(workspace)
+        mount = self._mount_for(workspace)
         if mount.filesystem != "xfs":
             raise XfsProjectQuotaError("only XFS project quotas are supported")
         if not mount.mount_options.intersection({"prjquota", "pquota"}):
@@ -247,6 +247,9 @@ class XfsProjectQuotaProvider:
             source=f"xfs_project_quota:{project_id}",
             verified=True,
         )
+
+    def _mount_for(self, workspace: Path) -> StorageHostCapabilities:
+        return LinuxBYOCCapabilityProbe().inspect_storage(workspace)
 
     def _run_checked(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
         try:
