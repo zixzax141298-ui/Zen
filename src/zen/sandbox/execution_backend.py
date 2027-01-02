@@ -76,8 +76,8 @@ class ExecutionResourceSpec:
         object.__setattr__(self, "timeout_seconds", timeout)
 
 
-_WORKSPACE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\\Z")
-_IMAGE_REFERENCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,254}\\Z")
+_WORKSPACE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
+_IMAGE_REFERENCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,254}\Z")
 
 
 def _validate_guest_path(value: str, field_name: str) -> str:
@@ -86,7 +86,7 @@ def _validate_guest_path(value: str, field_name: str) -> str:
         type(value) is not str
         or not value.startswith("/")
         or len(value) > 4096
-        or "\\x00" in value
+        or "\x00" in value
         or any(ord(char) < 32 or ord(char) == 127 for char in value)
     ):
         raise ValueError(f"{field_name} must be a bounded absolute guest path")
@@ -160,7 +160,7 @@ class GuestExecutionRequest:
             or any(
                 type(arg) is not str
                 or not arg
-                or "\\x00" in arg
+                or "\x00" in arg
                 or len(arg.encode("utf-8")) > 32768
                 for arg in self.argv
             )
@@ -177,7 +177,7 @@ class GuestExecutionRequest:
                 or not key.isidentifier()
                 or len(key) > 128
                 or type(value) is not str
-                or "\\x00" in value
+                or "\x00" in value
                 or len(value.encode("utf-8")) > 8192
             ):
                 raise ValueError("environment contains an invalid entry")
