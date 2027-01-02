@@ -192,3 +192,110 @@ def test_output_collector_remains_existing_shared_contract():
     collector = SandboxOutputCollector(16)
     collector.write_stdout(b"vm-contract")
     assert collector.stdout == b"vm-contract"
+
+
+
+def test_create_spec_binds_resource_network_workspace_and_image():
+    from zen.sandbox.execution_backend import ExecutionCreateSpec
+    from zen.sandbox.network_policy import NetworkPolicy
+
+    spec = ExecutionCreateSpec(
+        sandbox_id="zen-test-1",
+        resources=valid_resources(),
+        network_policy=NetworkPolicy(),
+        workspace_id="workspace-01",
+    )
+    assert spec.guest_workspace_path == "/workspace"
+    assert spec.image == "python:3.12-slim"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("sandbox_id", "../escape"),
+        ("workspace_id", "../host"),
+        ("guest_workspace_path", "/workspace/../host"),
+        ("guest_workspace_path", "/"),
+        ("guest_workspace_path", "//workspace"),
+        ("image", "-privileged"),
+        ("image", "repo/../host"),
+        ("image", "bad image:latest"),
+    ],
+)
+def test_create_spec_rejects_invalid_or_host_escaping_values(field, value):
+    from zen.sandbox.execution_backend import ExecutionCreateSpec
+    from zen.sandbox.network_policy import NetworkPolicy
+
+    values = {
+        "sandbox_id": "zen-test",
+        "resources": valid_resources(),
+        "network_policy": NetworkPolicy(),
+        "workspace_id": "workspace-01",
+        "guest_workspace_path": "/workspace",
+        "image": "python:3.12-slim",
+    }
+    values[field] = value
+    with pytest.raises(ValueError):
+        ExecutionCreateSpec(**values)
+
+
+def test_create_spec_rejects_host_path_as_workspace_identifier():
+    from zen.sandbox.execution_backend import ExecutionCreateSpec
+    from zen.sandbox.network_policy import NetworkPolicy
+
+    with pytest.raises(ValueError):
+        ExecutionCreateSpec(
+            sandbox_id="zen-test",
+            resources=valid_resources(),
+            network_policy=NetworkPolicy(),
+            workspace_id="/var/lib/zen/workspaces/abc",
+        )
+
+
+def test_guest_request_rejects_path_traversal_and_host_path_objects():
+    from pathlib import Path
+
+    from zen.sandbox.execution_backend import GuestExecutionRequest
+
+    with pytest.raises(ValueError):
+        GuestExecutionRequest(argv=("python",), cwd="/workspace/../../etc")
+    with pytest.raises(ValueError):
+        GuestExecutionRequest(argv=("python",), cwd="relative/path")
+    with pytest.raises(ValueError):
+        GuestExecutionRequest(argv=("python",), cwd=Path("/workspace"))
+
+
+def test_guest_request_snapshots_environment_and_validates_input():
+    from zen.sandbox.execution_backend import GuestExecutionRequest
+
+    environment = {"LANG": "C.UTF-8"}
+    request = GuestExecutionRequest(
+        argv=("python", "-c", "print('ok')"),
+        cwd="/workspace",
+        environment=environment,
+        stdin=b"",
+    )
+    environment["INJECTED"] = "1"
+    assert dict(request.environment) == {"LANG": "C.UTF-8"}
+    with pytest.raises(TypeError):
+        request.environment["LANG"] = "C"
+
+
+def test_guest_request_rejects_invalid_environment_and_oversized_stdin():
+    from zen.sandbox.execution_backend import GuestExecutionRequest
+
+    with pytest.raises(ValueError):
+        GuestExecutionRequest(argv=("python",), environment={"BAD-NAME": "x"})
+    with pytest.raises(ValueError):
+        GuestExecutionRequest(argv=("python",), stdin=b"x" * (1024 * 1024 + 1))
+
+
+def test_protocol_create_and_execute_are_guest_namespace_contracts():
+    import inspect
+
+    from zen.sandbox.execution_backend import ExecutionBackend
+
+    create_params = tuple(inspect.signature(ExecutionBackend.create).parameters)
+    execute_params = tuple(inspect.signature(ExecutionBackend.execute).parameters)
+    assert create_params == ("self", "spec")
+    assert execute_params == ("self", "handle", "request", "output")

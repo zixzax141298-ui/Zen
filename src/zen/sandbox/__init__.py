@@ -12,6 +12,8 @@ from .contracts import (
 from .execution_backend import (
     EvidenceStatus,
     ExecutionBackend,
+    ExecutionCreateSpec,
+    GuestExecutionRequest,
     ExecutionEvidence,
     ExecutionHandle,
     ExecutionObservation,
@@ -66,6 +68,8 @@ __all__ = [
     "ExecutionEngine",
     "ExecutionEngineError",
     "ExecutionBackend",
+    "ExecutionCreateSpec",
+    "GuestExecutionRequest",
     "ExecutionEvidence",
     "ExecutionHandle",
     "ExecutionObservation",
