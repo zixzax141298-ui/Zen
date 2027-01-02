@@ -12,7 +12,7 @@ import stat
 import uuid
 from pathlib import Path
 
-_WORKSPACE_ID = re.compile(r"zen-[A-Za-z0-9_-]{1,58}\Z")
+_WORKSPACE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
 
 
 class WorkspaceError(RuntimeError):
