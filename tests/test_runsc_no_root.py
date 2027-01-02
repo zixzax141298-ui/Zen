@@ -9,10 +9,14 @@ from typing import Any
 
 import pytest
 
-from zen.sandbox.contracts import SandboxOutputCollector
+from zen.sandbox.contracts import SandboxOutputCollector, SandboxUnavailableError
 from zen.sandbox.execution_backend import GuestExecutionRequest
 from zen.sandbox.network_policy import NetworkDestination, NetworkPolicy
-from zen.sandbox.runsc_no_root import RunscNoRootClient, RunscNoRootError
+from zen.sandbox.runsc_no_root import (
+    RunscNoRootClient,
+    RunscNoRootError,
+    RunscNoRootInterrupted,
+)
 
 
 _ABSENT_ERROR = (
@@ -275,3 +279,45 @@ def test_network_policy_accepts_only_explicit_deny_all() -> None:
                 destinations=(NetworkDestination("example.com", 443),)
             )
         )
+
+def test_interrupted_exec_retires_and_verifies_workload_container(
+    tmp_path: Path,
+) -> None:
+    class InterruptedRunsc(FakeRunsc):
+        def __call__(
+            self, argv: list[str], **kwargs: Any
+        ) -> subprocess.CompletedProcess[bytes]:
+            if argv[3] == "exec":
+                self.calls.append(list(argv))
+                raise SandboxUnavailableError("command timed out")
+            return super().__call__(argv, **kwargs)
+
+    runner = InterruptedRunsc(
+        {
+            "zen-workload": [
+                _result([], {"status": "running"}),
+                _result([], {"status": "stopped"}),
+                _absent("zen-workload"),
+            ]
+        }
+    )
+    client = _client(tmp_path, runner)
+
+    with pytest.raises(RunscNoRootInterrupted) as caught:
+        client.execute(
+            "zen-workload",
+            GuestExecutionRequest(argv=("/bin/sleep", "60")),
+            SandboxOutputCollector(1024),
+            timeout_seconds=0.01,
+        )
+
+    assert caught.value.stop_verified is True
+    assert [call[3] for call in runner.calls] == [
+        "exec",
+        "state",
+        "kill",
+        "state",
+        "delete",
+        "state",
+    ]
+
