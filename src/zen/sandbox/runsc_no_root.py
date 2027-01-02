@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .execution_backend import GuestExecutionRequest
-from .contracts import SandboxOutputCollector
+from .contracts import SandboxOutputCollector, SandboxUnavailableError
 from .gvisor_backend import _bounded_run
 from .network_policy import NetworkPolicy
 
@@ -33,6 +33,19 @@ _STOP_POLL_INTERVAL_SECONDS = 0.05
 
 class RunscNoRootError(RuntimeError):
     """A no-root-container runsc operation failed or remained unverified."""
+
+
+class RunscNoRootInterrupted(RunscNoRootError):
+    """An exec request was interrupted after its workload was stopped."""
+
+    def __init__(self, *, stop_verified: bool) -> None:
+        if type(stop_verified) is not bool:
+            raise TypeError("stop_verified must be a boolean")
+        self.stop_verified = stop_verified
+        super().__init__(
+            "runsc exec was interrupted; workload termination "
+            + ("was verified" if stop_verified else "is unverified")
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,15 +243,26 @@ class RunscNoRootClient:
         for key, value in sorted(request.environment.items()):
             arguments.extend(("--env", f"{key}={value}"))
         arguments.extend((container_id, *request.argv))
-        result = self._run(
-            "exec",
-            arguments,
-            timeout=float(timeout_seconds),
-            max_output_bytes=1024 * 1024,
-            stdin_data=request.stdin,
-            stdout_collector=output.write_stdout,
-            stderr_collector=output.write_stderr,
-        )
+        try:
+            result = self._run(
+                "exec",
+                arguments,
+                timeout=float(timeout_seconds),
+                max_output_bytes=1024 * 1024,
+                stdin_data=request.stdin,
+                stdout_collector=output.write_stdout,
+                stderr_collector=output.write_stderr,
+            )
+        except Exception as exc:
+            # Killing the host-side runsc exec process group does not prove
+            # that the guest process stopped. Retire the whole workload
+            # container and verify its absence before reporting interruption.
+            if not self.terminate_container(container_id):
+                raise RunscNoRootError(
+                    "runsc exec was interrupted and workload termination "
+                    "could not be verified; runtime state must be retained"
+                ) from exc
+            raise RunscNoRootInterrupted(stop_verified=True) from exc
         return result
 
     def state(self, object_id: str) -> RunscObjectState:
