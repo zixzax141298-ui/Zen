@@ -325,3 +325,15 @@ def test_ext4_provider_rejects_mismatched_project_id_readback(
     with pytest.raises(XfsProjectQuotaError, match="mismatched project ID"):
         provider.apply_and_verify(workspace, 4096)
     assert len(runner.calls) == 3
+
+
+def test_registry_rejects_workspace_path_with_command_metacharacters(
+    tmp_path: Path,
+) -> None:
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    workspace = tmp_path / "unsafe;workspace"
+    workspace.mkdir()
+
+    with pytest.raises(XfsProjectQuotaError, match="unsupported characters"):
+        JsonProjectIdRegistry(state / "ids.json").get_or_allocate(workspace)
