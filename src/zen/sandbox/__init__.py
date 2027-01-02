@@ -44,6 +44,12 @@ from .image_resolver import (
     ResolvedImage,
 )
 from .runsc_no_root import RunscNoRootClient, RunscNoRootError, RunscObjectState
+from .oci_lifecycle_bundle import (
+    build_no_root_sandbox_config,
+    build_workload_container_config,
+    validate_init_process,
+    write_lifecycle_bundle,
+)
 from .network_policy import (
     NetworkDestination,
     NetworkEnforcementEvidence,
@@ -95,6 +101,10 @@ __all__ = [
     "RunscNoRootClient",
     "RunscNoRootError",
     "RunscObjectState",
+    "build_no_root_sandbox_config",
+    "build_workload_container_config",
+    "validate_init_process",
+    "write_lifecycle_bundle",
     "SandboxExecutionError",
     "SandboxPolicy",
     "ResourceLimits",
