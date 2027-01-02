@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from .gateway import Gateway
+from .identity import AuthenticationError
 
 _MAX_BODY_BYTES = 128 * 1024
 _EXECUTION_PATH = re.compile(r"^/v1/executions/([a-zA-Z0-9_-]{1,128})(/cancel)?$")
@@ -66,6 +67,216 @@ class ZenPlatformWSGI:
             if method != "GET":
                 return self._respond(start_response, 405, {"error": {"code": "METHOD_NOT_ALLOWED", "message": "method not allowed"}}, headers + [("Allow", "GET")])
             return self._respond(start_response, 200, {"status": "ok"}, headers)
+
+        if path == "/v1/api-keys":
+            if method not in {"GET", "POST"}:
+                return self._respond(
+                    start_response,
+                    405,
+                    {"error": {"code": "METHOD_NOT_ALLOWED", "message": "method not allowed"}},
+                    headers + [("Allow", "GET, POST")],
+                )
+            api_key = self._bearer(environ)
+            if api_key is None:
+                return self._respond(
+                    start_response,
+                    401,
+                    {"error": {"code": "UNAUTHORIZED", "message": "authentication failed"}},
+                    headers + [("WWW-Authenticate", "Bearer")],
+                )
+            try:
+                principal = self._gateway.identity.authenticate(api_key)
+            except AuthenticationError:
+                return self._respond(
+                    start_response,
+                    401,
+                    {"error": {"code": "UNAUTHORIZED", "message": "authentication failed"}},
+                    headers + [("WWW-Authenticate", "Bearer")],
+                )
+            if "api_keys:manage" not in principal.scopes:
+                return self._respond(
+                    start_response,
+                    403,
+                    {"error": {"code": "FORBIDDEN", "message": "missing scope"}},
+                    headers,
+                )
+            if method == "GET":
+                list_keys = getattr(self._gateway.identity, "list_keys", None)
+                if not callable(list_keys):
+                    return self._respond(
+                        start_response,
+                        501,
+                        {"error": {"code": "NOT_IMPLEMENTED", "message": "key inventory requires a durable identity provider"}},
+                        headers,
+                    )
+                items = list_keys(principal.tenant_id, principal.agent_id)
+                return self._respond(start_response, 200, {"items": list(items)}, headers)
+
+            body, error = self._read_json(environ)
+            if error is not None:
+                return self._respond(
+                    start_response,
+                    error[0],
+                    {"error": {"code": error[1], "message": error[2]}},
+                    headers,
+                )
+            if set(body) != {"scopes", "ttl_seconds"}:
+                return self._respond(
+                    start_response,
+                    400,
+                    {"error": {"code": "INVALID_REQUEST", "message": "scopes and ttl_seconds are required"}},
+                    headers,
+                )
+            scopes = body.get("scopes")
+            if (
+                type(scopes) is not list
+                or not scopes
+                or any(type(scope) is not str for scope in scopes)
+                or len(set(scopes)) != len(scopes)
+            ):
+                return self._respond(
+                    start_response,
+                    400,
+                    {"error": {"code": "INVALID_REQUEST", "message": "scopes must be a unique non-empty string list"}},
+                    headers,
+                )
+            requested_scopes = frozenset(scopes)
+            if not requested_scopes <= principal.scopes:
+                return self._respond(
+                    start_response,
+                    403,
+                    {"error": {"code": "FORBIDDEN", "message": "requested scopes exceed caller authority"}},
+                    headers,
+                )
+            try:
+                issued_key = self._gateway.identity.issue_key(
+                    principal.tenant_id,
+                    principal.agent_id,
+                    requested_scopes,
+                    body.get("ttl_seconds"),
+                )
+            except (TypeError, ValueError):
+                return self._respond(
+                    start_response,
+                    400,
+                    {"error": {"code": "INVALID_REQUEST", "message": "invalid API key request"}},
+                    headers,
+                )
+            key_id = issued_key.split("_", 2)[1]
+            return self._respond(
+                start_response,
+                201,
+                {
+                    "key_id": key_id,
+                    "api_key": issued_key,
+                    "scopes": sorted(requested_scopes),
+                    "warning": "The API key is shown once. Store it securely.",
+                },
+                headers,
+            )
+
+        key_match = re.fullmatch(r"/v1/api-keys/([0-9a-f]{16})(/rotate)?", path)
+        if key_match:
+            key_id, rotate_suffix = key_match.groups()
+            expected_method = "POST" if rotate_suffix else "DELETE"
+            if method != expected_method:
+                return self._respond(
+                    start_response,
+                    405,
+                    {"error": {"code": "METHOD_NOT_ALLOWED", "message": "method not allowed"}},
+                    headers + [("Allow", expected_method)],
+                )
+            api_key = self._bearer(environ)
+            if api_key is None:
+                return self._respond(
+                    start_response,
+                    401,
+                    {"error": {"code": "UNAUTHORIZED", "message": "authentication failed"}},
+                    headers + [("WWW-Authenticate", "Bearer")],
+                )
+            try:
+                principal = self._gateway.identity.authenticate(api_key)
+            except AuthenticationError:
+                return self._respond(
+                    start_response,
+                    401,
+                    {"error": {"code": "UNAUTHORIZED", "message": "authentication failed"}},
+                    headers + [("WWW-Authenticate", "Bearer")],
+                )
+            if "api_keys:manage" not in principal.scopes:
+                return self._respond(
+                    start_response,
+                    403,
+                    {"error": {"code": "FORBIDDEN", "message": "missing scope"}},
+                    headers,
+                )
+            if rotate_suffix:
+                body, error = self._read_json(environ)
+                if error is not None:
+                    return self._respond(
+                        start_response,
+                        error[0],
+                        {"error": {"code": error[1], "message": error[2]}},
+                        headers,
+                    )
+                if not set(body) <= {"ttl_seconds", "overlap_seconds"} or "ttl_seconds" not in body:
+                    return self._respond(
+                        start_response,
+                        400,
+                        {"error": {"code": "INVALID_REQUEST", "message": "ttl_seconds is required"}},
+                        headers,
+                    )
+                rotate_key = getattr(self._gateway.identity, "rotate_key_for_agent", None)
+                if not callable(rotate_key):
+                    return self._respond(
+                        start_response,
+                        501,
+                        {"error": {"code": "NOT_IMPLEMENTED", "message": "key rotation requires a durable identity provider"}},
+                        headers,
+                    )
+                try:
+                    issued_key = rotate_key(
+                        principal.tenant_id,
+                        principal.agent_id,
+                        key_id,
+                        body["ttl_seconds"],
+                        body.get("overlap_seconds", 0.0),
+                    )
+                except (TypeError, ValueError):
+                    return self._respond(
+                        start_response,
+                        400,
+                        {"error": {"code": "INVALID_REQUEST", "message": "key cannot be rotated"}},
+                        headers,
+                    )
+                return self._respond(
+                    start_response,
+                    201,
+                    {
+                        "key_id": issued_key.split("_", 2)[1],
+                        "api_key": issued_key,
+                        "warning": "The replacement API key is shown once. Store it securely.",
+                    },
+                    headers,
+                )
+            revoke_key = getattr(self._gateway.identity, "revoke_key_for_agent", None)
+            if not callable(revoke_key):
+                return self._respond(
+                    start_response,
+                    501,
+                    {"error": {"code": "NOT_IMPLEMENTED", "message": "key revocation requires a durable identity provider"}},
+                    headers,
+                )
+            try:
+                revoke_key(principal.tenant_id, principal.agent_id, key_id)
+            except KeyError:
+                return self._respond(
+                    start_response,
+                    404,
+                    {"error": {"code": "NOT_FOUND", "message": "API key not found"}},
+                    headers,
+                )
+            return self._respond(start_response, 200, {"key_id": key_id, "revoked": True}, headers)
 
         if path == "/v1/executions":
             if method != "POST":
@@ -146,6 +357,7 @@ class ZenPlatformWSGI:
         payload = _json_bytes(body)
         phrase = {
             200: "OK",
+            201: "Created",
             202: "Accepted",
             400: "Bad Request",
             401: "Unauthorized",
@@ -155,6 +367,7 @@ class ZenPlatformWSGI:
             413: "Content Too Large",
             415: "Unsupported Media Type",
             429: "Too Many Requests",
+            501: "Not Implemented",
             500: "Internal Server Error",
         }.get(status, "Error")
         start_response(f"{status} {phrase}", headers + [("Content-Length", str(len(payload)))])
