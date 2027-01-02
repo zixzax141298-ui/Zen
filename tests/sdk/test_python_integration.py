@@ -5,7 +5,8 @@ import pytest
 
 from zen_platform.contracts import ExecutionView
 from zen_platform.gateway import Gateway
-from zen_platform.identity import SCOPES, IdentityService
+from zen_platform.identity import SCOPES
+from zen_platform.identity_sqlite import SQLiteIdentityService
 from zen_platform.http_api import create_wsgi_app
 from zen_platform.policy import Limits, PLATFORM_CEILINGS, PolicyEngine, TenantPolicy
 from zenbox import Zenbox, ZenboxAPIError
@@ -54,8 +55,8 @@ class ExecutionStore:
 
 
 @pytest.fixture
-def live_api():
-    identity = IdentityService(b"i" * 32)
+def live_api(tmp_path):
+    identity = SQLiteIdentityService(tmp_path / "identity.sqlite3", b"i" * 32)
     identity.create_tenant("acme")
     identity.create_agent("acme", "project-a", "agent-a")
     key = identity.issue_key("acme", "agent-a", SCOPES, 3600)
@@ -104,3 +105,39 @@ def test_python_sdk_surfaces_authentication_failure_over_http(live_api):
         client.get_execution("exec-not-found")
     assert caught.value.status == 401
     assert caught.value.code == "UNAUTHORIZED"
+
+
+def test_api_key_lifecycle_over_real_http_with_sqlite_identity(live_api):
+    base_url, manager_key = live_api
+    manager = Zenbox(manager_key, base_url=base_url)
+
+    created = manager.create_api_key(
+        scopes=["executions:read"],
+        ttl_seconds=600,
+    )
+    key_id = created["key_id"]
+    target_key = created["api_key"]
+    assert target_key.startswith(f"zk_{key_id}_")
+
+    inventory = manager.list_api_keys()
+    metadata = next(item for item in inventory["items"] if item["key_id"] == key_id)
+    assert metadata["scopes"] == ["executions:read"]
+    assert "api_key" not in metadata
+
+    rotated = manager.rotate_api_key(
+        key_id,
+        ttl_seconds=600,
+        overlap_seconds=10,
+    )
+    replacement_id = rotated["key_id"]
+    replacement_key = rotated["api_key"]
+    assert replacement_id != key_id
+    assert replacement_key != target_key
+
+    manager.revoke_api_key(key_id)
+    for credential in (target_key, replacement_key):
+        client = Zenbox(credential, base_url=base_url)
+        with pytest.raises(ZenboxAPIError) as caught:
+            client.get_execution("exec-not-found")
+        assert caught.value.status == 401
+        assert caught.value.code == "UNAUTHORIZED"
