@@ -49,7 +49,9 @@ _TOOLS = [
             "type": "object",
             "additionalProperties": False,
             "required": ["execution_id"],
-            "properties": {"execution_id": {"type": "string", "minLength": 1, "maxLength": 128}},
+            "properties": {
+                "execution_id": {"type": "string", "minLength": 1, "maxLength": 128}
+            },
         },
     },
     {
@@ -59,7 +61,9 @@ _TOOLS = [
             "type": "object",
             "additionalProperties": False,
             "required": ["execution_id"],
-            "properties": {"execution_id": {"type": "string", "minLength": 1, "maxLength": 128}},
+            "properties": {
+                "execution_id": {"type": "string", "minLength": 1, "maxLength": 128}
+            },
         },
     },
 ]
@@ -74,7 +78,11 @@ def _client_from_environment(environ: Mapping[str, str]) -> Zenbox:
 
 
 def _jsonrpc_error(request_id: object, code: int, message: str) -> dict[str, object]:
-    return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
+    return {
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "error": {"code": code, "message": message},
+    }
 
 
 def handle_message(
@@ -224,7 +232,9 @@ def main() -> None:
             else:
                 response = handle_message(message)
         if response is not None:
-            sink.write(json.dumps(response, separators=(",", ":")).encode("utf-8") + b"\n")
+            sink.write(
+                json.dumps(response, separators=(",", ":")).encode("utf-8") + b"\n"
+            )
             sink.flush()
 
 
