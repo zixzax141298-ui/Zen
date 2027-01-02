@@ -21,7 +21,7 @@ def test_api_key_survives_service_restart_and_only_digest_is_stored(tmp_path):
     key_id = key.split("_", 2)[1]
 
     assert identity.authenticate(key).tenant_id == "acme"
-    reopened = SQLiteIdentityService(database, PEPPER)
+    reopened = SQLiteIdentityService(database, PEPPER, clock=lambda: 1000.0)
     principal = reopened.authenticate(key)
     assert principal.project_id == "project-a"
     assert principal.agent_id == "agent-a"
