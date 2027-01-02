@@ -143,7 +143,7 @@ class SQLiteIdentityService:
                     "WHERE type='table' AND name NOT LIKE 'sqlite_%'"
                 ).fetchall()
             }
-            required = {"tenants", "agents", "api_keys"}
+            required = {"tenants", "agents", "api_keys", "api_key_scopes"}
             if version == 0 and existing and not required.issubset(existing):
                 raise RuntimeError("unversioned identity database is not empty")
             connection.execute("BEGIN IMMEDIATE")
@@ -182,6 +182,17 @@ class SQLiteIdentityService:
                     FOREIGN KEY (tenant_id, agent_id)
                         REFERENCES agents(tenant_id, agent_id),
                     FOREIGN KEY (replacement_key_id) REFERENCES api_keys(key_id)
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS api_key_scopes (
+                    key_id TEXT NOT NULL,
+                    scope TEXT NOT NULL,
+                    PRIMARY KEY (key_id, scope),
+                    FOREIGN KEY (key_id) REFERENCES api_keys(key_id)
+                        ON DELETE CASCADE
                 )
                 """
             )
@@ -280,6 +291,10 @@ class SQLiteIdentityService:
                     now,
                 ),
             )
+            connection.executemany(
+                "INSERT INTO api_key_scopes(key_id, scope) VALUES (?, ?)",
+                [(key_id, scope) for scope in sorted(scopes)],
+            )
         return f"zk_{key_id}_{secret}"
 
     def rotate_key(
@@ -340,6 +355,13 @@ class SQLiteIdentityService:
                     new_expires_at,
                     now,
                 ),
+            )
+            connection.execute(
+                """
+                INSERT INTO api_key_scopes(key_id, scope)
+                SELECT ?, scope FROM api_key_scopes WHERE key_id=?
+                """,
+                (new_key_id, key_id),
             )
             connection.execute(
                 """
