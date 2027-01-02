@@ -23,7 +23,7 @@ from .oci_bundle import (
     _snapshot_oci_json,
 )
 
-_SANDBOX_ID = re.compile(r"zen-[A-Za-z0-9_-]{1,58}\\Z")
+_SANDBOX_ID = re.compile(r"zen-[A-Za-z0-9_-]{1,58}\Z")
 _CONTAINER_TYPE_ANNOTATION = "io.kubernetes.cri.container-type"
 _SANDBOX_ID_ANNOTATION = "io.kubernetes.cri.sandbox-id"
 _DEFAULT_INIT_ARGV = ("/usr/bin/sleep", "infinity")
@@ -43,7 +43,7 @@ def _validate_guest_mount_path(value: str) -> str:
         type(value) is not str
         or not value.startswith("/")
         or len(value) > 4096
-        or "\\x00" in value
+        or "\x00" in value
         or "//" in value
         or any(ord(char) < 32 or ord(char) == 127 for char in value)
     ):
@@ -75,7 +75,7 @@ def validate_init_process(
         or any(
             type(item) is not str
             or not item
-            or "\\x00" in item
+            or "\x00" in item
             or len(item.encode("utf-8")) > 4096
             for item in init_argv
         )
